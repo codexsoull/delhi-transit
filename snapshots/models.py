@@ -1,0 +1,77 @@
+"""Strictly typed dataclasses and exceptions for offline SQLite snapshots."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+SNAPSHOT_SCHEMA_VERSION = "1.0.0"
+
+SnapshotIssueSeverity = Literal["error", "warning"]
+
+
+class SnapshotError(Exception):
+    """Base exception for offline SQLite snapshot operations."""
+
+
+class SnapshotBuildError(SnapshotError):
+    """Raised when snapshot compilation fails validation or provenance checks."""
+
+
+class SnapshotVerificationError(SnapshotError):
+    """Raised when snapshot verification encounters an unrecoverable error."""
+
+
+@dataclass(frozen=True)
+class SnapshotManifest:
+    """Cryptographic and provenance manifest paired with a compiled .sqlite file."""
+
+    schema_version: str
+    snapshot_filename: str
+    sqlite_sha256: str
+    sqlite_size_bytes: int
+    dataset_version_id: str
+    verification_status: str
+    graph_checksum_sha256: str
+    ruleset_checksum_sha256: str | None
+    operator_ids: tuple[str, ...]
+    table_counts: dict[str, int]
+    compiled_at_utc: str
+
+
+@dataclass(frozen=True)
+class SnapshotVerificationIssue:
+    """Single integrity or manifest discrepancy discovered during verification."""
+
+    severity: SnapshotIssueSeverity
+    code: str
+    message: str
+
+
+@dataclass
+class SnapshotVerificationReport:
+    """Result of verifying a compiled SQLite snapshot (and optional manifest)."""
+
+    sqlite_path: str
+    sqlite_sha256: str
+    sqlite_size_bytes: int
+    integrity_check_ok: bool
+    foreign_key_check_ok: bool
+    table_counts: dict[str, int]
+    issues: list[SnapshotVerificationIssue] = field(default_factory=list)
+
+    @property
+    def errors(self) -> list[SnapshotVerificationIssue]:
+        return [i for i in self.issues if i.severity == "error"]
+
+    @property
+    def warnings(self) -> list[SnapshotVerificationIssue]:
+        return [i for i in self.issues if i.severity == "warning"]
+
+    @property
+    def is_valid(self) -> bool:
+        return (
+            self.integrity_check_ok
+            and self.foreign_key_check_ok
+            and len(self.errors) == 0
+        )

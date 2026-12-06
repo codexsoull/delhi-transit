@@ -1,0 +1,105 @@
+"""Mobile-optimized read-only SQLite DDL for expo-sqlite offline transit snapshots."""
+
+from __future__ import annotations
+
+REQUIRED_TABLES: tuple[str, ...] = (
+    "snapshot_meta",
+    "stations",
+    "station_aliases",
+    "boarding_nodes",
+    "graph_edges",
+    "fare_rules",
+)
+
+REQUIRED_INDEXES: tuple[str, ...] = (
+    "idx_stations_normalized_name",
+    "idx_boarding_nodes_station",
+    "idx_graph_edges_from_node",
+    "idx_fare_rules_lookup",
+)
+
+REQUIRED_META_KEYS: tuple[str, ...] = (
+    "schema_version",
+    "dataset_version_id",
+    "verification_status",
+    "graph_checksum_sha256",
+    "operator_ids_json",
+    "compiled_at_utc",
+)
+
+SNAPSHOT_SCHEMA_DDL = """
+CREATE TABLE snapshot_meta (
+  key TEXT PRIMARY KEY NOT NULL,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE stations (
+  station_id TEXT PRIMARY KEY NOT NULL,
+  station_name TEXT NOT NULL,
+  normalized_name TEXT NOT NULL,
+  latitude REAL,
+  longitude REAL,
+  operator_id TEXT NOT NULL
+);
+
+CREATE TABLE station_aliases (
+  alias_id TEXT PRIMARY KEY NOT NULL,
+  station_id TEXT NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
+  alias_name TEXT NOT NULL,
+  normalized_alias TEXT NOT NULL
+);
+
+CREATE TABLE boarding_nodes (
+  node_id TEXT PRIMARY KEY NOT NULL,
+  station_id TEXT NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
+  line_id TEXT NOT NULL,
+  line_code TEXT NOT NULL,
+  operator_id TEXT NOT NULL,
+  sequence_order INTEGER NOT NULL CHECK (sequence_order >= 0),
+  latitude REAL,
+  longitude REAL
+);
+
+CREATE TABLE graph_edges (
+  edge_id TEXT PRIMARY KEY NOT NULL,
+  from_node_id TEXT NOT NULL REFERENCES boarding_nodes(node_id) ON DELETE RESTRICT,
+  to_node_id TEXT NOT NULL REFERENCES boarding_nodes(node_id) ON DELETE RESTRICT,
+  edge_type TEXT NOT NULL CHECK (edge_type IN ('TRACK', 'INTERCHANGE', 'WALK')),
+  line_id TEXT,
+  duration_sec REAL,
+  distance_m REAL,
+  walk_distance_m REAL,
+  is_transfer INTEGER NOT NULL CHECK (is_transfer IN (0, 1)),
+  is_operator_change INTEGER NOT NULL CHECK (is_operator_change IN (0, 1)),
+  is_paid_area INTEGER CHECK (is_paid_area IS NULL OR is_paid_area IN (0, 1)),
+  requires_new_ticket INTEGER CHECK (requires_new_ticket IS NULL OR requires_new_ticket IN (0, 1))
+);
+
+CREATE TABLE fare_rules (
+  rule_id TEXT PRIMARY KEY NOT NULL,
+  operator_id TEXT NOT NULL,
+  line_id TEXT,
+  rule_type TEXT NOT NULL CHECK (rule_type IN ('DISTANCE_SLAB', 'STATION_COUNT_SLAB', 'FLAT_FARE', 'CORRIDOR_OVERRIDE')),
+  day_type TEXT NOT NULL CHECK (day_type IN ('WEEKDAY', 'SUNDAY_HOLIDAY', 'ALL')),
+  min_value TEXT,
+  max_value TEXT,
+  base_fare_inr TEXT NOT NULL,
+  smart_card_discount_pct TEXT NOT NULL,
+  off_peak_discount_pct TEXT NOT NULL,
+  valid_from TEXT NOT NULL,
+  valid_to TEXT,
+  currency TEXT NOT NULL DEFAULT 'INR'
+);
+
+CREATE INDEX idx_stations_normalized_name
+  ON stations (normalized_name);
+
+CREATE INDEX idx_boarding_nodes_station
+  ON boarding_nodes (station_id);
+
+CREATE INDEX idx_graph_edges_from_node
+  ON graph_edges (from_node_id);
+
+CREATE INDEX idx_fare_rules_lookup
+  ON fare_rules (operator_id, line_id, day_type);
+"""

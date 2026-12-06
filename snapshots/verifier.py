@@ -1,0 +1,214 @@
+"""Read-only SQLite snapshot integrity, manifest, and topology invariant verifier."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from pathlib import Path
+
+from .models import (
+    SnapshotVerificationIssue,
+    SnapshotVerificationReport,
+)
+from .schema import REQUIRED_INDEXES, REQUIRED_META_KEYS, REQUIRED_TABLES
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_sqlite_snapshot(
+    sqlite_path: Path | str,
+    manifest_path: Path | str | None = None,
+) -> SnapshotVerificationReport:
+    """Verifies a compiled SQLite snapshot in read-only mode against schema & manifest."""
+    path = Path(sqlite_path)
+    issues: list[SnapshotVerificationIssue] = []
+
+    if not path.is_file():
+        issues.append(
+            SnapshotVerificationIssue("error", "MISSING_SQLITE_FILE", f"Snapshot not found: {path}")
+        )
+        return SnapshotVerificationReport(
+            sqlite_path=str(path),
+            sqlite_sha256="",
+            sqlite_size_bytes=0,
+            integrity_check_ok=False,
+            foreign_key_check_ok=False,
+            table_counts={},
+            issues=issues,
+        )
+
+    actual_sha = _sha256(path)
+    actual_size = path.stat().st_size
+
+    manifest_doc: dict | None = None
+    if manifest_path is not None:
+        mpath = Path(manifest_path)
+        if not mpath.is_file():
+            issues.append(
+                SnapshotVerificationIssue("error", "MISSING_MANIFEST_FILE", f"Manifest not found: {mpath}")
+            )
+        else:
+            manifest_doc = json.loads(mpath.read_text(encoding="utf-8"))
+            if manifest_doc.get("sqlite_sha256") != actual_sha:
+                issues.append(
+                    SnapshotVerificationIssue(
+                        "error",
+                        "CHECKSUM_MISMATCH",
+                        f"Manifest SHA-256 '{manifest_doc.get('sqlite_sha256')}' != actual '{actual_sha}'.",
+                    )
+                )
+            if manifest_doc.get("sqlite_size_bytes") != actual_size:
+                issues.append(
+                    SnapshotVerificationIssue(
+                        "error",
+                        "SIZE_MISMATCH",
+                        f"Manifest size {manifest_doc.get('sqlite_size_bytes')} != actual {actual_size}.",
+                    )
+                )
+
+    integrity_ok = False
+    fk_ok = False
+    table_counts: dict[str, int] = {}
+
+    ro_uri = f"{path.resolve().as_uri()}?mode=ro"
+    conn = sqlite3.connect(ro_uri, uri=True)
+    try:
+        # 1. PRAGMA integrity_check & foreign_key_check
+        ic_rows = conn.execute("PRAGMA integrity_check;").fetchall()
+        integrity_ok = len(ic_rows) == 1 and ic_rows[0][0] == "ok"
+        if not integrity_ok:
+            issues.append(
+                SnapshotVerificationIssue("error", "SQLITE_INTEGRITY_FAILED", f"integrity_check: {ic_rows}")
+            )
+
+        fk_rows = conn.execute("PRAGMA foreign_key_check;").fetchall()
+        fk_ok = len(fk_rows) == 0
+        if not fk_ok:
+            issues.append(
+                SnapshotVerificationIssue(
+                    "error", "SQLITE_FK_VIOLATION", f"foreign_key_check returned {len(fk_rows)} violation(s)."
+                )
+            )
+
+        # 2. Required tables & indexes
+        existing_tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table';"
+            ).fetchall()
+        }
+        for req_tbl in REQUIRED_TABLES:
+            if req_tbl not in existing_tables:
+                issues.append(
+                    SnapshotVerificationIssue("error", "MISSING_TABLE", f"Missing required table '{req_tbl}'.")
+                )
+            else:
+                count = conn.execute(f"SELECT COUNT(*) FROM {req_tbl};").fetchone()[0]
+                table_counts[req_tbl] = int(count)
+
+        existing_indexes = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index';"
+            ).fetchall()
+        }
+        for req_idx in REQUIRED_INDEXES:
+            if req_idx not in existing_indexes:
+                issues.append(
+                    SnapshotVerificationIssue("error", "MISSING_INDEX", f"Missing required index '{req_idx}'.")
+                )
+
+        # 3. Provenance keys in snapshot_meta
+        if "snapshot_meta" in existing_tables:
+            meta_map = dict(conn.execute("SELECT key, value FROM snapshot_meta;").fetchall())
+            for key in REQUIRED_META_KEYS:
+                if not meta_map.get(key):
+                    issues.append(
+                        SnapshotVerificationIssue("error", "MISSING_META_KEY", f"snapshot_meta missing '{key}'.")
+                    )
+
+        # 4. Compare table_counts against manifest
+        if manifest_doc is not None and isinstance(manifest_doc.get("table_counts"), dict):
+            for tbl, expected_cnt in manifest_doc["table_counts"].items():
+                if table_counts.get(tbl) != expected_cnt:
+                    issues.append(
+                        SnapshotVerificationIssue(
+                            "error",
+                            "TABLE_COUNT_MISMATCH",
+                            f"Table '{tbl}' count {table_counts.get(tbl)} != manifest {expected_cnt}.",
+                        )
+                    )
+
+        # 5. Edge taxonomy invariant checks directly in SQLite
+        if "graph_edges" in existing_tables and "boarding_nodes" in existing_tables:
+            self_loops = conn.execute(
+                "SELECT COUNT(*) FROM graph_edges WHERE from_node_id = to_node_id;"
+            ).fetchone()[0]
+            if self_loops > 0:
+                issues.append(
+                    SnapshotVerificationIssue("error", "SELF_LOOP_EDGE", f"Found {self_loops} self-loop edge(s).")
+                )
+
+            bad_tracks = conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM graph_edges e
+                JOIN boarding_nodes fn ON fn.node_id = e.from_node_id
+                JOIN boarding_nodes tn ON tn.node_id = e.to_node_id
+                WHERE e.edge_type = 'TRACK'
+                  AND (fn.line_id <> tn.line_id OR fn.station_id = tn.station_id);
+                """
+            ).fetchone()[0]
+            if bad_tracks > 0:
+                issues.append(
+                    SnapshotVerificationIssue("error", "INVALID_TRACK_EDGE", f"Found {bad_tracks} invalid TRACK edge(s).")
+                )
+
+            bad_ic = conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM graph_edges e
+                JOIN boarding_nodes fn ON fn.node_id = e.from_node_id
+                JOIN boarding_nodes tn ON tn.node_id = e.to_node_id
+                WHERE e.edge_type = 'INTERCHANGE'
+                  AND (fn.station_id <> tn.station_id OR fn.line_id = tn.line_id);
+                """
+            ).fetchone()[0]
+            if bad_ic > 0:
+                issues.append(
+                    SnapshotVerificationIssue("error", "INVALID_INTERCHANGE_EDGE", f"Found {bad_ic} invalid INTERCHANGE edge(s).")
+                )
+
+            bad_walk = conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM graph_edges e
+                JOIN boarding_nodes fn ON fn.node_id = e.from_node_id
+                JOIN boarding_nodes tn ON tn.node_id = e.to_node_id
+                WHERE e.edge_type = 'WALK'
+                  AND fn.station_id = tn.station_id;
+                """
+            ).fetchone()[0]
+            if bad_walk > 0:
+                issues.append(
+                    SnapshotVerificationIssue("error", "INVALID_WALK_EDGE", f"Found {bad_walk} invalid WALK edge(s).")
+                )
+    finally:
+        conn.close()
+
+    return SnapshotVerificationReport(
+        sqlite_path=str(path),
+        sqlite_sha256=actual_sha,
+        sqlite_size_bytes=actual_size,
+        integrity_check_ok=integrity_ok,
+        foreign_key_check_ok=fk_ok,
+        table_counts=table_counts,
+        issues=issues,
+    )

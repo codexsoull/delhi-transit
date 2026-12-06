@@ -1,0 +1,172 @@
+"""Automated unit tests for offline SQLite snapshot compilation and integrity verification.
+
+SYNTHETIC TEST FIXTURES ONLY — NO REAL DELHI NCR TRANSIT OR FARE DATA.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import tempfile
+import unittest
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+from fares.loader import load_fare_rules_from_records
+from fares.models import DayType, FareRule, FareRuleType
+from graph.builder import build_transit_graph
+from graph.loader import load_from_records
+from graph.tests.test_graph_builder import _build_valid_synthetic_records
+from snapshots.compiler import compile_sqlite_snapshot
+from snapshots.models import SNAPSHOT_SCHEMA_VERSION, SnapshotBuildError
+from snapshots.verifier import verify_sqlite_snapshot
+
+SYNTH_CHECKSUM = "d" * 64
+
+
+def _make_synthetic_graph(*, version_id: str = "synth-snap-v1", status: str = "unverified"):
+    nodes, edges = _build_valid_synthetic_records()
+    return build_transit_graph(
+        load_from_records(
+            dataset_version_id=version_id,
+            source_checksum_sha256=SYNTH_CHECKSUM,
+            verification_status=status,
+            nodes=nodes,
+            edges=edges,
+            generated_at_utc="2026-12-06T00:00:00+00:00",
+        )
+    )
+
+
+def _make_synthetic_fares():
+    return load_fare_rules_from_records(
+        dataset_version_id="synth-fares-snap-v1",
+        source_name="SYNTH_BOARD",
+        verification_status="unverified",
+        rules=[
+            FareRule(
+                "SF_1", "SYNTH_OP_ALPHA", None, FareRuleType.DISTANCE_SLAB, DayType.WEEKDAY,
+                Decimal("0"), Decimal("2000"), Decimal("15.50"), Decimal("10.00"), Decimal("5.50"),
+                date(2026, 1, 1), date(2026, 12, 31),
+            ),
+            FareRule(
+                "SF_2", "SYNTH_OP_BETA", None, FareRuleType.FLAT_FARE, DayType.ALL,
+                None, None, Decimal("22.00"), Decimal("0"), Decimal("0"),
+                date(2026, 1, 1), None,
+            ),
+        ],
+    )
+
+
+class TestSQLiteSnapshotCompiler(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_dir = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_compile_verify_round_trip_and_mobile_read_only_queries(self) -> None:
+        graph = _make_synthetic_graph()
+        fares = _make_synthetic_fares()
+        sqlite_path = self.tmp_dir / "synth_transit.sqlite"
+        manifest_path = self.tmp_dir / "synth_transit.manifest.json"
+
+        manifest = compile_sqlite_snapshot(
+            graph,
+            sqlite_path,
+            fare_ruleset=fares,
+            output_manifest_path=manifest_path,
+            compiled_at_utc="2026-12-06T06:00:00+00:00",
+        )
+
+        self.assertEqual(manifest.schema_version, SNAPSHOT_SCHEMA_VERSION)
+        self.assertEqual(manifest.table_counts["stations"], 6)
+        self.assertEqual(manifest.table_counts["boarding_nodes"], 7)
+        self.assertEqual(manifest.table_counts["graph_edges"], 12)
+        self.assertEqual(manifest.table_counts["fare_rules"], 2)
+        self.assertEqual(manifest.ruleset_checksum_sha256, fares.metadata.ruleset_checksum_sha256)
+
+        report = verify_sqlite_snapshot(sqlite_path, manifest_path)
+        self.assertTrue(report.is_valid, [i.message for i in report.issues])
+        self.assertTrue(report.integrity_check_ok)
+        self.assertTrue(report.foreign_key_check_ok)
+
+        # Simulate expo-sqlite read-only mobile queries
+        conn = sqlite3.connect(f"{sqlite_path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            # 1. Station search by normalized_name
+            st_hits = conn.execute(
+                "SELECT station_id, station_name FROM stations WHERE normalized_name LIKE ?;",
+                ("%central hub%",),
+            ).fetchall()
+            self.assertEqual(st_hits, [("SYNTH_HUB_A2", "Synthetic Central Hub")])
+
+            # 2. Boarding node resolution by station_id
+            bn_rows = conn.execute(
+                "SELECT node_id FROM boarding_nodes WHERE station_id = ? ORDER BY node_id;",
+                ("SYNTH_HUB_A2",),
+            ).fetchall()
+            self.assertEqual([r[0] for r in bn_rows], ["SYNTH_HUB_A2__L1", "SYNTH_HUB_A2__L2"])
+
+            # 3. Outgoing adjacency lookup by from_node_id
+            adj_rows = conn.execute(
+                "SELECT edge_id, edge_type, duration_sec, distance_m, walk_distance_m "
+                "FROM graph_edges WHERE from_node_id = ? ORDER BY edge_id;",
+                ("SYNTH_A3__L1",),
+            ).fetchall()
+            edge_types = {r[1] for r in adj_rows}
+            self.assertEqual(edge_types, {"TRACK", "WALK"})
+
+            # 4. Exact Decimal preservation for fare amounts and discounts
+            fare_row = conn.execute(
+                "SELECT base_fare_inr, smart_card_discount_pct, off_peak_discount_pct "
+                "FROM fare_rules WHERE rule_id = 'SF_1';"
+            ).fetchone()
+            self.assertEqual(Decimal(fare_row[0]), Decimal("15.50"))
+            self.assertEqual(Decimal(fare_row[1]), Decimal("10.00"))
+            self.assertEqual(Decimal(fare_row[2]), Decimal("5.50"))
+        finally:
+            conn.close()
+
+    def test_tamper_detection_fails_sha256_verification(self) -> None:
+        graph = _make_synthetic_graph()
+        sqlite_path = self.tmp_dir / "tamper.sqlite"
+        manifest_path = self.tmp_dir / "tamper.manifest.json"
+
+        compile_sqlite_snapshot(graph, sqlite_path, output_manifest_path=manifest_path)
+
+        # Flip one byte in the compiled SQLite file
+        data = bytearray(sqlite_path.read_bytes())
+        data[-1] ^= 0xFF
+        sqlite_path.write_bytes(bytes(data))
+
+        report = verify_sqlite_snapshot(sqlite_path, manifest_path)
+        self.assertFalse(report.is_valid)
+        error_codes = {i.code for i in report.errors}
+        self.assertIn("CHECKSUM_MISMATCH", error_codes)
+
+    def test_missing_provenance_rejected_and_graph_only_compile_succeeds(self) -> None:
+        bad_graph = _make_synthetic_graph(version_id="", status="unverified")
+        with self.assertRaises(SnapshotBuildError):
+            compile_sqlite_snapshot(bad_graph, self.tmp_dir / "bad.sqlite")
+
+        # Graph-only compile (fare_ruleset=None) succeeds cleanly with 0 fare_rules
+        valid_graph = _make_synthetic_graph()
+        sqlite_path = self.tmp_dir / "graph_only.sqlite"
+        manifest_path = self.tmp_dir / "graph_only.manifest.json"
+        manifest = compile_sqlite_snapshot(
+            valid_graph,
+            sqlite_path,
+            fare_ruleset=None,
+            output_manifest_path=manifest_path,
+        )
+        self.assertEqual(manifest.table_counts["fare_rules"], 0)
+        self.assertIsNone(manifest.ruleset_checksum_sha256)
+
+        report = verify_sqlite_snapshot(sqlite_path, manifest_path)
+        self.assertTrue(report.is_valid)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -147,3 +147,19 @@ jobs:
 
       - name: Run Fare Engine unit tests
         run: python -m unittest discover -s fares/tests -p "test_*.py" -v
+
+  verify-sqlite-snapshots:
+    name: Verify Offline SQLite Snapshot Compiler & Verifier
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run SQLite Snapshot unit tests
+        run: python -m unittest discover -s snapshots/tests -p "test_*.py" -v
