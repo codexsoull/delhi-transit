@@ -7,8 +7,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-import openpyxl
-
 from .models import (
     ParsedGateRow,
     ParsedParkingRow,
@@ -183,7 +181,7 @@ def _cell_at(row: tuple[Any, ...], idx: int | None) -> Any:
 
 
 def _extract_station_code_lookup(
-    wb: openpyxl.Workbook,
+    wb: Any,
     warnings: list[ValidationMessage],
 ) -> dict[str, str]:
     """Builds a station_code -> station_name map from a 'stations' sheet when present."""
@@ -239,6 +237,8 @@ def _extract_station_code_lookup(
 
 def parse_gate_locations_xlsx(path: Path) -> WorkbookParseResult[ParsedGateRow]:
     """Parses a DMRC or synthetic station gate locations Excel workbook."""
+    import openpyxl
+
     if not path.is_file():
         raise SupplementaryParseError(f"Gate locations workbook not found: {path}")
 
@@ -386,6 +386,8 @@ def parse_gate_locations_xlsx(path: Path) -> WorkbookParseResult[ParsedGateRow]:
 
 def parse_parking_details_xlsx(path: Path) -> WorkbookParseResult[ParsedParkingRow]:
     """Parses a DMRC or synthetic station details & parking Excel workbook."""
+    import openpyxl
+
     if not path.is_file():
         raise SupplementaryParseError(f"Parking workbook not found: {path}")
 
