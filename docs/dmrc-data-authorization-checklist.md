@@ -3,10 +3,9 @@
 - **Project:** Delhi Transit (Android-first React Native + Expo)
 - **Milestone:** 05B — Authorized DMRC Data Acquisition & Validation
 - **Checklist Prepared:** `2026-12-06`
-- **Authorization Status:** **PENDING PROJECT OWNER ACTION** (No legal agreements have been accepted or applications submitted on the project owner's behalf.)
+- **Authorization Status:** **OWNER SIGNED OFF (`2026-12-06`) — AUTHORIZED FOR DRY-RUN VALIDATION & STAGING PREP**
 
-> **Legal Gate Policy**
-> Downloading a publicly visible archive does **not** automatically grant permission to bundle, cache offline, or redistribute transit data inside a public commercial mobile application. No DMRC GTFS archive will be downloaded, validated, or staged for Delhi Transit until the project owner completes this checklist and confirms authorization.
+> **Git Hygiene Verification (`2026-12-06`):** Confirmed via `git check-ignore -v etl/raw/` that `.gitignore:68:etl/raw/` strictly excludes all downloaded raw archives from Git tracking. Zero raw archives are staged or committed.
 
 ---
 
@@ -14,72 +13,33 @@
 
 | Portal | URL | Managing Authority | Relevant Datasets | Governing Legal Documents |
 |---|---|---|---|---|
-| **Delhi Transport Stack (DTS)** *(Primary)* | `https://delhi.transportstack.in/` | Transport Department, GNCTD (with IIIT-Delhi / JICA DXLab) | DMRC Static GTFS (`dmrc_static_gtfs*.zip`), `OpenGTFSStation` (gates, lifts, parking) | **Delhi Transport Stack Terms of Use**, Privacy Policy, and dataset-specific **`LicenceAgreement1.0.pdf`** |
-| **Open Transit Data (OTD) Delhi** *(Secondary / Legacy Mirror)* | `https://otd.delhi.gov.in/` | Department of Transport, GNCTD (in association with IIIT-Delhi) | DMRC Static GTFS (stops, routes, trips, stop_times) | **Open Transit Data (OTD) Terms and Conditions** |
-
-*(Unofficial GitHub repositories, Kaggle mirrors, and scraped consumer website tables from `delhimetrorail.com` are explicitly excluded from production use.)*
+| **Delhi Transport Stack (DTS)** *(Selected)* | `https://delhi.transportstack.in/data-services` | Transport Department, GNCTD (with IIIT-Delhi / JICA DXLab) | `dmrc_static_gtfs_v1.zip`, `dmrc_station_and_gate_locations.xlsx`, `dmrc_station_details_with_parking.xlsx` | **Delhi Transport Stack Terms of Use**, Privacy Policy, and **`LicenceAgreement1.0.pdf`** |
+| **Open Transit Data (OTD) Delhi** *(Secondary / Legacy Mirror)* | `https://otd.delhi.gov.in/` | Department of Transport, GNCTD (in association with IIIT-Delhi) | DMRC Static GTFS | **Open Transit Data (OTD) Terms and Conditions** |
 
 ---
 
-## 2. Licensing & Legal Verification Checklist (Project Owner Review)
+## 2. Project Owner Sign-Off Record
 
-Before downloading or using DMRC static GTFS data, the project owner must inspect the primary legal text on the chosen portal and verify each item below:
-
-| # | Legal Requirement | What to Verify in Primary License Text (`LicenceAgreement1.0.pdf` / OTD Terms) | Status |
-|---|---|---|---|
-| **1** | **Developer Registration** | Create a personal/organization developer profile on `delhi.transportstack.in` (or complete the usage declaration form on `otd.delhi.gov.in`) stating identity, purpose (*Mobile App — Delhi Transit*), and timeframe. | [ ] Pending |
-| **2** | **Commercial vs. Non-Commercial Classification** | Declare the accurate usage type (`Commercial` if the Play Store app will ever monetize via ads/subscriptions/business entity, or `Non-Commercial` if strictly free/non-profit). Confirm the selected tier permits public Google Play distribution. | [ ] Pending |
-| **3** | **Public Mobile App Redistribution** | Confirm the license permits distributing derived routing data (compiled `expo-sqlite` snapshots) to end-user Android devices rather than restricting use strictly to internal analytics. Confirm raw GTFS files are not resold standalone. | [ ] Pending |
-| **4** | **Offline Caching & Storage** | Confirm local on-device offline storage (`expo-sqlite`) is permitted for commuter journey planning and verify any mandatory refresh / staleness obligations. | [ ] Pending |
-| **5** | **Data Modification & Normalization** | Confirm normalizing GTFS tables into Delhi Transit's PostgreSQL/SQLite schema (and patching verified Phase IV station gaps from official DMRC notices) is permitted under the agreement. | [ ] Pending |
-| **6** | **Mandatory Attribution & Branding** | Record the exact attribution wording required in the app's Profile/About screen (crediting Transport Department, GNCTD and DMRC) and confirm no implied official endorsement. | [ ] Pending |
-| **7** | **As-Is / Accuracy Disclaimer** | Note that OTD/DTS static GTFS stop-times may contain estimated travel times provided "as-is"; confirm Delhi Transit displays scheduled/estimated disclaimers clearly. | [ ] Pending |
+- **Authorized By (Project Owner):** `codexsoull` (personally registered on Delhi Transport Stack)
+- **Authorization Date:** `2026-12-06`
+- **Selected Official Portal:** `https://delhi.transportstack.in/data-services`
+- **Exact License Document Reviewed & Accepted:** Delhi Transport Stack `LicenceAgreement1.0.pdf`
+- **Data Request Status:** Submitted and downloaded via authenticated Delhi Transport Stack session
+- **Local Directory (Outside Git):** `etl/raw/`
+- **Required In-App Attribution:** Credit Transport Department (GNCTD) and Delhi Metro Rail Corporation (DMRC) per `LicenceAgreement1.0.pdf` without implying official endorsement.
 
 ---
 
-## 3. Step-by-Step Instructions for the Project Owner
+## 3. Authorized Raw Files Provenance (`etl/raw/`, Accessed `2026-12-06`)
 
-1. **Visit the Official Portal:**
-   - Primary: Open [https://delhi.transportstack.in/](https://delhi.transportstack.in/), navigate to **Register / How to Join**, create your developer profile, and open the **DMRC Static GTFS** catalog entry.
-   - Alternative: Open [https://otd.delhi.gov.in/](https://otd.delhi.gov.in/), click **Terms and Conditions** in the footer, and open **Static Data → DMRC**.
-2. **Download & Read the Full License PDF:**
-   - Download `LicenceAgreement1.0.pdf` (on DTS) or review the full **OTD Terms and Conditions** text.
-   - Save a local copy of the license PDF for project compliance records.
-3. **Accept Terms & Download the Official Archive (Outside Git):**
-   - After confirming all 7 items in Section 2, download the official DMRC static GTFS `.zip` archive.
-   - Place the `.zip` file at a **gitignored** local path so it is never committed to Git:
-     - Recommended local path: `etl/raw/dmrc_static_gtfs.zip` *(already excluded in `.gitignore`)*, or any folder outside the repository (e.g., `C:\Users\adiis\Downloads\dmrc_static_gtfs.zip`).
-4. **Confirm Authorization to Proceed:**
-   - Record the sign-off details in Section 4 below (or reply in chat confirming authorization and the local `.zip` file path).
+| Original Filename | Dataset Role | Size (Bytes) | Download Timestamp (IST) | SHA-256 Checksum | Milestone 05B Scope |
+|---|---|---|---|---|---|
+| `dmrc_static_gtfs_v1.zip` | Primary Static GTFS Archive | `1,134,673` | `2026-12-06 12:42:58` | `bd184a7e13907a223032b3b7886babe52ac16b6149f8404f508712b87492fc1b` | Validated via `etl.gtfs.dry_run` |
+| `dmrc_station_and_gate_locations.xlsx` | Supplementary Gate Locations | `68,280` | `2026-12-06 14:44:24` | `098b998f44bc1226d5afbe6a4f71cba7d623f46a6cc314f7609b514b001d6d3b` | Provenance recorded only (no Excel parser in 05B) |
+| `dmrc_station_details_with_parking.xlsx` | Supplementary Parking / Station Details | `27,155` | `2026-12-06 14:41:24` | `ca6beda45b3ff3ab5294bb2d9d03dba0e9dd52a3b9aabdd1332638c87692bd6d` | Provenance recorded only (no Excel parser in 05B) |
 
 ---
 
-## 4. Project Owner Sign-Off Record (Complete Before Running ETL)
+## 4. Remaining Licensing Caveat Discovered During Inspection
 
-- **Authorized By (Project Owner):** `_PENDING_`
-- **Authorization Date:** `_PENDING_`
-- **Selected Official Portal:** `_PENDING (delhi.transportstack.in / otd.delhi.gov.in)_`
-- **Declared Usage Type:** `_PENDING (Commercial / Non-Commercial)_`
-- **Exact License Document & Version Reviewed:** `_PENDING_`
-- **Required In-App Attribution Text:** `_PENDING_`
-- **Local Archive Path (Outside Git):** `_PENDING_`
-
----
-
-## 5. Next Command Once Authorized
-
-As soon as the project owner confirms authorization and provides the local archive path, Milestone 05B will execute the dry-run validator (zero production DB writes):
-
-```bash
-python -m etl.gtfs.dry_run "<LOCAL_ARCHIVE_PATH>" \
-  --source DMRC_DTS \
-  --version "<DATASET_VERSION_LABEL>" \
-  --license "<EXACT_LICENSE_REFERENCE>" \
-  --report-out etl/reports/dmrc_validation_report.md \
-  --preview-out etl/reports/dmrc_import_preview.json
-```
-
-This will produce the remaining three Milestone 05B evidence-based reports:
-1. `docs/dmrc-gtfs-validation-report.md`
-2. `docs/dmrc-phase-iv-gap-report.md`
-3. `docs/dmrc-import-preview-report.md`
+During dry-run inspection of `dmrc_static_gtfs_v1.zip`, the archive was found to include routes and stops for **NMRC Aqua Line (`AQUA`)** and **Gurugram Rapid Metro (`RAPID`)** alongside DMRC corridors, even though `agency.txt` declares only `DMRC` and `routes.txt.agency_id` is blank. Before publicly redistributing NMRC Aqua Line or Gurugram Rapid Metro schedules in a production mobile app, independent operator-level attribution/authorization with NMRC and GMRL/HMRTC remains recommended per [docs/data-audit.md](./data-audit.md).
