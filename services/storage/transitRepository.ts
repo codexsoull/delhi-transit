@@ -223,6 +223,34 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
     return rows.map(mapStationRow);
   }
 
+  async listAllStations(): Promise<OfflineStationRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    const rows = await handle.db.getAllAsync<StationRow>(
+      `SELECT station_id, station_name, normalized_name, latitude, longitude, operator_id
+       FROM stations
+       ORDER BY normalized_name ASC, station_id ASC;`,
+    );
+    return rows.map(mapStationRow);
+  }
+
+  async listAllBoardingNodes(): Promise<BoardingNodeRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    const rows = await handle.db.getAllAsync<BoardingNodeRow>(
+      `SELECT node_id, station_id, line_id, line_code, operator_id, sequence_order, latitude, longitude
+       FROM boarding_nodes
+       ORDER BY operator_id ASC, line_code ASC, sequence_order ASC, node_id ASC;`,
+    );
+    return rows.map(mapBoardingNodeRow);
+  }
+
   async getStationById(stationId: string): Promise<OfflineStationRecord | null> {
     const handle = await getActiveSnapshotHandle();
     if (!handle) {

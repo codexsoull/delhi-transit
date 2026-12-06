@@ -161,6 +161,8 @@ export interface StationDetailsRecord {
 export interface TransitRepository {
   getMetadata(): Promise<SnapshotMetadata | null>;
   searchStations(query: string, limit?: number): Promise<OfflineStationRecord[]>;
+  listAllStations(): Promise<OfflineStationRecord[]>;
+  listAllBoardingNodes(): Promise<BoardingNodeRecord[]>;
   getStationById(stationId: string): Promise<OfflineStationRecord | null>;
   getBoardingNodesByStation(stationId: string): Promise<BoardingNodeRecord[]>;
   getStationGates(stationId: string): Promise<StationGateRecord[]>;

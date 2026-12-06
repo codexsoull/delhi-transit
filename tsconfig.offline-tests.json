@@ -19,6 +19,8 @@
     "services/storage/snapshotManifest.ts",
     "services/storage/snapshotDownloader.ts",
     "services/storage/userDataTypes.ts",
+    "services/location/nearbyStations.ts",
+    "services/network/lineExplorer.ts",
     "services/routing/**/*.ts",
     "services/fares/**/*.ts",
     "services/__tests__/**/*.ts"

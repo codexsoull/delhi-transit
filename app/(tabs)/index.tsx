@@ -1,5 +1,5 @@
-import { HomeOverview } from '@/features/stations/HomeOverview';
+import { HomeView } from '@/features/home/HomeView';
 
 export default function HomeScreen() {
-  return <HomeOverview />;
+  return <HomeView />;
 }
