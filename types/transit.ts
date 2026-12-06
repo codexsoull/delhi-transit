@@ -1,0 +1,80 @@
+import type { MetroLineTokenId } from '@/constants/metroLines';
+
+export type DataIntegrationStatus = 'not_connected' | 'placeholder';
+
+/**
+ * Placeholder contract for future authoritative station records.
+ * No transit records are fabricated in this initialization milestone.
+ */
+export interface StationRecord {
+  id: string;
+  code: string;
+  name: string;
+  lineIds: MetroLineTokenId[];
+  isInterchange: boolean;
+}
+
+/**
+ * Draft user input state for the journey planner screen.
+ */
+export interface JourneyDraft {
+  originLabel: string | null;
+  destinationLabel: string | null;
+}
+
+/**
+ * Placeholder contract for saved commuter journeys stored in SQLite.
+ */
+export interface SavedJourneyRecord {
+  id: string;
+  label: string;
+  originStationId: string;
+  destinationStationId: string;
+  createdAtIso: string;
+}
+
+/**
+ * Route optimization preferences exposed in the Route Results screen.
+ */
+export type RoutePreferenceId = 'fastest' | 'fewest_changes' | 'least_walk';
+
+export interface RoutePreferenceOption {
+  id: RoutePreferenceId;
+  label: string;
+}
+
+export interface RouteLineSegmentItem {
+  type: 'line';
+  id: string;
+  lineId: MetroLineTokenId;
+  lineName: string;
+  directionLabel: string;
+  fromStation: string;
+  toStation: string;
+  stopsLabel: string;
+}
+
+export interface RouteInterchangeItem {
+  type: 'interchange';
+  id: string;
+  stationName: string;
+  walkNote: string;
+}
+
+export type RouteTimelineStep = RouteLineSegmentItem | RouteInterchangeItem;
+
+/**
+ * Presentation model for a single route option displayed on Route Results.
+ */
+export interface RouteOptionViewModel {
+  id: string;
+  isDevelopmentSample: true;
+  originLabel: string;
+  destinationLabel: string;
+  durationLabel: string;
+  fareLabel: string;
+  stopsLabel: string;
+  changesLabel: string;
+  alternativeSummaryDescriptor: string;
+  steps: readonly RouteTimelineStep[];
+}
