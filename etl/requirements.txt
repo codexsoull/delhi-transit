@@ -1,4 +1,4 @@
-# Delhi Transit ETL — Milestone 04B
-# Core parser, validator, normalizer, and dry-run importer use Python 3.11+ stdlib only.
-# Optional test runner if preferred over built-in unittest:
-# pytest>=8.0.0
+# Delhi Transit ETL Requirements
+# Core GTFS parser, validator, normalizer, and dry-run importer use Python 3.11+ stdlib only.
+# Supplementary Excel ETL (Milestone 11B) uses openpyxl in read-only mode:
+openpyxl>=3.1.0
