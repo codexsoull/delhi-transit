@@ -179,7 +179,7 @@ jobs:
           cache: 'npm'
 
       - name: Install Node dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       - name: Run strict TypeScript typecheck
         run: npm run typecheck
