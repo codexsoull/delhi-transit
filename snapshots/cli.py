@@ -6,11 +6,13 @@ import argparse
 import json
 from pathlib import Path
 
+from etl.overlays.loader import load_station_alias_overlay
+from etl.supplementary.reconciler import normalize_station_name
 from fares.loader import load_fare_rules_from_json
 from graph.serializer import load_graph_snapshot
 
 from .compiler import _manifest_to_dict, compile_sqlite_snapshot
-from .models import SnapshotFacilityRecord, SnapshotGateRecord
+from .models import SnapshotAliasRecord, SnapshotFacilityRecord, SnapshotGateRecord
 from .verifier import verify_sqlite_snapshot
 
 
@@ -60,6 +62,11 @@ def main() -> int:
         type=Path,
         help="Optional reconciled supplementary JSON from `python -m etl.supplementary.dry_run --output-json`",
     )
+    p_compile.add_argument(
+        "--alias-overlay",
+        type=Path,
+        help="Optional audited station alias overlay JSON to compile into `station_aliases`",
+    )
     p_compile.add_argument("--output-sqlite", type=Path, required=True, help="Target .sqlite path (outside Git)")
     p_compile.add_argument("--output-manifest", type=Path, help="Optional manifest JSON path (outside Git)")
 
@@ -74,14 +81,29 @@ def main() -> int:
         fare_ruleset = load_fare_rules_from_json(args.fares_json) if args.fares_json else None
         gates: tuple[SnapshotGateRecord, ...] = ()
         facilities: tuple[SnapshotFacilityRecord, ...] = ()
+        aliases: tuple[SnapshotAliasRecord, ...] = ()
         if args.supplementary_json:
             gates, facilities = _load_supplementary_json(args.supplementary_json)
+        if args.alias_overlay:
+            alias_ovl = load_station_alias_overlay(args.alias_overlay)
+            known_stations = set(graph.station_nodes.keys())
+            aliases = tuple(
+                SnapshotAliasRecord(
+                    alias_id=f"ALIAS__{entry.canonical_station_id}__{idx:04d}",
+                    station_id=entry.canonical_station_id,
+                    alias_name=entry.raw_alias,
+                    normalized_alias=normalize_station_name(entry.raw_alias),
+                )
+                for idx, entry in enumerate(alias_ovl.entries, start=1)
+                if entry.canonical_station_id in known_stations
+            )
 
         manifest = compile_sqlite_snapshot(
             graph,
             args.output_sqlite,
             fare_ruleset=fare_ruleset,
             output_manifest_path=args.output_manifest,
+            station_aliases=aliases,
             station_gates=gates,
             station_facilities=facilities,
         )

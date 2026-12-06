@@ -345,6 +345,7 @@ export interface FindRouteEdgesOptions {
   readonly excludedNodeIds?: ReadonlySet<string>;
   readonly excludedStationIds?: ReadonlySet<string>;
   readonly initialMetrics?: PathMetrics;
+  readonly throwOnSkippedUnpopulated?: boolean;
 }
 
 export function findRouteEdges(
@@ -352,9 +353,11 @@ export function findRouteEdges(
   options: FindRouteEdgesOptions,
 ): { readonly startNodeId: string; readonly edges: GraphEdgeRecord[] } | null {
   const startMetrics = options.initialMetrics ?? ZERO_METRICS;
+  const throwOnSkippedUnpopulated = options.throwOnSkippedUnpopulated ?? true;
   const bestKey = new Map<string, PriorityKey>();
   const bestMetrics = new Map<string, PathMetrics>();
   const cameFrom = new Map<string, { readonly prevNodeId: string; readonly edge: GraphEdgeRecord }>();
+  const skippedUnpopulatedEdgeIds: string[] = [];
 
   const heap = new MinHeap<{ readonly key: PriorityKey; readonly nodeId: string }>(
     (a, b) => comparePriorityKeys(a.key, b.key),
@@ -400,6 +403,16 @@ export function findRouteEdges(
       if (!nextNode) continue;
       if (options.excludedStationIds?.has(nextNode.stationId)) continue;
 
+      // Resilient transfer handling: skip unpopulated INTERCHANGE/WALK edges
+      // during expansion rather than aborting same-line journeys.
+      if (
+        (edge.edgeType === 'INTERCHANGE' || edge.edgeType === 'WALK') &&
+        edge.durationSec === null
+      ) {
+        skippedUnpopulatedEdgeIds.push(edge.edgeId);
+        continue;
+      }
+
       const nextMetrics = advanceMetrics(currentMetrics, edge);
       const nextKey = makePriorityKey(options.preference, nextMetrics, nextNodeId);
 
@@ -414,6 +427,17 @@ export function findRouteEdges(
   }
 
   if (targetNodeId === null) {
+    if (throwOnSkippedUnpopulated && skippedUnpopulatedEdgeIds.length > 0) {
+      const uniqueSkipped = [...new Set(skippedUnpopulatedEdgeIds)].sort();
+      const preview = uniqueSkipped.slice(0, 5).join(', ');
+      const suffix =
+        uniqueSkipped.length > 5
+          ? ` (+${uniqueSkipped.length - 5} more)`
+          : '';
+      throw new InvalidGraphMetricError(
+        `No populated route available; transfer requires unpopulated interchange/walk edge(s) missing durationSec: ${preview}${suffix}.`,
+      );
+    }
     return null;
   }
 

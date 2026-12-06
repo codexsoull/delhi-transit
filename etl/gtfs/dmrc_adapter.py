@@ -154,6 +154,82 @@ def _detect_distance_unit(
     return ("unknown", 1.0, med_ratio)
 
 
+def _compute_corridor_sequence_orders(
+    line_stops: dict[str, set[str]],
+    directed_track_keys: set[tuple[str, str, str]],
+) -> dict[tuple[str, str], int]:
+    """Assigns deterministic 1-based topological `sequence_order` along each corridor.
+
+    Handles one-way corridors (in-degree 0 start), bidirectional metro corridors
+    (undirected degree <= 1 terminal start), branched lines (continuous DFS along
+    each branch without interleaving), and cyclic loops (lowest station_id start).
+    """
+    outgoing_by_line: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    incoming_by_line: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    undirected_by_line: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+
+    for line_id, from_sid, to_sid in directed_track_keys:
+        outgoing_by_line[line_id][from_sid].add(to_sid)
+        incoming_by_line[line_id][to_sid].add(from_sid)
+        undirected_by_line[line_id][from_sid].add(to_sid)
+        undirected_by_line[line_id][to_sid].add(from_sid)
+
+    result: dict[tuple[str, str], int] = {}
+
+    for line_id in sorted(line_stops.keys()):
+        stops = sorted(line_stops[line_id])
+        out_map = outgoing_by_line[line_id]
+        in_map = incoming_by_line[line_id]
+        undir_map = undirected_by_line[line_id]
+
+        visited: set[str] = set()
+        order: list[str] = []
+
+        def _dfs_walk(start_sid: str) -> None:
+            stack = [start_sid]
+            while stack:
+                curr = stack.pop()
+                if curr in visited:
+                    continue
+                visited.add(curr)
+                order.append(curr)
+                # Prefer directed outgoing neighbors; fall back to undirected neighbors if needed
+                next_neighbors = sorted(
+                    (n for n in out_map.get(curr, ()) if n not in visited),
+                    reverse=True,
+                )
+                if not next_neighbors:
+                    next_neighbors = sorted(
+                        (n for n in undir_map.get(curr, ()) if n not in visited),
+                        reverse=True,
+                    )
+                for nxt in next_neighbors:
+                    stack.append(nxt)
+
+        while len(visited) < len(stops):
+            remaining = [s for s in stops if s not in visited]
+            # 1. Prefer directed sources (in-degree 0 among remaining)
+            zero_in = [
+                s for s in remaining if not (in_map.get(s, set()) & set(remaining))
+            ]
+            if zero_in:
+                start = zero_in[0]
+            else:
+                # 2. Prefer physical corridor terminals (undirected degree <= 1 among remaining)
+                terminals = [
+                    s
+                    for s in remaining
+                    if len(undir_map.get(s, set()) & set(remaining)) <= 1
+                ]
+                start = terminals[0] if terminals else remaining[0]
+            _dfs_walk(start)
+
+        for seq_idx, sid in enumerate(order, start=1):
+            result[(line_id, sid)] = seq_idx
+
+    return result
+
+
 def adapt_gtfs_to_graph(
     feed: ParsedGTFSFeed,
     provenance: ProvenanceMetadata,
@@ -229,7 +305,7 @@ def adapt_gtfs_to_graph(
                 raw_dist = None
         trip_stop_entries[tid].append((seq, row.get("stop_id", ""), arr_sec, dep_sec, raw_dist))
 
-    line_stop_min_seq: dict[tuple[str, str], int] = {}
+    line_stops: dict[str, set[str]] = defaultdict(set)
     line_specs: dict[str, CorridorSpec] = {}
     edge_durations: dict[tuple[str, str, str], list[int]] = defaultdict(list)
     edge_raw_dists: dict[tuple[str, str, str], list[float]] = defaultdict(list)
@@ -240,10 +316,9 @@ def adapt_gtfs_to_graph(
         line_specs[spec.line_id] = spec
         ordered = sorted(entries, key=lambda item: item[0])
 
-        for seq, sid, _, _, _ in ordered:
-            key = (spec.line_id, sid)
-            if key not in line_stop_min_seq or seq < line_stop_min_seq[key]:
-                line_stop_min_seq[key] = seq
+        for _, sid, _, _, _ in ordered:
+            if sid:
+                line_stops[spec.line_id].add(sid)
 
         for i in range(len(ordered) - 1):
             _, from_sid, _, from_dep, from_dist = ordered[i]
@@ -264,11 +339,12 @@ def adapt_gtfs_to_graph(
     # 5. Detect shape_dist_traveled unit vs Haversine meters
     unit_label, scale_to_m, med_ratio = _detect_distance_unit(edge_raw_dists, stop_coords)
 
-    # 6. Build canonical boarding nodes (one per (canonical_line_id, stop_id))
+    # 6. Compute deterministic 1-based topological sequence_order per corridor & build nodes
+    corridor_seq_map = _compute_corridor_sequence_orders(line_stops, directed_track_keys)
     nodes: list[GraphNode] = []
     lines_per_station: dict[str, list[str]] = defaultdict(list)
     for (line_id, sid), seq in sorted(
-        line_stop_min_seq.items(), key=lambda kv: (kv[0][0], kv[1], kv[0][1])
+        corridor_seq_map.items(), key=lambda kv: (kv[0][0], kv[1], kv[0][1])
     ):
         spec = line_specs[line_id]
         lat, lon = stop_coords.get(sid, (None, None))

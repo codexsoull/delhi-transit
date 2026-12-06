@@ -218,6 +218,7 @@ def find_routes_with_alternatives(
                 excluded_node_ids=excluded_nodes,
                 excluded_station_ids=excluded_stations,
                 initial_metrics=root_metrics,
+                raise_on_skipped_unpopulated=False,
             )
             if spur_found is None:
                 continue

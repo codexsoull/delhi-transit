@@ -214,6 +214,33 @@ class TestDMRCCorridorAdapter(unittest.TestCase):
         s1_edge = graph.adjacency["SYNTH_OP1_A__S1"][0]
         self.assertEqual(s1_edge.distance_m, 1100.0)
 
+    def test_assigns_consecutive_topological_sequence_order_on_bidirectional_corridor(self) -> None:
+        archive = build_gtfs_zip(
+            self.tmp_dir / "synth_dmrc_seq.zip",
+            _make_directional_synthetic_files(distance_unit="meters"),
+        )
+        feed = parse_gtfs_zip(archive)
+        provenance = ProvenanceMetadata(
+            source_id="SYNTH_DTS",
+            dataset_version="synth-dmrc-seq",
+            checksum_sha256=feed.checksum_sha256,
+            license_reference="Synthetic Test License",
+        )
+
+        graph, _, _ = adapt_gtfs_to_graph(
+            feed,
+            provenance,
+            include_operators=("SYNTH_OP1",),
+            corridor_map=SYNTH_CORRIDOR_MAP,
+        )
+
+        line_a_nodes = sorted(
+            (n for n in graph.nodes.values() if n.line_id == "SYNTH_OP1_A"),
+            key=lambda n: n.sequence_order,
+        )
+        self.assertEqual([n.sequence_order for n in line_a_nodes], [1, 2, 3])
+        self.assertEqual([n.station_id for n in line_a_nodes], ["S1", "S2", "S3"])
+
 
 if __name__ == "__main__":
     unittest.main()

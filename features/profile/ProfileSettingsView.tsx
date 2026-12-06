@@ -8,7 +8,6 @@ import {
   Button,
   Card,
   Divider,
-  PlaceholderBanner,
   Screen,
 } from '@/components/ui';
 import type { ThemePreference } from '@/constants/theme';
@@ -429,16 +428,11 @@ export function ProfileSettingsView() {
           <View style={styles.infoRow}>
             <AppText variant="bodyMedium">Offline Engine</AppText>
             <AppText variant="caption" tone="secondary">
-              Expo SQLite (Schema 1.0.0)
+              Expo SQLite (Schema 1.1.0)
             </AppText>
           </View>
         </Card>
       </View>
-
-      <PlaceholderBanner
-        title="Commuter Account & Alerts Pending"
-        description="Journey alert preferences and accessibility options will be configured in upcoming milestones."
-      />
     </Screen>
   );
 }

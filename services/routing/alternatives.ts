@@ -300,6 +300,7 @@ export function findRoutesWithAlternatives(
         excludedNodeIds: excludedNodes,
         excludedStationIds: excludedStations,
         initialMetrics: rootMetrics,
+        throwOnSkippedUnpopulated: false,
       });
 
       if (!spurFound) continue;

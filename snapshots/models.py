@@ -24,6 +24,16 @@ class SnapshotVerificationError(SnapshotError):
 
 
 @dataclass(frozen=True)
+class SnapshotAliasRecord:
+    """Station search alias record compiled into SQLite `station_aliases`."""
+
+    alias_id: str
+    station_id: str
+    alias_name: str
+    normalized_alias: str
+
+
+@dataclass(frozen=True)
 class SnapshotGateRecord:
     """Reconciled station exit gate record for SQLite schema 1.1.0."""
 

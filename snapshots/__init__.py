@@ -4,6 +4,7 @@ from .compiler import compile_sqlite_snapshot
 from .models import (
     SNAPSHOT_SCHEMA_VERSION,
     SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS,
+    SnapshotAliasRecord,
     SnapshotBuildError,
     SnapshotError,
     SnapshotFacilityRecord,
@@ -18,6 +19,7 @@ from .verifier import verify_sqlite_snapshot
 __all__ = [
     "SNAPSHOT_SCHEMA_VERSION",
     "SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS",
+    "SnapshotAliasRecord",
     "SnapshotBuildError",
     "SnapshotError",
     "SnapshotFacilityRecord",

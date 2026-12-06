@@ -58,7 +58,11 @@ export function Screen({
             </AppText>
           ) : null}
         </View>
-        {headerRight ? <View>{headerRight}</View> : null}
+        {headerRight ? (
+          <View style={__DEV__ ? styles.devHeaderRightClearance : undefined}>
+            {headerRight}
+          </View>
+        ) : null}
       </View>
       {children}
     </View>
@@ -108,5 +112,8 @@ const styles = StyleSheet.create({
   },
   headerText: {
     flex: 1,
+  },
+  devHeaderRightClearance: {
+    paddingRight: 44,
   },
 });

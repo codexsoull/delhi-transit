@@ -271,6 +271,49 @@ registerTest('Null edge duration rejection (never silently defaulted)', () => {
   );
 });
 
+registerTest('Resilient null interchange: same-line succeeds past unpopulated transfer, cross-line rejects honestly', () => {
+  const graph = buildSyntheticGraph(
+    [
+      { stationId: 'SYNTH_A', stationName: 'Alpha', normalizedName: 'alpha', latitude: 28.61, longitude: 77.21, operatorId: 'SYNTH_OP_A' },
+      { stationId: 'SYNTH_X', stationName: 'Hub', normalizedName: 'hub', latitude: 28.62, longitude: 77.22, operatorId: 'SYNTH_OP_A' },
+      { stationId: 'SYNTH_C', stationName: 'Gamma', normalizedName: 'gamma', latitude: 28.63, longitude: 77.23, operatorId: 'SYNTH_OP_A' },
+      { stationId: 'SYNTH_B', stationName: 'Beta', normalizedName: 'beta', latitude: 28.64, longitude: 77.24, operatorId: 'SYNTH_OP_A' },
+    ],
+    [
+      { nodeId: 'NA1', stationId: 'SYNTH_A', lineId: 'SYNTH_L1', lineCode: 'Violet', operatorId: 'SYNTH_OP_A', sequenceOrder: 1, latitude: 28.61, longitude: 77.21 },
+      { nodeId: 'NX1', stationId: 'SYNTH_X', lineId: 'SYNTH_L1', lineCode: 'Violet', operatorId: 'SYNTH_OP_A', sequenceOrder: 2, latitude: 28.62, longitude: 77.22 },
+      { nodeId: 'NC1', stationId: 'SYNTH_C', lineId: 'SYNTH_L1', lineCode: 'Violet', operatorId: 'SYNTH_OP_A', sequenceOrder: 3, latitude: 28.63, longitude: 77.23 },
+      { nodeId: 'NX2', stationId: 'SYNTH_X', lineId: 'SYNTH_L2', lineCode: 'Magenta', operatorId: 'SYNTH_OP_A', sequenceOrder: 1, latitude: 28.62, longitude: 77.22 },
+      { nodeId: 'NB2', stationId: 'SYNTH_B', lineId: 'SYNTH_L2', lineCode: 'Magenta', operatorId: 'SYNTH_OP_A', sequenceOrder: 2, latitude: 28.64, longitude: 77.24 },
+    ],
+    [
+      { edgeId: 'E_T1', fromNodeId: 'NA1', toNodeId: 'NX1', edgeType: 'TRACK', lineId: 'SYNTH_L1', durationSec: 120, distanceM: 1000, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+      { edgeId: 'E_T2', fromNodeId: 'NX1', toNodeId: 'NC1', edgeType: 'TRACK', lineId: 'SYNTH_L1', durationSec: 130, distanceM: 1100, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+      { edgeId: 'E_T3', fromNodeId: 'NX2', toNodeId: 'NB2', edgeType: 'TRACK', lineId: 'SYNTH_L2', durationSec: 140, distanceM: 1200, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+      { edgeId: 'E_IC_NULL', fromNodeId: 'NX1', toNodeId: 'NX2', edgeType: 'INTERCHANGE', lineId: null, durationSec: null, distanceM: null, walkDistanceM: null, isTransfer: true, isOperatorChange: false, isPaidArea: null, requiresNewTicket: null },
+    ],
+  );
+
+  // Same-line route past Hub succeeds despite null-duration interchange
+  const sameLine = findRoute(graph, {
+    originStationId: 'SYNTH_A',
+    destinationStationId: 'SYNTH_C',
+  });
+  assertEqual(sameLine.totalDurationSec, 250, 'same-line duration');
+  assertEqual(sameLine.interchangeCount, 0, 'same-line interchanges');
+
+  // Cross-line route requiring null-duration interchange throws InvalidGraphMetricError
+  assertThrows(
+    () =>
+      findRoute(graph, {
+        originStationId: 'SYNTH_A',
+        destinationStationId: 'SYNTH_B',
+      }),
+    InvalidGraphMetricError,
+    'cross-line requiring null interchange must throw InvalidGraphMetricError',
+  );
+});
+
 registerTest('Exact integer-paise fares: DISTANCE_SLAB, CORRIDOR_OVERRIDE, multi-operator split, SMART_CARD discount', () => {
   assertEqual(parseInrToPaise('40.00'), 4000n, 'parseInrToPaise 40.00');
   assertEqual(formatPaiseToInr(3600n), '36.00', 'formatPaiseToInr 36.00');

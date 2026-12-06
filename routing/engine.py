@@ -8,6 +8,7 @@ from graph.models import EdgeType, GraphEdge, TransitGraph
 
 from .cost import PathMetrics, PriorityKey, advance_metrics, make_priority_key
 from .models import (
+    InvalidGraphMetricError,
     NoRouteFoundError,
     RouteLeg,
     RoutePreference,
@@ -153,6 +154,7 @@ def _find_route_edges(
     excluded_node_ids: frozenset[str] = frozenset(),
     excluded_station_ids: frozenset[str] = frozenset(),
     initial_metrics: PathMetrics | None = None,
+    raise_on_skipped_unpopulated: bool = True,
 ) -> tuple[str, list[GraphEdge]] | None:
     """Internal multi-source Dijkstra returning (start_node_id, edge_path) or None."""
     start_metrics = initial_metrics if initial_metrics is not None else PathMetrics()
@@ -160,6 +162,7 @@ def _find_route_edges(
     best_metrics: dict[str, PathMetrics] = {}
     came_from: dict[str, tuple[str, GraphEdge]] = {}
     heap: list[tuple[PriorityKey, str]] = []
+    skipped_unpopulated_edge_ids: list[str] = []
 
     for node_id in source_node_ids:
         if node_id in excluded_node_ids:
@@ -199,6 +202,15 @@ def _find_route_edges(
             if next_station_id in excluded_station_ids:
                 continue
 
+            # Resilient transfer handling: skip unpopulated INTERCHANGE/WALK edges
+            # during expansion rather than aborting same-line journeys.
+            if (
+                edge.edge_type in (EdgeType.INTERCHANGE, EdgeType.WALK)
+                and edge.duration_sec is None
+            ):
+                skipped_unpopulated_edge_ids.append(edge.edge_id)
+                continue
+
             next_metrics = advance_metrics(current_metrics, edge)
             next_key = make_priority_key(preference, next_metrics, next_node_id)
 
@@ -210,6 +222,18 @@ def _find_route_edges(
                 heapq.heappush(heap, (next_key, next_node_id))
 
     if target_node_id is None:
+        if raise_on_skipped_unpopulated and skipped_unpopulated_edge_ids:
+            unique_skipped = sorted(set(skipped_unpopulated_edge_ids))
+            preview = ", ".join(unique_skipped[:5])
+            suffix = (
+                f" (+{len(unique_skipped) - 5} more)"
+                if len(unique_skipped) > 5
+                else ""
+            )
+            raise InvalidGraphMetricError(
+                f"No populated route available; transfer requires unpopulated interchange/walk "
+                f"edge(s) missing duration_sec: {preview}{suffix}."
+            )
         return None
 
     path_edges: list[GraphEdge] = []

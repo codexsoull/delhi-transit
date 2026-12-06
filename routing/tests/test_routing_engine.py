@@ -243,6 +243,42 @@ class TestCoreRoutingEngine(unittest.TestCase):
             self.graph.metadata.graph_checksum_sha256,
         )
 
+    def test_resilient_null_interchange_allows_same_line_and_rejects_required_cross_line(
+        self,
+    ) -> None:
+        nodes = [
+            GraphNode("SYNTH_N_A1", "SYNTH_A", "Alpha", "SYNTH_L1", "L1", "SYNTH_OP", 1),
+            GraphNode("SYNTH_N_X1", "SYNTH_X", "Hub", "SYNTH_L1", "L1", "SYNTH_OP", 2),
+            GraphNode("SYNTH_N_C1", "SYNTH_C", "Gamma", "SYNTH_L1", "L1", "SYNTH_OP", 3),
+            GraphNode("SYNTH_N_X2", "SYNTH_X", "Hub", "SYNTH_L2", "L2", "SYNTH_OP", 1),
+            GraphNode("SYNTH_N_B2", "SYNTH_B", "Beta", "SYNTH_L2", "L2", "SYNTH_OP", 2),
+        ]
+        edges = [
+            GraphEdge("E_T1", "SYNTH_N_A1", "SYNTH_N_X1", EdgeType.TRACK, 120.0, 1000.0, None, "SYNTH_L1"),
+            GraphEdge("E_T2", "SYNTH_N_X1", "SYNTH_N_C1", EdgeType.TRACK, 130.0, 1100.0, None, "SYNTH_L1"),
+            GraphEdge("E_T3", "SYNTH_N_X2", "SYNTH_N_B2", EdgeType.TRACK, 140.0, 1200.0, None, "SYNTH_L2"),
+            # Unpopulated INTERCHANGE at intermediate Hub
+            GraphEdge("E_IC_NULL", "SYNTH_N_X1", "SYNTH_N_X2", EdgeType.INTERCHANGE, None, None, None, None, True, False, None, None),
+        ]
+        graph = build_transit_graph(
+            load_from_records(
+                dataset_version_id="synth-null-ic",
+                source_checksum_sha256=SYNTH_CHECKSUM,
+                nodes=nodes,
+                edges=edges,
+            )
+        )
+
+        # Same-line route past Hub succeeds despite E_IC_NULL
+        same_line = find_route(graph, RouteRequest("SYNTH_A", "SYNTH_C"))
+        self.assertEqual(same_line.total_duration_sec, 250.0)
+        self.assertEqual(same_line.interchange_count, 0)
+
+        # Cross-line route requiring E_IC_NULL fails honestly with InvalidGraphMetricError
+        with self.assertRaises(InvalidGraphMetricError) as ctx:
+            find_route(graph, RouteRequest("SYNTH_A", "SYNTH_B"))
+        self.assertIn("E_IC_NULL", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

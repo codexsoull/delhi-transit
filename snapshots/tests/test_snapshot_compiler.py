@@ -20,6 +20,7 @@ from graph.tests.test_graph_builder import _build_valid_synthetic_records
 from snapshots.compiler import compile_sqlite_snapshot
 from snapshots.models import (
     SNAPSHOT_SCHEMA_VERSION,
+    SnapshotAliasRecord,
     SnapshotBuildError,
     SnapshotFacilityRecord,
     SnapshotGateRecord,
@@ -214,16 +215,26 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
             graph,
             sqlite_path,
             output_manifest_path=manifest_path,
+            station_aliases=(
+                SnapshotAliasRecord(
+                    alias_id="SYNTH_ALIAS_1",
+                    station_id=stn_a,
+                    alias_name="Synth Alpha Alt",
+                    normalized_alias="synth alpha alt",
+                ),
+            ),
             station_gates=gates,
             station_facilities=facilities,
         )
         self.assertEqual(manifest.schema_version, SNAPSHOT_SCHEMA_VERSION)
         self.assertEqual(manifest.schema_version, "1.1.0")
+        self.assertEqual(manifest.table_counts["station_aliases"], 1)
         self.assertEqual(manifest.table_counts["station_gates"], 2)
         self.assertEqual(manifest.table_counts["station_facilities"], 1)
 
         report = verify_sqlite_snapshot(sqlite_path, manifest_path)
         self.assertTrue(report.is_valid, f"Unexpected errors: {report.errors}")
+        self.assertEqual(report.table_counts["station_aliases"], 1)
         self.assertEqual(report.table_counts["station_gates"], 2)
         self.assertEqual(report.table_counts["station_facilities"], 1)
 

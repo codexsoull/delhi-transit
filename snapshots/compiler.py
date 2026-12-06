@@ -16,6 +16,7 @@ from graph.models import TransitGraph
 
 from .models import (
     SNAPSHOT_SCHEMA_VERSION,
+    SnapshotAliasRecord,
     SnapshotBuildError,
     SnapshotFacilityRecord,
     SnapshotGateRecord,
@@ -66,6 +67,7 @@ def compile_sqlite_snapshot(
     fare_ruleset: FareRuleset | None = None,
     output_manifest_path: Path | str | None = None,
     *,
+    station_aliases: Sequence[SnapshotAliasRecord] = (),
     station_gates: Sequence[SnapshotGateRecord] = (),
     station_facilities: Sequence[SnapshotFacilityRecord] = (),
     compiled_at_utc: str = "",
@@ -113,6 +115,7 @@ def compile_sqlite_snapshot(
         if fare_ruleset is not None
         else []
     )
+    ordered_aliases = sorted(station_aliases, key=lambda a: a.alias_id)
     ordered_gates = sorted(station_gates, key=lambda g: g.gate_id)
     ordered_facilities = sorted(station_facilities, key=lambda f: f.station_id)
 
@@ -148,6 +151,24 @@ def compile_sqlite_snapshot(
                     for sid, (name, norm, lat, lon, op_id) in sorted(stations_map.items())
                 ],
             )
+
+            if ordered_aliases:
+                conn.executemany(
+                    """
+                    INSERT INTO station_aliases (
+                      alias_id, station_id, alias_name, normalized_alias
+                    ) VALUES (?, ?, ?, ?);
+                    """,
+                    [
+                        (
+                            a.alias_id,
+                            a.station_id,
+                            a.alias_name,
+                            a.normalized_alias,
+                        )
+                        for a in ordered_aliases
+                    ],
+                )
 
             conn.executemany(
                 """
@@ -289,7 +310,7 @@ def compile_sqlite_snapshot(
     table_counts = {
         "snapshot_meta": len(meta_rows),
         "stations": len(stations_map),
-        "station_aliases": 0,
+        "station_aliases": len(ordered_aliases),
         "boarding_nodes": len(ordered_nodes),
         "graph_edges": len(ordered_edges),
         "fare_rules": len(ordered_rules),
