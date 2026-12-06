@@ -1,9 +1,11 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Constants from 'expo-constants';
 
 import {
   AppText,
   Badge,
+  Button,
   Card,
   Divider,
   PlaceholderBanner,
@@ -11,6 +13,17 @@ import {
 } from '@/components/ui';
 import type { ThemePreference } from '@/constants/theme';
 import { useTheme } from '@/hooks/useTheme';
+import {
+  getActiveSnapshotState,
+  removeActiveSnapshot,
+  subscribeToSnapshotChanges,
+} from '@/services/storage/database';
+import {
+  downloadAndInstallSnapshotOnDevice,
+  OFFICIAL_SNAPSHOT_MANIFEST_URL,
+} from '@/services/storage/expoSnapshotAdapter';
+import type { SnapshotDownloadState } from '@/services/storage/snapshotDownloader';
+import type { SnapshotState } from '@/services/storage/types';
 
 const APPEARANCE_OPTIONS: readonly {
   value: ThemePreference;
@@ -21,15 +34,304 @@ const APPEARANCE_OPTIONS: readonly {
   { value: 'dark', label: 'Dark' },
 ];
 
+const DOWNLOAD_STATE_LABELS: Record<SnapshotDownloadState, string> = {
+  fetching_manifest: 'Fetching manifest...',
+  validating_manifest: 'Validating manifest schema...',
+  downloading: 'Downloading SQLite bundle...',
+  verifying_checksum: 'Verifying byte size & SHA-256...',
+  installing: 'Validating & installing atomically...',
+  completed: 'Snapshot installed and verified.',
+  up_to_date: 'Active snapshot is already up to date.',
+  failed: 'Snapshot sync failed.',
+};
+
+function truncateHash(hash: string): string {
+  if (hash.length <= 16) return hash;
+  return `${hash.slice(0, 12)}…${hash.slice(-6)}`;
+}
+
 export function ProfileSettingsView() {
   const { theme, preference, setPreference } = useTheme();
   const appVersion = Constants.expoConfig?.version ?? '0.1.0';
+
+  const [snapshotState, setSnapshotState] = useState<SnapshotState | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [devManifestUrl, setDevManifestUrl] = useState('');
+
+  const refreshSnapshotState = useCallback(async () => {
+    const next = await getActiveSnapshotState();
+    setSnapshotState(next);
+  }, []);
+
+  useEffect(() => {
+    refreshSnapshotState();
+    return subscribeToSnapshotChanges(() => {
+      refreshSnapshotState();
+    });
+  }, [refreshSnapshotState]);
+
+  const handleCheckOfficialUpdates = async () => {
+    setErrorMessage(null);
+    if (!OFFICIAL_SNAPSHOT_MANIFEST_URL) {
+      setStatusMessage(
+        'No official release feed configured yet. Verified public snapshots will appear here once published.',
+      );
+      return;
+    }
+
+    setBusy(true);
+    setStatusMessage(DOWNLOAD_STATE_LABELS.fetching_manifest);
+    try {
+      const result = await downloadAndInstallSnapshotOnDevice(
+        OFFICIAL_SNAPSHOT_MANIFEST_URL,
+        {
+          allowInsecureLocalDev: false,
+          onStateChange: (state) => setStatusMessage(DOWNLOAD_STATE_LABELS[state]),
+        },
+      );
+      setStatusMessage(
+        result.status === 'up_to_date'
+          ? 'Offline transit snapshot is already up to date.'
+          : `Installed dataset ${result.metadata.datasetVersionId}.`,
+      );
+      await refreshSnapshotState();
+    } catch (error) {
+      setStatusMessage(null);
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Unable to download and verify the offline snapshot.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDevDownload = async () => {
+    setErrorMessage(null);
+    const trimmed = devManifestUrl.trim();
+    if (trimmed.length === 0) {
+      setErrorMessage(
+        'Enter a local LAN manifest URL (e.g. http://192.168.1.x:8080/preview.manifest.json).',
+      );
+      return;
+    }
+
+    setBusy(true);
+    setStatusMessage(DOWNLOAD_STATE_LABELS.fetching_manifest);
+    try {
+      const result = await downloadAndInstallSnapshotOnDevice(trimmed, {
+        allowInsecureLocalDev: true,
+        allowUnverifiedDowngrade: true,
+        onStateChange: (state) => setStatusMessage(DOWNLOAD_STATE_LABELS[state]),
+      });
+      setStatusMessage(
+        result.status === 'up_to_date'
+          ? `Snapshot ${result.metadata.datasetVersionId} is already active.`
+          : `Installed dev preview ${result.metadata.datasetVersionId} (${result.metadata.verificationStatus}).`,
+      );
+      await refreshSnapshotState();
+    } catch (error) {
+      setStatusMessage(null);
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Failed to download or verify the local dev snapshot.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveSnapshot = async () => {
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await removeActiveSnapshot();
+      setStatusMessage('Removed offline snapshot. Returned to empty state.');
+      await refreshSnapshotState();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Unable to remove active offline snapshot.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const activeMetadata =
+    snapshotState?.status === 'ready' ? snapshotState.metadata : null;
+  const isVerified = activeMetadata?.verificationStatus === 'verified';
 
   return (
     <Screen
       title="Profile"
       subtitle="Preferences and offline transit readiness"
     >
+      {/* Offline Transit Data Section */}
+      <View style={{ marginBottom: theme.spacing.lg }}>
+        <View style={styles.sectionHeaderRow}>
+          <AppText variant="label" tone="tertiary">
+            OFFLINE TRANSIT DATA
+          </AppText>
+          {activeMetadata ? (
+            <Badge
+              label={isVerified ? 'VERIFIED' : 'UNVERIFIED'}
+              tone={isVerified ? 'accent' : 'neutral'}
+            />
+          ) : (
+            <Badge label="NOT INSTALLED" tone="neutral" />
+          )}
+        </View>
+
+        <Card>
+          {activeMetadata ? (
+            <View style={styles.metaStack}>
+              <View style={styles.metaRow}>
+                <AppText variant="caption" tone="tertiary">
+                  Dataset Version
+                </AppText>
+                <AppText variant="caption" tone="primary">
+                  {activeMetadata.datasetVersionId}
+                </AppText>
+              </View>
+              <Divider />
+              <View style={styles.metaRow}>
+                <AppText variant="caption" tone="tertiary">
+                  Operators
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  {activeMetadata.operatorIds.join(', ') || 'None'}
+                </AppText>
+              </View>
+              <Divider />
+              <View style={styles.metaRow}>
+                <AppText variant="caption" tone="tertiary">
+                  Compiled (UTC)
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  {activeMetadata.compiledAtUtc}
+                </AppText>
+              </View>
+              <Divider />
+              <View style={styles.metaRow}>
+                <AppText variant="caption" tone="tertiary">
+                  Graph SHA-256
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  {truncateHash(activeMetadata.graphChecksumSha256)}
+                </AppText>
+              </View>
+            </View>
+          ) : (
+            <View>
+              <AppText variant="bodyMedium">No offline snapshot installed</AppText>
+              <AppText
+                variant="caption"
+                tone="secondary"
+                style={{ marginTop: theme.spacing.xs }}
+              >
+                {snapshotState?.status === 'error'
+                  ? snapshotState.errorMessage
+                  : 'Station search, route planning, and offline fare calculation require an installed SQLite transit snapshot.'}
+              </AppText>
+            </View>
+          )}
+
+          <Button
+            label={busy ? 'Working...' : 'Check for Official Updates'}
+            variant="secondary"
+            fullWidth
+            disabled={busy}
+            onPress={handleCheckOfficialUpdates}
+            style={{ marginTop: theme.spacing.md }}
+          />
+
+          {statusMessage ? (
+            <AppText
+              variant="caption"
+              tone="accent"
+              style={{ marginTop: theme.spacing.sm }}
+            >
+              {statusMessage}
+            </AppText>
+          ) : null}
+
+          {errorMessage ? (
+            <AppText
+              variant="caption"
+              tone="secondary"
+              style={{ marginTop: theme.spacing.sm }}
+            >
+              {`Error: ${errorMessage}`}
+            </AppText>
+          ) : null}
+        </Card>
+      </View>
+
+      {/* Strictly __DEV__-only Local Snapshot Loader */}
+      {__DEV__ ? (
+        <View style={{ marginBottom: theme.spacing.lg }}>
+          <View style={styles.sectionHeaderRow}>
+            <AppText variant="label" tone="tertiary">
+              LOCAL SNAPSHOT LOADER
+            </AppText>
+            <Badge label="DEVELOPER PREVIEW ONLY" tone="neutral" />
+          </View>
+          <Card variant="subtle">
+            <AppText variant="caption" tone="secondary">
+              Paste a local LAN manifest URL compiled with Milestone 10A to test
+              SHA-256 verification and atomic SQLite installation on-device.
+            </AppText>
+
+            <TextInput
+              value={devManifestUrl}
+              onChangeText={setDevManifestUrl}
+              placeholder="http://192.168.1.x:8080/preview.manifest.json"
+              placeholderTextColor={theme.colors.textTertiary}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              editable={!busy}
+              style={[
+                styles.urlInput,
+                {
+                  color: theme.colors.textPrimary,
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.border,
+                  borderRadius: theme.radii.md,
+                },
+              ]}
+            />
+
+            <View style={styles.devActionRow}>
+              <Button
+                label={busy ? 'Verifying...' : 'Download & Verify'}
+                variant="primary"
+                disabled={busy}
+                onPress={handleDevDownload}
+                style={styles.devActionButton}
+              />
+              {activeMetadata ? (
+                <Button
+                  label="Remove Snapshot"
+                  variant="secondary"
+                  disabled={busy}
+                  onPress={handleRemoveSnapshot}
+                  style={styles.devActionButton}
+                />
+              ) : null}
+            </View>
+          </Card>
+        </View>
+      ) : null}
+
+      {/* Appearance Section */}
       <View style={{ marginBottom: theme.spacing.lg }}>
         <AppText
           variant="label"
@@ -95,6 +397,7 @@ export function ProfileSettingsView() {
         </Card>
       </View>
 
+      {/* Application Info */}
       <View style={{ marginBottom: theme.spacing.lg }}>
         <AppText
           variant="label"
@@ -113,13 +416,20 @@ export function ProfileSettingsView() {
           <Divider />
           <View style={styles.infoRow}>
             <AppText variant="bodyMedium">Transit Dataset</AppText>
-            <Badge label="NOT LOADED" tone="neutral" />
+            <Badge
+              label={
+                activeMetadata
+                  ? activeMetadata.datasetVersionId
+                  : 'NOT LOADED'
+              }
+              tone={isVerified ? 'accent' : 'neutral'}
+            />
           </View>
           <Divider />
           <View style={styles.infoRow}>
             <AppText variant="bodyMedium">Offline Engine</AppText>
             <AppText variant="caption" tone="secondary">
-              Expo SQLite
+              Expo SQLite (Schema 1.0.0)
             </AppText>
           </View>
         </Card>
@@ -127,13 +437,44 @@ export function ProfileSettingsView() {
 
       <PlaceholderBanner
         title="Commuter Account & Alerts Pending"
-        description="Journey alert preferences, accessibility options, and offline dataset management will be configured in upcoming milestones."
+        description="Journey alert preferences and accessibility options will be configured in upcoming milestones."
       />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    gap: 8,
+  },
+  metaStack: {
+    gap: 10,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  urlInput: {
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    fontSize: 13,
+  },
+  devActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+  devActionButton: {
+    flex: 1,
+  },
   segmentedControl: {
     flexDirection: 'row',
     padding: 4,

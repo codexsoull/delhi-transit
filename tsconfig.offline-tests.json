@@ -16,6 +16,8 @@
   },
   "include": [
     "services/storage/types.ts",
+    "services/storage/snapshotManifest.ts",
+    "services/storage/snapshotDownloader.ts",
     "services/routing/**/*.ts",
     "services/fares/**/*.ts",
     "services/__tests__/**/*.ts"

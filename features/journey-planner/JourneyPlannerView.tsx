@@ -14,7 +14,10 @@ import {
   Screen,
 } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
-import { getActiveSnapshotState } from '@/services/storage/database';
+import {
+  getActiveSnapshotState,
+  subscribeToSnapshotChanges,
+} from '@/services/storage/database';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type {
   OfflineStationRecord,
@@ -37,13 +40,23 @@ export function JourneyPlannerView() {
 
   useEffect(() => {
     let mounted = true;
-    getActiveSnapshotState().then((state) => {
-      if (mounted) {
-        setSnapshotState(state);
-      }
-    });
+    const refresh = () => {
+      getActiveSnapshotState().then((state) => {
+        if (mounted) {
+          setSnapshotState(state);
+          if (state.status !== 'ready') {
+            setOriginStation(null);
+            setDestinationStation(null);
+            setActiveField(null);
+          }
+        }
+      });
+    };
+    refresh();
+    const unsubscribe = subscribeToSnapshotChanges(refresh);
     return () => {
       mounted = false;
+      unsubscribe();
     };
   }, []);
 

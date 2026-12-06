@@ -36,6 +36,28 @@ export interface InstallSnapshotOptions {
 
 let userDbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let activeSnapshotHandle: SnapshotHandle | null = null;
+const snapshotChangeListeners = new Set<() => void>();
+
+/**
+ * Subscribe to snapshot install/removal updates so UI screens (e.g. Plan and
+ * Profile tabs) refresh immediately without restarting the app.
+ */
+export function subscribeToSnapshotChanges(listener: () => void): () => void {
+  snapshotChangeListeners.add(listener);
+  return () => {
+    snapshotChangeListeners.delete(listener);
+  };
+}
+
+function notifySnapshotChanged(): void {
+  for (const listener of snapshotChangeListeners) {
+    try {
+      listener();
+    } catch {
+      // Isolate subscriber errors so all listeners are notified.
+    }
+  }
+}
 
 /**
  * Opens and initializes the user-owned local SQLite database (`delhi_transit.db`)
@@ -314,5 +336,40 @@ export async function installSnapshotAtomically(
 
   // Invalidate cached handle so the next query opens the newly activated snapshot.
   await closeActiveSnapshot();
+  notifySnapshotChanged();
   return validatedMetadata;
+}
+
+/**
+ * Cleanly closes and removes the currently active offline snapshot so the app
+ * returns to the `no_snapshot` state without touching user-owned `saved_journeys`.
+ */
+export async function removeActiveSnapshot(): Promise<void> {
+  if (Platform.OS === 'web') {
+    return;
+  }
+
+  await closeActiveSnapshot();
+
+  const userDb = await getDatabase();
+  const activeName = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_KEY);
+  const activeDir = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_DIR_KEY);
+
+  await userDb.withTransactionAsync(async () => {
+    await userDb.runAsync(
+      'DELETE FROM app_meta WHERE key IN (?, ?);',
+      META_ACTIVE_SNAPSHOT_KEY,
+      META_ACTIVE_SNAPSHOT_DIR_KEY,
+    );
+  });
+
+  if (activeName) {
+    try {
+      await SQLite.deleteDatabaseAsync(activeName, activeDir ?? undefined);
+    } catch {
+      // Ignore if file was already removed externally.
+    }
+  }
+
+  notifySnapshotChanged();
 }
