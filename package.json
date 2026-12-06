@@ -29,6 +29,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
+    "test:offline": "tsc -p tsconfig.offline-tests.json && node node_modules/.cache/delhi-transit-offline-tests/services/__tests__/offlineRoutingAndFares.test.js",
     "doctor": "expo-doctor"
   },
   "private": true

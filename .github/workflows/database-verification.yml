@@ -163,3 +163,26 @@ jobs:
 
       - name: Run SQLite Snapshot unit tests
         run: python -m unittest discover -s snapshots/tests -p "test_*.py" -v
+
+  verify-mobile-offline-engine:
+    name: Verify Mobile TypeScript Offline Routing & Fare Engine
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Run strict TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run pure TypeScript offline routing & fare tests
+        run: npm run test:offline

@@ -9,6 +9,7 @@ export interface RouteHeaderProps {
   destinationLabel: string;
   onBack: () => void;
   showDevBadge?: boolean;
+  badgeLabel?: string;
 }
 
 export function RouteHeader({
@@ -16,8 +17,10 @@ export function RouteHeader({
   destinationLabel,
   onBack,
   showDevBadge = false,
+  badgeLabel,
 }: RouteHeaderProps) {
   const { theme } = useTheme();
+  const resolvedBadgeLabel = badgeLabel ?? (showDevBadge ? 'DEV' : null);
 
   return (
     <View style={styles.row}>
@@ -53,7 +56,9 @@ export function RouteHeader({
         {`${originLabel} → ${destinationLabel}`}
       </AppText>
 
-      {showDevBadge ? <Badge label="DEV" tone="neutral" /> : null}
+      {resolvedBadgeLabel ? (
+        <Badge label={resolvedBadgeLabel} tone="neutral" />
+      ) : null}
     </View>
   );
 }

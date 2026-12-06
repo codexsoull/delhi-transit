@@ -1,0 +1,449 @@
+/**
+ * Pure TypeScript unit test suite for Milestone 10B on-device routing,
+ * alternative route discovery, integer-paise fare calculation, and
+ * snapshot_meta contract validation.
+ *
+ * Strictly uses synthetic (`SYNTH_*`) fixtures — zero real transit data,
+ * zero React Native / Expo / third-party test runner dependencies.
+ */
+
+import {
+  calculateRouteFare,
+  formatPaiseForDisplay,
+  formatPaiseToInr,
+  parseInrToPaise,
+} from '../fares/engine';
+import {
+  corridorSignature,
+  findRoutesWithAlternatives,
+} from '../routing/alternatives';
+import { findRoute } from '../routing/engine';
+import { InvalidGraphMetricError } from '../routing/types';
+import {
+  parseSnapshotMetaRows,
+  SNAPSHOT_SCHEMA_VERSION,
+  SnapshotValidationError,
+  type BoardingNodeRecord,
+  type FareRuleRecord,
+  type GraphEdgeRecord,
+  type OfflineStationRecord,
+  type OfflineTransitGraph,
+  type SnapshotMetadata,
+} from '../storage/types';
+
+function assert(condition: boolean, message: string): void {
+  if (!condition) {
+    throw new Error(`Assertion failed: ${message}`);
+  }
+}
+
+function assertEqual<T>(actual: T, expected: T, label: string): void {
+  if (actual !== expected) {
+    throw new Error(
+      `Assertion failed (${label}): expected ${String(expected)}, got ${String(actual)}`,
+    );
+  }
+}
+
+function assertThrows(
+  fn: () => unknown,
+  expectedErrorClass: new (...args: never[]) => Error,
+  label: string,
+): void {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof expectedErrorClass) {
+      return;
+    }
+    throw new Error(
+      `Assertion failed (${label}): expected ${expectedErrorClass.name}, got ${
+        error instanceof Error ? error.name : String(error)
+      }`,
+    );
+  }
+  throw new Error(`Assertion failed (${label}): expected function to throw.`);
+}
+
+const SYNTH_METADATA: SnapshotMetadata = {
+  schemaVersion: SNAPSHOT_SCHEMA_VERSION,
+  datasetVersionId: 'SYNTH_VER_10B',
+  verificationStatus: 'unverified',
+  graphChecksumSha256: 'a'.repeat(64),
+  rulesetChecksumSha256: 'b'.repeat(64),
+  operatorIds: ['SYNTH_OP_A', 'SYNTH_OP_B'],
+  compiledAtUtc: '2026-12-06T10:00:00Z',
+};
+
+function buildSyntheticGraph(
+  stationsList: readonly OfflineStationRecord[],
+  nodesList: readonly BoardingNodeRecord[],
+  edgesList: readonly GraphEdgeRecord[],
+): OfflineTransitGraph {
+  const stations = new Map<string, OfflineStationRecord>();
+  for (const s of stationsList) {
+    stations.set(s.stationId, s);
+  }
+
+  const nodes = new Map<string, BoardingNodeRecord>();
+  const stationNodes = new Map<string, string[]>();
+  for (const n of nodesList) {
+    nodes.set(n.nodeId, n);
+    const arr = stationNodes.get(n.stationId);
+    if (arr) {
+      arr.push(n.nodeId);
+    } else {
+      stationNodes.set(n.stationId, [n.nodeId]);
+    }
+  }
+
+  const adjacency = new Map<string, GraphEdgeRecord[]>();
+  for (const e of edgesList) {
+    const arr = adjacency.get(e.fromNodeId);
+    if (arr) {
+      arr.push(e);
+    } else {
+      adjacency.set(e.fromNodeId, [e]);
+    }
+  }
+
+  return {
+    metadata: SYNTH_METADATA,
+    stations,
+    nodes,
+    stationNodes,
+    adjacency,
+  };
+}
+
+/**
+ * Synthetic 3-corridor diamond network for testing:
+ * - Direct slow corridor (SYNTH_LINE_SLOW): A -> B -> D (0 transfers, 0m walk, 700s)
+ * - Fast interchange corridor (SYNTH_LINE_FAST_1 + SYNTH_LINE_FAST_2 via C):
+ *   A -> C (180s) -> INTERCHANGE (60s, 180m walk) -> C -> D (180s) = 420s, 1 transfer, 180m walk
+ * - Short-walk corridor (SYNTH_LINE_MID_1 + SYNTH_LINE_MID_2 via E):
+ *   A -> E (240s) -> INTERCHANGE (40s, 30m walk) -> E -> D (240s) = 520s, 1 transfer, 30m walk
+ */
+function createPreferenceDiamondGraph(): OfflineTransitGraph {
+  const stations: OfflineStationRecord[] = [
+    { stationId: 'SYNTH_STN_A', stationName: 'Synth Alpha', normalizedName: 'synth alpha', latitude: 28.61, longitude: 77.21, operatorId: 'SYNTH_OP_A' },
+    { stationId: 'SYNTH_STN_B', stationName: 'Synth Beta', normalizedName: 'synth beta', latitude: 28.62, longitude: 77.22, operatorId: 'SYNTH_OP_A' },
+    { stationId: 'SYNTH_STN_C', stationName: 'Synth Central', normalizedName: 'synth central', latitude: 28.63, longitude: 77.23, operatorId: 'SYNTH_OP_A' },
+    { stationId: 'SYNTH_STN_D', stationName: 'Synth Delta', normalizedName: 'synth delta', latitude: 28.64, longitude: 77.24, operatorId: 'SYNTH_OP_A' },
+    { stationId: 'SYNTH_STN_E', stationName: 'Synth East', normalizedName: 'synth east', latitude: 28.65, longitude: 77.25, operatorId: 'SYNTH_OP_A' },
+  ];
+
+  const nodes: BoardingNodeRecord[] = [
+    // Slow direct line
+    { nodeId: 'N_A_SLOW', stationId: 'SYNTH_STN_A', lineId: 'SYNTH_LINE_SLOW', lineCode: 'Blue', operatorId: 'SYNTH_OP_A', sequenceOrder: 1, latitude: 28.61, longitude: 77.21 },
+    { nodeId: 'N_B_SLOW', stationId: 'SYNTH_STN_B', lineId: 'SYNTH_LINE_SLOW', lineCode: 'Blue', operatorId: 'SYNTH_OP_A', sequenceOrder: 2, latitude: 28.62, longitude: 77.22 },
+    { nodeId: 'N_D_SLOW', stationId: 'SYNTH_STN_D', lineId: 'SYNTH_LINE_SLOW', lineCode: 'Blue', operatorId: 'SYNTH_OP_A', sequenceOrder: 3, latitude: 28.64, longitude: 77.24 },
+    // Fast interchange corridor
+    { nodeId: 'N_A_F1', stationId: 'SYNTH_STN_A', lineId: 'SYNTH_LINE_FAST_1', lineCode: 'Yellow', operatorId: 'SYNTH_OP_A', sequenceOrder: 1, latitude: 28.61, longitude: 77.21 },
+    { nodeId: 'N_C_F1', stationId: 'SYNTH_STN_C', lineId: 'SYNTH_LINE_FAST_1', lineCode: 'Yellow', operatorId: 'SYNTH_OP_A', sequenceOrder: 2, latitude: 28.63, longitude: 77.23 },
+    { nodeId: 'N_C_F2', stationId: 'SYNTH_STN_C', lineId: 'SYNTH_LINE_FAST_2', lineCode: 'Magenta', operatorId: 'SYNTH_OP_A', sequenceOrder: 1, latitude: 28.63, longitude: 77.23 },
+    { nodeId: 'N_D_F2', stationId: 'SYNTH_STN_D', lineId: 'SYNTH_LINE_FAST_2', lineCode: 'Magenta', operatorId: 'SYNTH_OP_A', sequenceOrder: 2, latitude: 28.64, longitude: 77.24 },
+    // Low-walk corridor
+    { nodeId: 'N_A_M1', stationId: 'SYNTH_STN_A', lineId: 'SYNTH_LINE_MID_1', lineCode: 'Violet', operatorId: 'SYNTH_OP_A', sequenceOrder: 1, latitude: 28.61, longitude: 77.21 },
+    { nodeId: 'N_E_M1', stationId: 'SYNTH_STN_E', lineId: 'SYNTH_LINE_MID_1', lineCode: 'Violet', operatorId: 'SYNTH_OP_A', sequenceOrder: 2, latitude: 28.65, longitude: 77.25 },
+    { nodeId: 'N_E_M2', stationId: 'SYNTH_STN_E', lineId: 'SYNTH_LINE_MID_2', lineCode: 'Pink', operatorId: 'SYNTH_OP_A', sequenceOrder: 1, latitude: 28.65, longitude: 77.25 },
+    { nodeId: 'N_D_M2', stationId: 'SYNTH_STN_D', lineId: 'SYNTH_LINE_MID_2', lineCode: 'Pink', operatorId: 'SYNTH_OP_A', sequenceOrder: 2, latitude: 28.64, longitude: 77.24 },
+  ];
+
+  const edges: GraphEdgeRecord[] = [
+    // Slow direct: 350 + 350 = 700s, 0 transfers, 0m walk, 5000m track
+    { edgeId: 'E_SLOW_1', fromNodeId: 'N_A_SLOW', toNodeId: 'N_B_SLOW', edgeType: 'TRACK', lineId: 'SYNTH_LINE_SLOW', durationSec: 350, distanceM: 2500, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    { edgeId: 'E_SLOW_2', fromNodeId: 'N_B_SLOW', toNodeId: 'N_D_SLOW', edgeType: 'TRACK', lineId: 'SYNTH_LINE_SLOW', durationSec: 350, distanceM: 2500, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    // Fast interchange: 180 + 60 + 180 = 420s, 1 transfer, 180m walk, 3000m track
+    { edgeId: 'E_F1', fromNodeId: 'N_A_F1', toNodeId: 'N_C_F1', edgeType: 'TRACK', lineId: 'SYNTH_LINE_FAST_1', durationSec: 180, distanceM: 1500, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    { edgeId: 'E_F_XFER', fromNodeId: 'N_C_F1', toNodeId: 'N_C_F2', edgeType: 'INTERCHANGE', lineId: null, durationSec: 60, distanceM: null, walkDistanceM: 180, isTransfer: true, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    { edgeId: 'E_F2', fromNodeId: 'N_C_F2', toNodeId: 'N_D_F2', edgeType: 'TRACK', lineId: 'SYNTH_LINE_FAST_2', durationSec: 180, distanceM: 1500, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    // Mid corridor: 240 + 40 + 240 = 520s, 1 transfer, 30m walk, 4000m track
+    { edgeId: 'E_M1', fromNodeId: 'N_A_M1', toNodeId: 'N_E_M1', edgeType: 'TRACK', lineId: 'SYNTH_LINE_MID_1', durationSec: 240, distanceM: 2000, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    { edgeId: 'E_M_XFER', fromNodeId: 'N_E_M1', toNodeId: 'N_E_M2', edgeType: 'INTERCHANGE', lineId: null, durationSec: 40, distanceM: null, walkDistanceM: 30, isTransfer: true, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    { edgeId: 'E_M2', fromNodeId: 'N_E_M2', toNodeId: 'N_D_M2', edgeType: 'TRACK', lineId: 'SYNTH_LINE_MID_2', durationSec: 240, distanceM: 2000, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    // Reverse edge to verify physical-station loop prevention
+    { edgeId: 'E_LOOP_BACK', fromNodeId: 'N_C_F2', toNodeId: 'N_A_F1', edgeType: 'TRACK', lineId: 'SYNTH_LINE_FAST_1', durationSec: 180, distanceM: 1500, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+  ];
+
+  return buildSyntheticGraph(stations, nodes, edges);
+}
+
+const tests: { readonly name: string; readonly fn: () => void }[] = [];
+
+function registerTest(name: string, fn: () => void): void {
+  tests.push({ name, fn });
+}
+
+registerTest('Preference differentiation: FASTEST vs FEWEST_CHANGES vs LEAST_WALK', () => {
+  const graph = createPreferenceDiamondGraph();
+
+  const fastest = findRoute(graph, {
+    originStationId: 'SYNTH_STN_A',
+    destinationStationId: 'SYNTH_STN_D',
+    preference: 'FASTEST',
+  });
+  assertEqual(fastest.totalDurationSec, 420, 'FASTEST duration');
+  assertEqual(fastest.interchangeCount, 1, 'FASTEST interchanges');
+  assertEqual(corridorSignature(fastest), 'LINE:SYNTH_LINE_FAST_1|LINE:SYNTH_LINE_FAST_2', 'FASTEST corridor');
+
+  const fewest = findRoute(graph, {
+    originStationId: 'SYNTH_STN_A',
+    destinationStationId: 'SYNTH_STN_D',
+    preference: 'FEWEST_CHANGES',
+  });
+  assertEqual(fewest.interchangeCount, 0, 'FEWEST_CHANGES interchanges');
+  assertEqual(fewest.totalDurationSec, 700, 'FEWEST_CHANGES duration');
+  assertEqual(fewest.legs.length, 1, 'FEWEST_CHANGES aggregated single track leg');
+  assertEqual(fewest.legs[0]!.stopCount, 2, 'FEWEST_CHANGES stop count');
+
+  const leastWalk = findRoute(graph, {
+    originStationId: 'SYNTH_STN_A',
+    destinationStationId: 'SYNTH_STN_D',
+    preference: 'LEAST_WALK',
+  });
+  assertEqual(leastWalk.totalWalkDistanceM, 0, 'LEAST_WALK picks 0m direct corridor');
+  assertEqual(corridorSignature(leastWalk), 'LINE:SYNTH_LINE_SLOW', 'LEAST_WALK corridor');
+});
+
+registerTest('Alternative routes: corridor deduplication & physical-station loop prevention', () => {
+  const graph = createPreferenceDiamondGraph();
+
+  const response = findRoutesWithAlternatives(graph, {
+    originStationId: 'SYNTH_STN_A',
+    destinationStationId: 'SYNTH_STN_D',
+    preference: 'FASTEST',
+    maxAlternatives: 3,
+    maxDurationRatio: 2.0,
+  });
+
+  assertEqual(response.primaryRoute.totalDurationSec, 420, 'primary route duration');
+  assertEqual(response.alternatives.length, 2, 'two distinct non-dominated alternatives');
+
+  const signatures = new Set([
+    corridorSignature(response.primaryRoute),
+    ...response.alternatives.map((r) => corridorSignature(r)),
+  ]);
+  assertEqual(signatures.size, 3, 'all 3 corridors unique');
+
+  // Verify no route revisits any physical station
+  for (const route of [response.primaryRoute, ...response.alternatives]) {
+    const visited = new Set<string>([route.originStationId]);
+    let current = route.originStationId;
+    for (const leg of route.legs) {
+      for (const mid of leg.intermediateStationIds) {
+        assert(!visited.has(mid), `loop detected at ${mid}`);
+        visited.add(mid);
+        current = mid;
+      }
+      if (leg.toStationId !== current) {
+        assert(!visited.has(leg.toStationId), `loop detected at ${leg.toStationId}`);
+        visited.add(leg.toStationId);
+        current = leg.toStationId;
+      }
+    }
+  }
+});
+
+registerTest('Null edge duration rejection (never silently defaulted)', () => {
+  const graph = buildSyntheticGraph(
+    [
+      { stationId: 'SYNTH_S1', stationName: 'S1', normalizedName: 's1', latitude: 28.6, longitude: 77.2, operatorId: 'SYNTH_OP_A' },
+      { stationId: 'SYNTH_S2', stationName: 'S2', normalizedName: 's2', latitude: 28.61, longitude: 77.21, operatorId: 'SYNTH_OP_A' },
+    ],
+    [
+      { nodeId: 'N1', stationId: 'SYNTH_S1', lineId: 'L1', lineCode: 'Red', operatorId: 'SYNTH_OP_A', sequenceOrder: 1, latitude: 28.6, longitude: 77.2 },
+      { nodeId: 'N2', stationId: 'SYNTH_S2', lineId: 'L1', lineCode: 'Red', operatorId: 'SYNTH_OP_A', sequenceOrder: 2, latitude: 28.61, longitude: 77.21 },
+    ],
+    [
+      { edgeId: 'E_NULL', fromNodeId: 'N1', toNodeId: 'N2', edgeType: 'TRACK', lineId: 'L1', durationSec: null, distanceM: 1200, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    ],
+  );
+
+  assertThrows(
+    () =>
+      findRoute(graph, {
+        originStationId: 'SYNTH_S1',
+        destinationStationId: 'SYNTH_S2',
+      }),
+    InvalidGraphMetricError,
+    'null durationSec must throw InvalidGraphMetricError',
+  );
+});
+
+registerTest('Exact integer-paise fares: DISTANCE_SLAB, CORRIDOR_OVERRIDE, multi-operator split, SMART_CARD discount', () => {
+  assertEqual(parseInrToPaise('40.00'), 4000n, 'parseInrToPaise 40.00');
+  assertEqual(formatPaiseToInr(3600n), '36.00', 'formatPaiseToInr 36.00');
+  assertEqual(formatPaiseForDisplay(3600n), '₹36', 'formatPaiseForDisplay whole rupees');
+  assertEqual(formatPaiseForDisplay(3650n), '₹36.50', 'formatPaiseForDisplay with paise');
+
+  // Multi-operator graph: SYNTH_OP_A (3000m) -> WALK (250m, requiresNewTicket) -> SYNTH_OP_B (SYNTH_EXPRESS, 4000m)
+  const graph = buildSyntheticGraph(
+    [
+      { stationId: 'SYNTH_A1', stationName: 'A1', normalizedName: 'a1', latitude: 28.6, longitude: 77.2, operatorId: 'SYNTH_OP_A' },
+      { stationId: 'SYNTH_A2', stationName: 'A2', normalizedName: 'a2', latitude: 28.61, longitude: 77.21, operatorId: 'SYNTH_OP_A' },
+      { stationId: 'SYNTH_B1', stationName: 'B1', normalizedName: 'b1', latitude: 28.611, longitude: 77.211, operatorId: 'SYNTH_OP_B' },
+      { stationId: 'SYNTH_B2', stationName: 'B2', normalizedName: 'b2', latitude: 28.63, longitude: 77.23, operatorId: 'SYNTH_OP_B' },
+    ],
+    [
+      { nodeId: 'NA1', stationId: 'SYNTH_A1', lineId: 'SYNTH_L_A', lineCode: 'Yellow', operatorId: 'SYNTH_OP_A', sequenceOrder: 1, latitude: 28.6, longitude: 77.2 },
+      { nodeId: 'NA2', stationId: 'SYNTH_A2', lineId: 'SYNTH_L_A', lineCode: 'Yellow', operatorId: 'SYNTH_OP_A', sequenceOrder: 2, latitude: 28.61, longitude: 77.21 },
+      { nodeId: 'NB1', stationId: 'SYNTH_B1', lineId: 'SYNTH_EXPRESS', lineCode: 'Orange', operatorId: 'SYNTH_OP_B', sequenceOrder: 1, latitude: 28.611, longitude: 77.211 },
+      { nodeId: 'NB2', stationId: 'SYNTH_B2', lineId: 'SYNTH_EXPRESS', lineCode: 'Orange', operatorId: 'SYNTH_OP_B', sequenceOrder: 2, latitude: 28.63, longitude: 77.23 },
+    ],
+    [
+      { edgeId: 'E_A', fromNodeId: 'NA1', toNodeId: 'NA2', edgeType: 'TRACK', lineId: 'SYNTH_L_A', durationSec: 200, distanceM: 3000, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+      { edgeId: 'E_W', fromNodeId: 'NA2', toNodeId: 'NB1', edgeType: 'WALK', lineId: null, durationSec: 180, distanceM: null, walkDistanceM: 250, isTransfer: true, isOperatorChange: true, isPaidArea: false, requiresNewTicket: true },
+      { edgeId: 'E_B', fromNodeId: 'NB1', toNodeId: 'NB2', edgeType: 'TRACK', lineId: 'SYNTH_EXPRESS', durationSec: 300, distanceM: 4000, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    ],
+  );
+
+  const rules: FareRuleRecord[] = [
+    {
+      ruleId: 'SYNTH_R_A_SLAB1',
+      operatorId: 'SYNTH_OP_A',
+      lineId: null,
+      ruleType: 'DISTANCE_SLAB',
+      dayType: 'WEEKDAY',
+      minValue: '0',
+      maxValue: '2000',
+      baseFareInr: '10.00',
+      smartCardDiscountPct: '10.00',
+      offPeakDiscountPct: '10.00',
+      validFrom: '2026-01-01',
+      validTo: null,
+      currency: 'INR',
+    },
+    {
+      ruleId: 'SYNTH_R_A_SLAB2',
+      operatorId: 'SYNTH_OP_A',
+      lineId: null,
+      ruleType: 'DISTANCE_SLAB',
+      dayType: 'WEEKDAY',
+      minValue: '2000',
+      maxValue: '5000',
+      baseFareInr: '25.00',
+      smartCardDiscountPct: '10.00',
+      offPeakDiscountPct: '10.00',
+      validFrom: '2026-01-01',
+      validTo: null,
+      currency: 'INR',
+    },
+    {
+      ruleId: 'SYNTH_R_B_OVERRIDE',
+      operatorId: 'SYNTH_OP_B',
+      lineId: 'SYNTH_EXPRESS',
+      ruleType: 'CORRIDOR_OVERRIDE',
+      dayType: 'ALL',
+      minValue: null,
+      maxValue: null,
+      baseFareInr: '60.00',
+      smartCardDiscountPct: '10.00',
+      offPeakDiscountPct: '0.00',
+      validFrom: '2026-01-01',
+      validTo: null,
+      currency: 'INR',
+    },
+  ];
+
+  const route = findRoute(graph, {
+    originStationId: 'SYNTH_A1',
+    destinationStationId: 'SYNTH_B2',
+  });
+
+  // Token: 25.00 + 60.00 = 85.00 (8500 paise)
+  const tokenFare = calculateRouteFare(rules, {
+    route,
+    travelDateIso: '2026-12-06',
+    dayType: 'WEEKDAY',
+    paymentMethod: 'TOKEN',
+  });
+  assertEqual(tokenFare.status, 'CALCULATED', 'token fare status');
+  assertEqual(tokenFare.segments.length, 2, 'split into 2 operator ticket segments');
+  assertEqual(tokenFare.segments[0]!.trackDistanceM, 3000, 'walk distance excluded from track distance');
+  assertEqual(tokenFare.totalFarePaise, 8500n, 'token total paise');
+  assertEqual(tokenFare.totalFareInr, '85.00', 'token total INR');
+
+  // Smart card + off-peak:
+  // Seg 1: 25.00 - 20% = 20.00 (2000p)
+  // Seg 2: 60.00 - 10% = 54.00 (5400p)
+  // Total: 74.00 (7400p)
+  const smartFare = calculateRouteFare(rules, {
+    route,
+    travelDateIso: '2026-12-06',
+    dayType: 'WEEKDAY',
+    paymentMethod: 'SMART_CARD',
+    isOffPeak: true,
+  });
+  assertEqual(smartFare.status, 'CALCULATED', 'smart card fare status');
+  assertEqual(smartFare.totalDiscountPaise, 1100n, 'smart card total discount paise');
+  assertEqual(smartFare.totalFarePaise, 7400n, 'smart card total paise');
+  assertEqual(smartFare.totalFareInr, '74.00', 'smart card total INR');
+
+  // Honest PARTIAL when second operator rules are missing
+  const partialFare = calculateRouteFare(rules.slice(0, 2), {
+    route,
+    travelDateIso: '2026-12-06',
+    dayType: 'WEEKDAY',
+    paymentMethod: 'TOKEN',
+  });
+  assertEqual(partialFare.status, 'PARTIAL', 'missing operator B rules yields PARTIAL');
+  assertEqual(partialFare.totalFarePaise, null, 'PARTIAL never returns guessed total');
+
+  // Honest UNAVAILABLE when ruleset is empty
+  const unavailableFare = calculateRouteFare([], {
+    route,
+    travelDateIso: '2026-12-06',
+    dayType: 'WEEKDAY',
+    paymentMethod: 'TOKEN',
+  });
+  assertEqual(unavailableFare.status, 'UNAVAILABLE', 'empty rules yields UNAVAILABLE');
+  assertEqual(unavailableFare.totalFareInr, null, 'UNAVAILABLE totalFareInr is null');
+});
+
+registerTest('Snapshot metadata contract validation (schema_version === "1.0.0")', () => {
+  const validMeta = parseSnapshotMetaRows([
+    { key: 'schema_version', value: '1.0.0' },
+    { key: 'dataset_version_id', value: 'SYNTH_V1' },
+    { key: 'verification_status', value: 'unverified' },
+    { key: 'graph_checksum_sha256', value: 'c'.repeat(64) },
+    { key: 'operator_ids_json', value: '["SYNTH_OP_A"]' },
+    { key: 'compiled_at_utc', value: '2026-12-06T10:00:00Z' },
+  ]);
+  assertEqual(validMeta.schemaVersion, '1.0.0', 'schema_version parsed');
+  assertEqual(validMeta.rulesetChecksumSha256, null, 'optional ruleset checksum defaults to null');
+
+  assertThrows(
+    () =>
+      parseSnapshotMetaRows([
+        { key: 'schema_version', value: '2.0.0' },
+        { key: 'dataset_version_id', value: 'SYNTH_V1' },
+        { key: 'verification_status', value: 'verified' },
+        { key: 'graph_checksum_sha256', value: 'c'.repeat(64) },
+        { key: 'operator_ids_json', value: '["SYNTH_OP_A"]' },
+        { key: 'compiled_at_utc', value: '2026-12-06T10:00:00Z' },
+      ]),
+    SnapshotValidationError,
+    'mismatched schema_version must throw SnapshotValidationError',
+  );
+});
+
+let passed = 0;
+let failed = 0;
+
+for (const testCase of tests) {
+  try {
+    testCase.fn();
+    passed += 1;
+    console.log(`PASS: ${testCase.name}`);
+  } catch (error) {
+    failed += 1;
+    console.error(`FAIL: ${testCase.name}`);
+    console.error(error instanceof Error ? error.stack ?? error.message : String(error));
+  }
+}
+
+console.log(`\nOffline TypeScript Engine Tests: ${passed}/${tests.length} passed, ${failed} failed.`);
+if (failed > 0) {
+  throw new Error(`${failed} offline TypeScript unit test(s) failed.`);
+}

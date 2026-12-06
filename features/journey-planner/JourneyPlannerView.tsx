@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 
@@ -14,40 +14,153 @@ import {
   Screen,
 } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
+import { getActiveSnapshotState } from '@/services/storage/database';
+import { offlineTransitRepository } from '@/services/storage/transitRepository';
+import type {
+  OfflineStationRecord,
+  SnapshotState,
+} from '@/services/storage/types';
+
+type ActiveSearchField = 'origin' | 'destination' | null;
 
 export function JourneyPlannerView() {
   const { theme } = useTheme();
+  const [snapshotState, setSnapshotState] = useState<SnapshotState | null>(null);
+  const [originStation, setOriginStation] =
+    useState<OfflineStationRecord | null>(null);
+  const [destinationStation, setDestinationStation] =
+    useState<OfflineStationRecord | null>(null);
+  const [activeField, setActiveField] = useState<ActiveSearchField>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<OfflineStationRecord[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const handlePlaceholderSelect = (field: 'origin' | 'destination') => {
-    setNotice(
-      field === 'origin'
-        ? 'Origin station selector will be enabled once validated Delhi NCR station records are integrated.'
-        : 'Destination station selector will be enabled once validated Delhi NCR station records are integrated.',
-    );
+  useEffect(() => {
+    let mounted = true;
+    getActiveSnapshotState().then((state) => {
+      if (mounted) {
+        setSnapshotState(state);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const isSnapshotReady = snapshotState?.status === 'ready';
+
+  useEffect(() => {
+    if (!isSnapshotReady || !activeField) {
+      setSearchResults([]);
+      return;
+    }
+
+    let cancelled = false;
+    offlineTransitRepository
+      .searchStations(searchQuery, 20)
+      .then((rows) => {
+        if (!cancelled) {
+          setSearchResults(rows);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSearchResults([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeField, isSnapshotReady, searchQuery]);
+
+  const handleOpenSelector = (field: 'origin' | 'destination') => {
+    if (!isSnapshotReady) {
+      setNotice(
+        'Station search requires an installed offline transit snapshot on this device.',
+      );
+      return;
+    }
+    setNotice(null);
+    setSearchQuery('');
+    setActiveField((prev) => (prev === field ? null : field));
+  };
+
+  const handleSelectStation = (station: OfflineStationRecord) => {
+    if (activeField === 'origin') {
+      setOriginStation(station);
+    } else if (activeField === 'destination') {
+      setDestinationStation(station);
+    }
+    setActiveField(null);
+    setSearchQuery('');
+    setNotice(null);
+  };
+
+  const handleSwap = () => {
+    if (!isSnapshotReady) {
+      setNotice(
+        'Swap will switch selected stations once an offline transit snapshot is loaded.',
+      );
+      return;
+    }
+    setOriginStation(destinationStation);
+    setDestinationStation(originStation);
+    setNotice(null);
+  };
+
+  const handleFindRoutes = () => {
+    if (!originStation || !destinationStation) {
+      setNotice('Select both origin and destination stations to plan a route.');
+      return;
+    }
+    if (originStation.stationId === destinationStation.stationId) {
+      setNotice('Origin and destination stations must be different.');
+      return;
+    }
+    setNotice(null);
+    router.push({
+      pathname: '/route-results',
+      params: {
+        originStationId: originStation.stationId,
+        destinationStationId: destinationStation.stationId,
+      },
+    });
   };
 
   return (
-    <Screen
-      title="Plan"
-      subtitle="Compare routes, interchanges, and fares"
-    >
+    <Screen title="Plan" subtitle="Compare routes, interchanges, and fares">
+      {snapshotState?.status === 'ready' &&
+      snapshotState.metadata.verificationStatus !== 'verified' ? (
+        <Card variant="subtle" style={{ marginBottom: theme.spacing.md }}>
+          <View style={styles.provenanceRow}>
+            <Badge label="UNVERIFIED / DEV SNAPSHOT" tone="neutral" />
+            <AppText variant="caption" tone="tertiary" numberOfLines={1}>
+              {snapshotState.metadata.datasetVersionId}
+            </AppText>
+          </View>
+        </Card>
+      ) : null}
+
       <Card style={{ marginBottom: theme.spacing.lg }}>
         <View style={styles.inputsStack}>
           <RouteInputField
             label="From"
-            placeholder="Select origin station (data pending)"
+            value={originStation?.stationName ?? null}
+            placeholder={
+              isSnapshotReady
+                ? 'Search origin station'
+                : 'Select origin station (no snapshot loaded)'
+            }
             markerColor={theme.colors.accent}
-            onPress={() => handlePlaceholderSelect('origin')}
+            onPress={() => handleOpenSelector('origin')}
           />
           <View style={styles.swapRow}>
             <Divider style={styles.swapDivider} />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Swap origin and destination"
-              onPress={() =>
-                setNotice('Swap will switch selected stations once station search is active.')
-              }
+              onPress={handleSwap}
               style={({ pressed }) => [
                 styles.swapButton,
                 {
@@ -68,19 +181,100 @@ export function JourneyPlannerView() {
           </View>
           <RouteInputField
             label="To"
-            placeholder="Select destination station (data pending)"
+            value={destinationStation?.stationName ?? null}
+            placeholder={
+              isSnapshotReady
+                ? 'Search destination station'
+                : 'Select destination station (no snapshot loaded)'
+            }
             markerColor={theme.colors.statusPositive}
-            onPress={() => handlePlaceholderSelect('destination')}
+            onPress={() => handleOpenSelector('destination')}
           />
         </View>
 
-        <Button
-          label="Preview Route Results (Dev)"
-          variant="primary"
-          fullWidth
-          onPress={() => router.push('/route-results')}
-          style={{ marginTop: theme.spacing.lg }}
-        />
+        {isSnapshotReady && activeField ? (
+          <View
+            style={[
+              styles.searchPanel,
+              {
+                backgroundColor: theme.colors.surfaceSubtle,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radii.md,
+              },
+            ]}
+          >
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder={`Type ${activeField} station name...`}
+              placeholderTextColor={theme.colors.textTertiary}
+              autoFocus
+              style={[
+                styles.searchInput,
+                {
+                  color: theme.colors.textPrimary,
+                  borderBottomColor: theme.colors.border,
+                },
+              ]}
+            />
+            {searchResults.length === 0 ? (
+              <AppText
+                variant="caption"
+                tone="tertiary"
+                style={styles.emptySearchText}
+              >
+                No matching stations in active offline snapshot.
+              </AppText>
+            ) : (
+              searchResults.map((station) => (
+                <Pressable
+                  key={station.stationId}
+                  onPress={() => handleSelectStation(station)}
+                  style={({ pressed }) => [
+                    styles.searchResultRow,
+                    {
+                      backgroundColor: pressed
+                        ? theme.colors.surfacePressed
+                        : 'transparent',
+                    },
+                  ]}
+                >
+                  <AppText variant="bodyMedium" tone="primary" numberOfLines={1}>
+                    {station.stationName}
+                  </AppText>
+                  <AppText variant="caption" tone="tertiary">
+                    {station.operatorId}
+                  </AppText>
+                </Pressable>
+              ))
+            )}
+          </View>
+        ) : null}
+
+        {isSnapshotReady ? (
+          <Button
+            label="Find Routes"
+            variant="primary"
+            fullWidth
+            onPress={handleFindRoutes}
+            style={{ marginTop: theme.spacing.lg }}
+          />
+        ) : null}
+
+        {__DEV__ ? (
+          <Button
+            label="Preview Route Results (Dev)"
+            variant={isSnapshotReady ? 'secondary' : 'primary'}
+            fullWidth
+            onPress={() =>
+              router.push({
+                pathname: '/route-results',
+                params: { preview: 'dev' },
+              })
+            }
+            style={{ marginTop: theme.spacing.md }}
+          />
+        ) : null}
 
         {notice ? (
           <AppText
@@ -98,26 +292,44 @@ export function JourneyPlannerView() {
           <AppText variant="label" tone="tertiary">
             ROUTE PREFERENCES
           </AppText>
-          <Badge label="UPCOMING" tone="neutral" />
+          <Badge
+            label={isSnapshotReady ? 'OFFLINE READY' : 'AWAITING SNAPSHOT'}
+            tone={isSnapshotReady ? 'accent' : 'neutral'}
+          />
         </View>
         <Card variant="subtle">
           <View style={styles.pillRow}>
             <Badge label="Fastest" tone="accent" />
-            <Badge label="Fewest Interchanges" tone="neutral" />
-            <Badge label="Fare Estimate" tone="neutral" />
+            <Badge label="Fewest Changes" tone="neutral" />
+            <Badge label="Least Walk" tone="neutral" />
           </View>
         </Card>
       </View>
 
-      <PlaceholderBanner
-        title="Route Comparison Engine Pending"
-        description="Multi-route pathfinding, interchange guidance, travel time estimates, and official fare calculation will render here once the validated metro network graph is integrated."
-      />
+      {snapshotState?.status === 'no_snapshot' ? (
+        <PlaceholderBanner
+          tag="OFFLINE SNAPSHOT PENDING"
+          title="No Verified Offline Snapshot Loaded"
+          description={snapshotState.reason}
+        />
+      ) : snapshotState?.status === 'error' ? (
+        <PlaceholderBanner
+          tag="SNAPSHOT ERROR"
+          title="Offline Snapshot Unavailable"
+          description={snapshotState.errorMessage}
+        />
+      ) : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  provenanceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   inputsStack: {
     gap: 8,
   },
@@ -136,6 +348,28 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  searchPanel: {
+    marginTop: 12,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  searchInput: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  searchResultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  emptySearchText: {
+    padding: 12,
   },
   sectionHeader: {
     flexDirection: 'row',

@@ -1,0 +1,303 @@
+import { getActiveSnapshotHandle } from '@/services/storage/database';
+import {
+  normalizeSearchQuery,
+  type BoardingNodeRecord,
+  type DayType,
+  type EdgeType,
+  type FareRuleRecord,
+  type FareRuleType,
+  type GraphEdgeRecord,
+  type OfflineStationRecord,
+  type OfflineTransitGraph,
+  type SnapshotMetadata,
+  type TransitRepository,
+} from '@/services/storage/types';
+
+interface StationRow {
+  station_id: string;
+  station_name: string;
+  normalized_name: string;
+  latitude: number | null;
+  longitude: number | null;
+  operator_id: string;
+}
+
+interface BoardingNodeRow {
+  node_id: string;
+  station_id: string;
+  line_id: string;
+  line_code: string;
+  operator_id: string;
+  sequence_order: number;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+interface GraphEdgeRow {
+  edge_id: string;
+  from_node_id: string;
+  to_node_id: string;
+  edge_type: EdgeType;
+  line_id: string | null;
+  duration_sec: number | null;
+  distance_m: number | null;
+  walk_distance_m: number | null;
+  is_transfer: number;
+  is_operator_change: number;
+  is_paid_area: number | null;
+  requires_new_ticket: number | null;
+}
+
+interface FareRuleRow {
+  rule_id: string;
+  operator_id: string;
+  line_id: string | null;
+  rule_type: FareRuleType;
+  day_type: DayType;
+  min_value: string | null;
+  max_value: string | null;
+  base_fare_inr: string;
+  smart_card_discount_pct: string;
+  off_peak_discount_pct: string;
+  valid_from: string;
+  valid_to: string | null;
+  currency: string;
+}
+
+function mapStationRow(row: StationRow): OfflineStationRecord {
+  return {
+    stationId: row.station_id,
+    stationName: row.station_name,
+    normalizedName: row.normalized_name,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    operatorId: row.operator_id,
+  };
+}
+
+function mapBoardingNodeRow(row: BoardingNodeRow): BoardingNodeRecord {
+  return {
+    nodeId: row.node_id,
+    stationId: row.station_id,
+    lineId: row.line_id,
+    lineCode: row.line_code,
+    operatorId: row.operator_id,
+    sequenceOrder: row.sequence_order,
+    latitude: row.latitude,
+    longitude: row.longitude,
+  };
+}
+
+function mapGraphEdgeRow(row: GraphEdgeRow): GraphEdgeRecord {
+  return {
+    edgeId: row.edge_id,
+    fromNodeId: row.from_node_id,
+    toNodeId: row.to_node_id,
+    edgeType: row.edge_type,
+    lineId: row.line_id,
+    durationSec: row.duration_sec,
+    distanceM: row.distance_m,
+    walkDistanceM: row.walk_distance_m,
+    isTransfer: row.is_transfer === 1,
+    isOperatorChange: row.is_operator_change === 1,
+    isPaidArea: row.is_paid_area === null ? null : row.is_paid_area === 1,
+    requiresNewTicket:
+      row.requires_new_ticket === null ? null : row.requires_new_ticket === 1,
+  };
+}
+
+function mapFareRuleRow(row: FareRuleRow): FareRuleRecord {
+  return {
+    ruleId: row.rule_id,
+    operatorId: row.operator_id,
+    lineId: row.line_id,
+    ruleType: row.rule_type,
+    dayType: row.day_type,
+    minValue: row.min_value,
+    maxValue: row.max_value,
+    baseFareInr: row.base_fare_inr,
+    smartCardDiscountPct: row.smart_card_discount_pct,
+    offPeakDiscountPct: row.off_peak_discount_pct,
+    validFrom: row.valid_from,
+    validTo: row.valid_to,
+    currency: row.currency,
+  };
+}
+
+/**
+ * Read-only `expo-sqlite` implementation of `TransitRepository` backed by the
+ * Milestone 10A schema and indexes.
+ */
+export class ExpoSqliteTransitRepository implements TransitRepository {
+  async getMetadata(): Promise<SnapshotMetadata | null> {
+    const handle = await getActiveSnapshotHandle();
+    return handle ? handle.metadata : null;
+  }
+
+  async searchStations(query: string, limit = 25): Promise<OfflineStationRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    const normalized = normalizeSearchQuery(query);
+    const boundedLimit = Math.max(1, Math.min(limit, 100));
+
+    if (normalized.length === 0) {
+      const rows = await handle.db.getAllAsync<StationRow>(
+        `SELECT station_id, station_name, normalized_name, latitude, longitude, operator_id
+         FROM stations
+         ORDER BY normalized_name ASC, station_id ASC
+         LIMIT ?;`,
+        boundedLimit,
+      );
+      return rows.map(mapStationRow);
+    }
+
+    const prefixPattern = `${normalized}%`;
+    const containsPattern = `%${normalized}%`;
+
+    // Leverages `idx_stations_normalized_name` and `station_aliases`.
+    const rows = await handle.db.getAllAsync<StationRow>(
+      `SELECT DISTINCT s.station_id, s.station_name, s.normalized_name, s.latitude, s.longitude, s.operator_id
+       FROM stations s
+       LEFT JOIN station_aliases a ON a.station_id = s.station_id
+       WHERE s.normalized_name LIKE ? OR a.normalized_alias LIKE ?
+       ORDER BY
+         CASE
+           WHEN s.normalized_name LIKE ? THEN 0
+           WHEN a.normalized_alias LIKE ? THEN 1
+           ELSE 2
+         END,
+         s.normalized_name ASC,
+         s.station_id ASC
+       LIMIT ?;`,
+      containsPattern,
+      containsPattern,
+      prefixPattern,
+      prefixPattern,
+      boundedLimit,
+    );
+
+    return rows.map(mapStationRow);
+  }
+
+  async getStationById(stationId: string): Promise<OfflineStationRecord | null> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return null;
+    }
+
+    const row = await handle.db.getFirstAsync<StationRow>(
+      `SELECT station_id, station_name, normalized_name, latitude, longitude, operator_id
+       FROM stations
+       WHERE station_id = ?;`,
+      stationId,
+    );
+    return row ? mapStationRow(row) : null;
+  }
+
+  async getBoardingNodesByStation(stationId: string): Promise<BoardingNodeRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    // Leverages `idx_boarding_nodes_station`.
+    const rows = await handle.db.getAllAsync<BoardingNodeRow>(
+      `SELECT node_id, station_id, line_id, line_code, operator_id, sequence_order, latitude, longitude
+       FROM boarding_nodes
+       WHERE station_id = ?
+       ORDER BY line_code ASC, sequence_order ASC, node_id ASC;`,
+      stationId,
+    );
+    return rows.map(mapBoardingNodeRow);
+  }
+
+  async loadGraphSnapshot(): Promise<OfflineTransitGraph> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      throw new Error('No active offline transit snapshot is installed.');
+    }
+
+    const [stationRows, nodeRows, edgeRows] = await Promise.all([
+      handle.db.getAllAsync<StationRow>(
+        `SELECT station_id, station_name, normalized_name, latitude, longitude, operator_id
+         FROM stations
+         ORDER BY station_id ASC;`,
+      ),
+      handle.db.getAllAsync<BoardingNodeRow>(
+        `SELECT node_id, station_id, line_id, line_code, operator_id, sequence_order, latitude, longitude
+         FROM boarding_nodes
+         ORDER BY node_id ASC;`,
+      ),
+      // Ordered by `idx_graph_edges_from_node` for deterministic adjacency lists.
+      handle.db.getAllAsync<GraphEdgeRow>(
+        `SELECT edge_id, from_node_id, to_node_id, edge_type, line_id,
+                duration_sec, distance_m, walk_distance_m,
+                is_transfer, is_operator_change, is_paid_area, requires_new_ticket
+         FROM graph_edges
+         ORDER BY from_node_id ASC, edge_id ASC;`,
+      ),
+    ]);
+
+    const stations = new Map<string, OfflineStationRecord>();
+    for (const row of stationRows) {
+      const station = mapStationRow(row);
+      stations.set(station.stationId, station);
+    }
+
+    const nodes = new Map<string, BoardingNodeRecord>();
+    const stationNodesMutable = new Map<string, string[]>();
+    for (const row of nodeRows) {
+      const node = mapBoardingNodeRow(row);
+      nodes.set(node.nodeId, node);
+      const list = stationNodesMutable.get(node.stationId);
+      if (list) {
+        list.push(node.nodeId);
+      } else {
+        stationNodesMutable.set(node.stationId, [node.nodeId]);
+      }
+    }
+
+    const adjacencyMutable = new Map<string, GraphEdgeRecord[]>();
+    for (const row of edgeRows) {
+      const edge = mapGraphEdgeRow(row);
+      const outgoing = adjacencyMutable.get(edge.fromNodeId);
+      if (outgoing) {
+        outgoing.push(edge);
+      } else {
+        adjacencyMutable.set(edge.fromNodeId, [edge]);
+      }
+    }
+
+    return {
+      metadata: handle.metadata,
+      stations,
+      nodes,
+      stationNodes: stationNodesMutable,
+      adjacency: adjacencyMutable,
+    };
+  }
+
+  async getFareRules(): Promise<FareRuleRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    // Leverages `idx_fare_rules_lookup`.
+    const rows = await handle.db.getAllAsync<FareRuleRow>(
+      `SELECT rule_id, operator_id, line_id, rule_type, day_type,
+              min_value, max_value, base_fare_inr,
+              smart_card_discount_pct, off_peak_discount_pct,
+              valid_from, valid_to, currency
+       FROM fare_rules
+       ORDER BY operator_id ASC, line_id ASC, day_type ASC, rule_id ASC;`,
+    );
+    return rows.map(mapFareRuleRow);
+  }
+}
+
+export const offlineTransitRepository: TransitRepository =
+  new ExpoSqliteTransitRepository();

@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": false,
+    "outDir": "./node_modules/.cache/delhi-transit-offline-tests",
+    "rootDir": "."
+  },
+  "include": [
+    "services/storage/types.ts",
+    "services/routing/**/*.ts",
+    "services/fares/**/*.ts",
+    "services/__tests__/**/*.ts"
+  ]
+}

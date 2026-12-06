@@ -1,7 +1,18 @@
 import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
 
-const DATABASE_NAME = 'delhi_transit.db';
+import {
+  parseSnapshotMetaRows,
+  REQUIRED_SNAPSHOT_TABLES,
+  SnapshotValidationError,
+  type SnapshotMetadata,
+  type SnapshotState,
+} from '@/services/storage/types';
+
+const USER_DATABASE_NAME = 'delhi_transit.db';
+const META_ACTIVE_SNAPSHOT_KEY = 'active_transit_snapshot_name';
+const META_ACTIVE_SNAPSHOT_DIR_KEY = 'active_transit_snapshot_dir';
+const META_PREVIOUS_SNAPSHOT_KEY = 'previous_transit_snapshot_name';
 
 export interface DatabaseStatus {
   initialized: boolean;
@@ -9,16 +20,32 @@ export interface DatabaseStatus {
   errorMessage: string | null;
 }
 
-let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+export interface SnapshotHandle {
+  readonly db: SQLite.SQLiteDatabase;
+  readonly databaseName: string;
+  readonly directory?: string;
+  readonly metadata: SnapshotMetadata;
+}
+
+export interface InstallSnapshotOptions {
+  /** Directory containing the staged candidate `.sqlite` file (defaults to expo-sqlite defaultDatabaseDirectory). */
+  directory?: string;
+  /** Delete the staged candidate database if validation fails (default: true). */
+  cleanupOnFailure?: boolean;
+}
+
+let userDbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+let activeSnapshotHandle: SnapshotHandle | null = null;
 
 /**
- * Opens and initializes the local SQLite database for future offline
- * transit datasets and saved commuter journeys.
+ * Opens and initializes the user-owned local SQLite database (`delhi_transit.db`)
+ * used for app metadata (including the active snapshot pointer) and saved journeys.
+ * Kept strictly separate from read-only transit snapshot `.sqlite` bundles.
  */
 export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
-  if (!dbPromise) {
-    dbPromise = (async () => {
-      const db = await SQLite.openDatabaseAsync(DATABASE_NAME);
+  if (!userDbPromise) {
+    userDbPromise = (async () => {
+      const db = await SQLite.openDatabaseAsync(USER_DATABASE_NAME);
       await db.execAsync(`
         PRAGMA journal_mode = WAL;
         CREATE TABLE IF NOT EXISTS app_meta (
@@ -36,7 +63,7 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       return db;
     })();
   }
-  return dbPromise;
+  return userDbPromise;
 }
 
 export async function checkDatabaseHealth(): Promise<DatabaseStatus> {
@@ -64,4 +91,228 @@ export async function checkDatabaseHealth(): Promise<DatabaseStatus> {
       errorMessage: message,
     };
   }
+}
+
+async function getAppMetaValue(
+  db: SQLite.SQLiteDatabase,
+  key: string,
+): Promise<string | null> {
+  const row = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM app_meta WHERE key = ?;',
+    key,
+  );
+  return row ? row.value : null;
+}
+
+async function validateSnapshotDatabase(
+  db: SQLite.SQLiteDatabase,
+): Promise<SnapshotMetadata> {
+  await db.execAsync('PRAGMA query_only = ON;');
+
+  const quickCheck = await db.getFirstAsync<{ quick_check: string }>(
+    'PRAGMA quick_check;',
+  );
+  if (!quickCheck || quickCheck.quick_check.toLowerCase() !== 'ok') {
+    throw new SnapshotValidationError(
+      `SQLite PRAGMA quick_check failed: ${quickCheck?.quick_check ?? 'unknown error'}.`,
+    );
+  }
+
+  const tableRows = await db.getAllAsync<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table';",
+  );
+  const presentTables = new Set(tableRows.map((row) => row.name));
+  for (const requiredTable of REQUIRED_SNAPSHOT_TABLES) {
+    if (!presentTables.has(requiredTable)) {
+      throw new SnapshotValidationError(
+        `Snapshot is missing required table '${requiredTable}'.`,
+      );
+    }
+  }
+
+  const metaRows = await db.getAllAsync<{ key: string; value: string }>(
+    'SELECT key, value FROM snapshot_meta;',
+  );
+  return parseSnapshotMetaRows(metaRows);
+}
+
+/**
+ * Closes any cached read-only snapshot connection.
+ */
+export async function closeActiveSnapshot(): Promise<void> {
+  if (activeSnapshotHandle) {
+    const handleToClose = activeSnapshotHandle;
+    activeSnapshotHandle = null;
+    try {
+      await handleToClose.db.closeAsync();
+    } catch {
+      // Ignore close errors during teardown/swap.
+    }
+  }
+}
+
+/**
+ * Opens the currently active offline transit snapshot in read-only mode
+ * (`PRAGMA query_only = ON`), validating `snapshot_meta` (`schema_version === "1.0.0"`).
+ * Returns `null` when no snapshot has been installed on-device yet.
+ */
+export async function getActiveSnapshotHandle(): Promise<SnapshotHandle | null> {
+  if (Platform.OS === 'web') {
+    return null;
+  }
+
+  if (activeSnapshotHandle) {
+    return activeSnapshotHandle;
+  }
+
+  const userDb = await getDatabase();
+  const activeName = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_KEY);
+  if (!activeName) {
+    return null;
+  }
+
+  const activeDir = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_DIR_KEY);
+  const snapshotDb = await SQLite.openDatabaseAsync(
+    activeName,
+    { useNewConnection: true },
+    activeDir ?? undefined,
+  );
+
+  try {
+    const metadata = await validateSnapshotDatabase(snapshotDb);
+    activeSnapshotHandle = {
+      db: snapshotDb,
+      databaseName: activeName,
+      directory: activeDir ?? undefined,
+      metadata,
+    };
+    return activeSnapshotHandle;
+  } catch (error) {
+    try {
+      await snapshotDb.closeAsync();
+    } catch {
+      // Ignore close error after validation failure.
+    }
+    throw error;
+  }
+}
+
+/**
+ * Safely inspects the active offline snapshot status for UI rendering.
+ * Never throws; returns a typed `SnapshotState` (`ready`, `no_snapshot`, or `error`).
+ */
+export async function getActiveSnapshotState(): Promise<SnapshotState> {
+  if (Platform.OS === 'web') {
+    return {
+      status: 'no_snapshot',
+      reason: 'Offline SQLite transit snapshots are supported on Android and iOS devices.',
+    };
+  }
+
+  try {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return {
+        status: 'no_snapshot',
+        reason: 'No offline transit snapshot is installed on this device yet.',
+      };
+    }
+    return {
+      status: 'ready',
+      databaseName: handle.databaseName,
+      metadata: handle.metadata,
+    };
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Unable to validate the installed offline transit snapshot.';
+    return {
+      status: 'error',
+      errorMessage: message,
+    };
+  }
+}
+
+/**
+ * Validates a staged candidate `.sqlite` snapshot (`PRAGMA quick_check`, required
+ * Milestone 10A tables, and `snapshot_meta` schema version `1.0.0`) before
+ * atomically swapping the active snapshot pointer inside `delhi_transit.db`.
+ *
+ * On any validation failure, cleans up the candidate database file and leaves
+ * the previously active snapshot untouched.
+ */
+export async function installSnapshotAtomically(
+  candidateDatabaseName: string,
+  options: InstallSnapshotOptions = {},
+): Promise<SnapshotMetadata> {
+  if (Platform.OS === 'web') {
+    throw new SnapshotValidationError(
+      'Offline SQLite snapshot installation is not supported on web.',
+    );
+  }
+
+  const { directory, cleanupOnFailure = true } = options;
+  const candidateDb = await SQLite.openDatabaseAsync(
+    candidateDatabaseName,
+    { useNewConnection: true },
+    directory,
+  );
+
+  let validatedMetadata: SnapshotMetadata;
+  try {
+    validatedMetadata = await validateSnapshotDatabase(candidateDb);
+  } catch (error) {
+    try {
+      await candidateDb.closeAsync();
+    } catch {
+      // Ignore close errors during rollback.
+    }
+    if (cleanupOnFailure) {
+      try {
+        await SQLite.deleteDatabaseAsync(candidateDatabaseName, directory);
+      } catch {
+        // Ignore cleanup errors if file was never materialized.
+      }
+    }
+    throw error;
+  }
+
+  await candidateDb.closeAsync();
+
+  const userDb = await getDatabase();
+  const previousActive = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_KEY);
+
+  await userDb.withTransactionAsync(async () => {
+    if (previousActive && previousActive !== candidateDatabaseName) {
+      await userDb.runAsync(
+        'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?);',
+        META_PREVIOUS_SNAPSHOT_KEY,
+        previousActive,
+      );
+    }
+
+    await userDb.runAsync(
+      'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?);',
+      META_ACTIVE_SNAPSHOT_KEY,
+      candidateDatabaseName,
+    );
+
+    if (directory) {
+      await userDb.runAsync(
+        'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?);',
+        META_ACTIVE_SNAPSHOT_DIR_KEY,
+        directory,
+      );
+    } else {
+      await userDb.runAsync(
+        'DELETE FROM app_meta WHERE key = ?;',
+        META_ACTIVE_SNAPSHOT_DIR_KEY,
+      );
+    }
+  });
+
+  // Invalidate cached handle so the next query opens the newly activated snapshot.
+  await closeActiveSnapshot();
+  return validatedMetadata;
 }

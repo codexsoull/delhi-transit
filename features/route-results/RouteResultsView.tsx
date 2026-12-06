@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -11,17 +11,63 @@ import {
   RouteTimeline,
   StartJourneyButton,
 } from '@/components/journey';
-import { AppText } from '@/components/ui';
+import { AppText, PlaceholderBanner } from '@/components/ui';
 import {
   DEV_PREFERENCE_DEFAULT_ROUTE_ID,
   DEV_SAMPLE_ROUTES,
   ROUTE_PREFERENCE_OPTIONS,
 } from '@/features/route-results/devRouteFixtures';
+import {
+  mapRouteResultToViewModel,
+  toEnginePreference,
+} from '@/features/route-results/routeMapper';
 import { useTheme } from '@/hooks/useTheme';
-import type { RoutePreferenceId } from '@/types/transit';
+import { calculateRouteFare } from '@/services/fares/engine';
+import { findRoutesWithAlternatives } from '@/services/routing/alternatives';
+import { offlineTransitRepository } from '@/services/storage/transitRepository';
+import type { DayType } from '@/services/storage/types';
+import type {
+  RouteOptionViewModel,
+  RoutePreferenceId,
+} from '@/types/transit';
+
+function getTodayIsoAndDayType(): {
+  readonly travelDateIso: string;
+  readonly dayType: DayType;
+} {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  const dayType: DayType = now.getDay() === 0 ? 'SUNDAY_HOLIDAY' : 'WEEKDAY';
+  return {
+    travelDateIso: `${year}-${month}-${day}`,
+    dayType,
+  };
+}
 
 export function RouteResultsView() {
   const { theme } = useTheme();
+  const params = useLocalSearchParams<{
+    originStationId?: string;
+    destinationStationId?: string;
+    preview?: string;
+  }>();
+
+  const originStationId =
+    typeof params.originStationId === 'string' && params.originStationId.length > 0
+      ? params.originStationId
+      : null;
+  const destinationStationId =
+    typeof params.destinationStationId === 'string' &&
+    params.destinationStationId.length > 0
+      ? params.destinationStationId
+      : null;
+
+  const isDevPreviewMode =
+    __DEV__ &&
+    (params.preview === 'dev' || !originStationId || !destinationStationId);
+
   const [selectedPreference, setSelectedPreference] =
     useState<RoutePreferenceId>('fastest');
   const [selectedRouteId, setSelectedRouteId] = useState<string>(
@@ -29,16 +75,96 @@ export function RouteResultsView() {
   );
   const [journeyStarted, setJourneyStarted] = useState(false);
 
+  const [offlineRoutes, setOfflineRoutes] = useState<RouteOptionViewModel[]>([]);
+  const [offlineLoading, setOfflineLoading] = useState<boolean>(false);
+  const [offlineError, setOfflineError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isDevPreviewMode) {
+      setOfflineLoading(false);
+      setOfflineError(null);
+      return;
+    }
+
+    if (!originStationId || !destinationStationId) {
+      setOfflineRoutes([]);
+      setOfflineLoading(false);
+      setOfflineError(
+        'Select origin and destination stations from the Plan tab to compute an offline route.',
+      );
+      return;
+    }
+
+    let cancelled = false;
+    setOfflineLoading(true);
+    setOfflineError(null);
+
+    Promise.all([
+      offlineTransitRepository.loadGraphSnapshot(),
+      offlineTransitRepository.getFareRules(),
+    ])
+      .then(([graph, fareRules]) => {
+        if (cancelled) return;
+        const searchResponse = findRoutesWithAlternatives(graph, {
+          originStationId,
+          destinationStationId,
+          preference: toEnginePreference(selectedPreference),
+          maxAlternatives: 3,
+        });
+
+        const { travelDateIso, dayType } = getTodayIsoAndDayType();
+        const allResults = [
+          searchResponse.primaryRoute,
+          ...searchResponse.alternatives,
+        ];
+
+        const mapped = allResults.map((route, idx) => {
+          const fare = calculateRouteFare(fareRules, {
+            route,
+            travelDateIso,
+            dayType,
+            paymentMethod: 'TOKEN',
+          });
+          return mapRouteResultToViewModel(route, fare, graph, idx);
+        });
+
+        setOfflineRoutes(mapped);
+        if (mapped[0]) {
+          setSelectedRouteId(mapped[0].id);
+        }
+        setOfflineLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const message =
+          error instanceof Error
+            ? error.message
+            : 'Unable to compute offline route from the active snapshot.';
+        setOfflineRoutes([]);
+        setOfflineError(message);
+        setOfflineLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [destinationStationId, isDevPreviewMode, originStationId, selectedPreference]);
+
+  const routeList: readonly RouteOptionViewModel[] = isDevPreviewMode
+    ? DEV_SAMPLE_ROUTES
+    : offlineRoutes;
+
   const activeRoute = useMemo(() => {
+    if (routeList.length === 0) return null;
     return (
-      DEV_SAMPLE_ROUTES.find((route) => route.id === selectedRouteId) ??
-      DEV_SAMPLE_ROUTES[0]
+      routeList.find((route) => route.id === selectedRouteId) ?? routeList[0]!
     );
-  }, [selectedRouteId]);
+  }, [routeList, selectedRouteId]);
 
   const alternativeRoutes = useMemo(() => {
-    return DEV_SAMPLE_ROUTES.filter((route) => route.id !== activeRoute.id);
-  }, [activeRoute.id]);
+    if (!activeRoute) return [];
+    return routeList.filter((route) => route.id !== activeRoute.id);
+  }, [activeRoute, routeList]);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -50,7 +176,9 @@ export function RouteResultsView() {
 
   const handleSelectPreference = (preference: RoutePreferenceId) => {
     setSelectedPreference(preference);
-    setSelectedRouteId(DEV_PREFERENCE_DEFAULT_ROUTE_ID[preference]);
+    if (isDevPreviewMode) {
+      setSelectedRouteId(DEV_PREFERENCE_DEFAULT_ROUTE_ID[preference]);
+    }
     setJourneyStarted(false);
   };
 
@@ -81,10 +209,15 @@ export function RouteResultsView() {
         >
           <View style={styles.headerBlock}>
             <RouteHeader
-              originLabel={activeRoute.originLabel}
-              destinationLabel={activeRoute.destinationLabel}
+              originLabel={activeRoute?.originLabel ?? originStationId ?? 'Origin'}
+              destinationLabel={
+                activeRoute?.destinationLabel ??
+                destinationStationId ??
+                'Destination'
+              }
               onBack={handleBack}
-              showDevBadge={activeRoute.isDevelopmentSample}
+              showDevBadge={activeRoute?.isDevelopmentSample ?? isDevPreviewMode}
+              badgeLabel={activeRoute?.verificationBadgeLabel}
             />
 
             <RoutePreferenceSelector
@@ -94,68 +227,96 @@ export function RouteResultsView() {
             />
           </View>
 
-          <View style={styles.mainContent}>
-            <JourneySummary
-              durationLabel={activeRoute.durationLabel}
-              fareLabel={activeRoute.fareLabel}
-              stopsLabel={activeRoute.stopsLabel}
-              changesLabel={activeRoute.changesLabel}
+          {offlineLoading ? (
+            <PlaceholderBanner
+              tag="OFFLINE ROUTING"
+              title="Calculating Offline Route"
+              description="Evaluating routes and fares from the local SQLite snapshot..."
             />
+          ) : offlineError || !activeRoute ? (
+            <PlaceholderBanner
+              tag="ROUTE UNAVAILABLE"
+              title="No Route Available"
+              description={
+                offlineError ??
+                'No offline route could be calculated for the selected stations.'
+              }
+            />
+          ) : (
+            <View style={styles.mainContent}>
+              <JourneySummary
+                durationLabel={activeRoute.durationLabel}
+                fareLabel={activeRoute.fareLabel}
+                stopsLabel={activeRoute.stopsLabel}
+                changesLabel={activeRoute.changesLabel}
+              />
 
-            <RouteTimeline steps={activeRoute.steps} />
+              <RouteTimeline steps={activeRoute.steps} />
 
-            <View
-              style={[
-                styles.alternativesSection,
-                { borderTopColor: theme.colors.border },
-              ]}
-            >
-              <AppText
-                variant="label"
-                tone="secondary"
-                style={styles.alternativesTitle}
-              >
-                Other routes
-              </AppText>
+              {alternativeRoutes.length > 0 ? (
+                <View
+                  style={[
+                    styles.alternativesSection,
+                    { borderTopColor: theme.colors.border },
+                  ]}
+                >
+                  <AppText
+                    variant="label"
+                    tone="secondary"
+                    style={styles.alternativesTitle}
+                  >
+                    Other routes
+                  </AppText>
 
-              <View>
-                {alternativeRoutes.map((route, index) => (
-                  <AlternativeRouteCard
-                    key={route.id}
-                    durationLabel={route.durationLabel}
-                    fareLabel={route.fareLabel}
-                    descriptor={route.alternativeSummaryDescriptor}
-                    showTopDivider={index > 0}
-                    onPress={() => handleSelectAlternative(route.id)}
-                  />
-                ))}
-              </View>
+                  <View>
+                    {alternativeRoutes.map((route, index) => (
+                      <AlternativeRouteCard
+                        key={route.id}
+                        durationLabel={route.durationLabel}
+                        fareLabel={route.fareLabel}
+                        descriptor={route.alternativeSummaryDescriptor}
+                        showTopDivider={index > 0}
+                        onPress={() => handleSelectAlternative(route.id)}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
+              {journeyStarted ? (
+                <View
+                  style={[
+                    styles.journeyFeedback,
+                    {
+                      backgroundColor: theme.colors.surfaceContainer,
+                      borderColor: theme.colors.border,
+                      borderRadius: theme.radii.md,
+                    },
+                  ]}
+                >
+                  <AppText variant="caption" tone="secondary">
+                    {activeRoute.isDevelopmentSample
+                      ? 'Development preview: offline static journey guidance will follow the active SQLite snapshot once installed.'
+                      : 'Offline step-by-step guidance active (static schedule & interchange estimates; live train tracking is not claimed).'}
+                  </AppText>
+                </View>
+              ) : null}
             </View>
-
-            {journeyStarted ? (
-              <View
-                style={[
-                  styles.journeyFeedback,
-                  {
-                    backgroundColor: theme.colors.surfaceContainer,
-                    borderColor: theme.colors.border,
-                    borderRadius: theme.radii.md,
-                  },
-                ]}
-              >
-                <AppText variant="caption" tone="secondary">
-                  Development preview: live turn-by-turn metro guidance will
-                  begin here once the validated routing engine is connected.
-                </AppText>
-              </View>
-            ) : null}
-          </View>
+          )}
         </ScrollView>
 
-        <StartJourneyButton
-          label={journeyStarted ? 'End Preview' : 'Start Journey'}
-          onPress={handleStartJourney}
-        />
+        {activeRoute ? (
+          <StartJourneyButton
+            label={
+              journeyStarted
+                ? activeRoute.isDevelopmentSample
+                  ? 'End Preview'
+                  : 'End Guidance'
+                : 'Start Journey'
+            }
+            onPress={handleStartJourney}
+          />
+        ) : null}
       </View>
     </SafeAreaView>
   );

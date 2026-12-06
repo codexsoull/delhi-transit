@@ -1,0 +1,209 @@
+/**
+ * Pure TypeScript domain contracts for the Milestone 10A offline SQLite snapshot
+ * schema (SNAPSHOT_SCHEMA_VERSION = "1.0.0").
+ *
+ * Kept free of React Native / Expo imports so domain engines and unit tests
+ * can run directly in Node.js without native binaries.
+ */
+
+export const SNAPSHOT_SCHEMA_VERSION = '1.0.0' as const;
+
+export const REQUIRED_SNAPSHOT_TABLES = [
+  'snapshot_meta',
+  'stations',
+  'station_aliases',
+  'boarding_nodes',
+  'graph_edges',
+  'fare_rules',
+] as const;
+
+export const REQUIRED_SNAPSHOT_META_KEYS = [
+  'schema_version',
+  'dataset_version_id',
+  'verification_status',
+  'graph_checksum_sha256',
+  'operator_ids_json',
+  'compiled_at_utc',
+] as const;
+
+export interface SnapshotMetadata {
+  readonly schemaVersion: string;
+  readonly datasetVersionId: string;
+  readonly verificationStatus: string;
+  readonly graphChecksumSha256: string;
+  readonly rulesetChecksumSha256: string | null;
+  readonly operatorIds: readonly string[];
+  readonly compiledAtUtc: string;
+}
+
+export type SnapshotState =
+  | {
+      readonly status: 'ready';
+      readonly databaseName: string;
+      readonly metadata: SnapshotMetadata;
+    }
+  | {
+      readonly status: 'no_snapshot';
+      readonly reason: string;
+    }
+  | {
+      readonly status: 'error';
+      readonly errorMessage: string;
+    };
+
+export interface OfflineStationRecord {
+  readonly stationId: string;
+  readonly stationName: string;
+  readonly normalizedName: string;
+  readonly latitude: number | null;
+  readonly longitude: number | null;
+  readonly operatorId: string;
+}
+
+export interface BoardingNodeRecord {
+  readonly nodeId: string;
+  readonly stationId: string;
+  readonly lineId: string;
+  readonly lineCode: string;
+  readonly operatorId: string;
+  readonly sequenceOrder: number;
+  readonly latitude: number | null;
+  readonly longitude: number | null;
+}
+
+export type EdgeType = 'TRACK' | 'INTERCHANGE' | 'WALK';
+
+export interface GraphEdgeRecord {
+  readonly edgeId: string;
+  readonly fromNodeId: string;
+  readonly toNodeId: string;
+  readonly edgeType: EdgeType;
+  readonly lineId: string | null;
+  readonly durationSec: number | null;
+  readonly distanceM: number | null;
+  readonly walkDistanceM: number | null;
+  readonly isTransfer: boolean;
+  readonly isOperatorChange: boolean;
+  readonly isPaidArea: boolean | null;
+  readonly requiresNewTicket: boolean | null;
+}
+
+export interface OfflineTransitGraph {
+  readonly metadata: SnapshotMetadata;
+  readonly stations: ReadonlyMap<string, OfflineStationRecord>;
+  readonly nodes: ReadonlyMap<string, BoardingNodeRecord>;
+  readonly stationNodes: ReadonlyMap<string, readonly string[]>;
+  readonly adjacency: ReadonlyMap<string, readonly GraphEdgeRecord[]>;
+}
+
+export type FareRuleType =
+  | 'DISTANCE_SLAB'
+  | 'STATION_COUNT_SLAB'
+  | 'FLAT_FARE'
+  | 'CORRIDOR_OVERRIDE';
+
+export type DayType = 'WEEKDAY' | 'SUNDAY_HOLIDAY' | 'ALL';
+
+export type PaymentMethod = 'TOKEN' | 'SMART_CARD';
+
+export interface FareRuleRecord {
+  readonly ruleId: string;
+  readonly operatorId: string;
+  readonly lineId: string | null;
+  readonly ruleType: FareRuleType;
+  readonly dayType: DayType;
+  /** Exact decimal string from SQLite TEXT column (never pre-parsed as float). */
+  readonly minValue: string | null;
+  /** Exact decimal string from SQLite TEXT column (never pre-parsed as float). */
+  readonly maxValue: string | null;
+  /** Exact decimal string in INR from SQLite TEXT column. */
+  readonly baseFareInr: string;
+  /** Exact decimal percentage string from SQLite TEXT column. */
+  readonly smartCardDiscountPct: string;
+  /** Exact decimal percentage string from SQLite TEXT column. */
+  readonly offPeakDiscountPct: string;
+  /** ISO-8601 calendar date (YYYY-MM-DD). */
+  readonly validFrom: string;
+  /** ISO-8601 calendar date (YYYY-MM-DD) or null if open-ended. */
+  readonly validTo: string | null;
+  readonly currency: string;
+}
+
+export interface TransitRepository {
+  getMetadata(): Promise<SnapshotMetadata | null>;
+  searchStations(query: string, limit?: number): Promise<OfflineStationRecord[]>;
+  getStationById(stationId: string): Promise<OfflineStationRecord | null>;
+  getBoardingNodesByStation(stationId: string): Promise<BoardingNodeRecord[]>;
+  loadGraphSnapshot(): Promise<OfflineTransitGraph>;
+  getFareRules(): Promise<FareRuleRecord[]>;
+}
+
+export class SnapshotValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SnapshotValidationError';
+  }
+}
+
+export function normalizeSearchQuery(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Parses and validates raw `snapshot_meta` key/value rows against the
+ * Milestone 10A contract (schema_version === "1.0.0").
+ */
+export function parseSnapshotMetaRows(
+  rows: readonly { readonly key: string; readonly value: string }[],
+): SnapshotMetadata {
+  const map = new Map<string, string>();
+  for (const row of rows) {
+    map.set(row.key, row.value);
+  }
+
+  for (const requiredKey of REQUIRED_SNAPSHOT_META_KEYS) {
+    const val = map.get(requiredKey);
+    if (val === undefined || val.trim().length === 0) {
+      throw new SnapshotValidationError(
+        `Snapshot metadata is missing required key '${requiredKey}'.`,
+      );
+    }
+  }
+
+  const schemaVersion = map.get('schema_version')!;
+  if (schemaVersion !== SNAPSHOT_SCHEMA_VERSION) {
+    throw new SnapshotValidationError(
+      `Unsupported snapshot schema_version '${schemaVersion}' (expected '${SNAPSHOT_SCHEMA_VERSION}').`,
+    );
+  }
+
+  let parsedOperators: unknown;
+  try {
+    parsedOperators = JSON.parse(map.get('operator_ids_json')!);
+  } catch {
+    throw new SnapshotValidationError(
+      "Snapshot metadata key 'operator_ids_json' is not valid JSON.",
+    );
+  }
+
+  if (
+    !Array.isArray(parsedOperators) ||
+    !parsedOperators.every((item): item is string => typeof item === 'string')
+  ) {
+    throw new SnapshotValidationError(
+      "Snapshot metadata key 'operator_ids_json' must be a JSON string array.",
+    );
+  }
+
+  const rulesetChecksum = map.get('ruleset_checksum_sha256');
+  return {
+    schemaVersion,
+    datasetVersionId: map.get('dataset_version_id')!,
+    verificationStatus: map.get('verification_status')!,
+    graphChecksumSha256: map.get('graph_checksum_sha256')!,
+    rulesetChecksumSha256:
+      rulesetChecksum && rulesetChecksum.trim().length > 0 ? rulesetChecksum : null,
+    operatorIds: parsedOperators,
+    compiledAtUtc: map.get('compiled_at_utc')!,
+  };
+}

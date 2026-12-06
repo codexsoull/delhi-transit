@@ -68,7 +68,8 @@ export type RouteTimelineStep = RouteLineSegmentItem | RouteInterchangeItem;
  */
 export interface RouteOptionViewModel {
   id: string;
-  isDevelopmentSample: true;
+  isDevelopmentSample: boolean;
+  verificationBadgeLabel?: string;
   originLabel: string;
   destinationLabel: string;
   durationLabel: string;
