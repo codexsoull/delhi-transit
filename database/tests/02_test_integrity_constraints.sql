@@ -276,7 +276,7 @@ BEGIN
     ) VALUES (v_op_a, 'distance_slab', 'weekday_sat', 'smart_card', 0, 2, 10, 120, 0, '2026-01-01');
   EXCEPTION WHEN check_violation THEN v_failed := TRUE;
   END;
-  IF NOT v_failed THEN RAISE EXCEPTION 'FAIL: Invalid discount (>100%) was not rejected'; END IF;
+  IF NOT v_failed THEN RAISE EXCEPTION 'FAIL: Invalid discount (>100%%) was not rejected'; END IF;
 
   -- Invalid effective date range (effective_to < effective_from) must fail
   v_failed := FALSE;
