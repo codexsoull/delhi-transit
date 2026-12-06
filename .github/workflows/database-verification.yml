@@ -1,0 +1,105 @@
+name: Database & GTFS ETL Verification
+
+on:
+  push:
+    paths:
+      - 'database/**'
+      - 'etl/**'
+      - '.github/workflows/database-verification.yml'
+  pull_request:
+    paths:
+      - 'database/**'
+      - 'etl/**'
+      - '.github/workflows/database-verification.yml'
+  workflow_dispatch:
+
+jobs:
+  verify-postgres-schema:
+    name: Verify PostgreSQL 16 + PostGIS Migrations & Constraints
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: delhi_transit_test
+          POSTGRES_USER: delhi_transit_ci
+          POSTGRES_PASSWORD: ci_ephemeral_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Print PostgreSQL & PostGIS environment versions
+        env:
+          PGPASSWORD: ci_ephemeral_password
+        run: |
+          psql -h localhost -U delhi_transit_ci -d delhi_transit_test -v ON_ERROR_STOP=1 \
+            -c "SELECT version();" \
+            -c "CREATE EXTENSION IF NOT EXISTS postgis; SELECT PostGIS_Full_Version();"
+
+      - name: Apply migrations in order
+        env:
+          PGPASSWORD: ci_ephemeral_password
+        run: |
+          psql -h localhost -U delhi_transit_ci -d delhi_transit_test -v ON_ERROR_STOP=1 --echo-errors \
+            -f database/migrations/001_initial_schema.sql
+          psql -h localhost -U delhi_transit_ci -d delhi_transit_test -v ON_ERROR_STOP=1 --echo-errors \
+            -f database/migrations/002_integrity_hardening.sql
+
+      - name: Verify schema objects, triggers, indexes, and extensions
+        env:
+          PGPASSWORD: ci_ephemeral_password
+        run: |
+          psql -h localhost -U delhi_transit_ci -d delhi_transit_test -v ON_ERROR_STOP=1 --echo-errors \
+            -f database/tests/01_verify_schema.sql
+
+      - name: Run automated integrity constraint & PostGIS tests
+        env:
+          PGPASSWORD: ci_ephemeral_password
+        run: |
+          psql -h localhost -U delhi_transit_ci -d delhi_transit_test -v ON_ERROR_STOP=1 --echo-errors \
+            -f database/tests/02_test_integrity_constraints.sql
+
+      - name: Confirm clean rollback (zero persisted synthetic rows)
+        env:
+          PGPASSWORD: ci_ephemeral_password
+        run: |
+          psql -h localhost -U delhi_transit_ci -d delhi_transit_test -v ON_ERROR_STOP=1 -c "
+            DO \$\$
+            DECLARE total_rows BIGINT;
+            BEGIN
+              SELECT (SELECT COUNT(*) FROM operators) + (SELECT COUNT(*) FROM stations)
+              INTO total_rows;
+              IF total_rows <> 0 THEN
+                RAISE EXCEPTION 'Expected 0 persisted rows after rollback, found %', total_rows;
+              END IF;
+              RAISE NOTICE 'PASS: Database is clean (0 persisted rows after test rollback).';
+            END \$\$;
+          "
+
+  verify-gtfs-etl:
+    name: Verify Python GTFS Parser, Validator & Dry-Run Importer
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run ETL unit tests
+        run: python -m unittest discover -s etl/tests -p "test_*.py" -v

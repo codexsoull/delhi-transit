@@ -1,0 +1,4 @@
+# Delhi Transit ETL — Milestone 04B
+# Core parser, validator, normalizer, and dry-run importer use Python 3.11+ stdlib only.
+# Optional test runner if preferred over built-in unittest:
+# pytest>=8.0.0
