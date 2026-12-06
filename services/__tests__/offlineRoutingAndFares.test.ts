@@ -444,6 +444,106 @@ registerTest('Exact integer-paise fares: DISTANCE_SLAB, CORRIDOR_OVERRIDE, multi
   assertEqual(unavailableFare.totalFareInr, null, 'UNAVAILABLE totalFareInr is null');
 });
 
+registerTest('DMRC weekday vs Sunday slabs, 10% Smart Card discount, and Airport Express exclusion', () => {
+  const graph = buildSyntheticGraph(
+    [
+      { stationId: 'SYNTH_D1', stationName: 'Synth Start', normalizedName: 'synth start', latitude: 28.5, longitude: 77.2, operatorId: 'DMRC' },
+      { stationId: 'SYNTH_D2', stationName: 'Synth Hub', normalizedName: 'synth hub', latitude: 28.6, longitude: 77.21, operatorId: 'DMRC' },
+      { stationId: 'SYNTH_AE', stationName: 'Synth Airport', normalizedName: 'synth airport', latitude: 28.55, longitude: 77.1, operatorId: 'DMRC' },
+    ],
+    [
+      { nodeId: 'ND1', stationId: 'SYNTH_D1', lineId: 'DMRC_VIOLET', lineCode: 'Violet', operatorId: 'DMRC', sequenceOrder: 1, latitude: 28.5, longitude: 77.2 },
+      { nodeId: 'ND2', stationId: 'SYNTH_D2', lineId: 'DMRC_VIOLET', lineCode: 'Violet', operatorId: 'DMRC', sequenceOrder: 2, latitude: 28.6, longitude: 77.21 },
+      { nodeId: 'NAE1', stationId: 'SYNTH_D2', lineId: 'DMRC_AIRPORT', lineCode: 'Orange', operatorId: 'DMRC', sequenceOrder: 1, latitude: 28.6, longitude: 77.21 },
+      { nodeId: 'NAE2', stationId: 'SYNTH_AE', lineId: 'DMRC_AIRPORT', lineCode: 'Orange', operatorId: 'DMRC', sequenceOrder: 2, latitude: 28.55, longitude: 77.1 },
+    ],
+    [
+      { edgeId: 'ED1', fromNodeId: 'ND1', toNodeId: 'ND2', edgeType: 'TRACK', lineId: 'DMRC_VIOLET', durationSec: 1200, distanceM: 15000, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+      { edgeId: 'EX1', fromNodeId: 'ND2', toNodeId: 'NAE1', edgeType: 'INTERCHANGE', lineId: null, durationSec: 180, distanceM: null, walkDistanceM: 150, isTransfer: true, isOperatorChange: false, isPaidArea: false, requiresNewTicket: true },
+      { edgeId: 'EAE1', fromNodeId: 'NAE1', toNodeId: 'NAE2', edgeType: 'TRACK', lineId: 'DMRC_AIRPORT', durationSec: 900, distanceM: 15000, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    ],
+  );
+
+  const dmrcSlabs: FareRuleRecord[] = [
+    {
+      ruleId: 'SYNTH_DMRC_WK_12_21',
+      operatorId: 'DMRC',
+      lineId: null,
+      ruleType: 'DISTANCE_SLAB',
+      dayType: 'WEEKDAY',
+      minValue: '12000',
+      maxValue: '21000',
+      baseFareInr: '43.00',
+      smartCardDiscountPct: '10.00',
+      offPeakDiscountPct: '10.00',
+      validFrom: '2025-08-25',
+      validTo: null,
+      currency: 'INR',
+    },
+    {
+      ruleId: 'SYNTH_DMRC_SUN_12_21',
+      operatorId: 'DMRC',
+      lineId: null,
+      ruleType: 'DISTANCE_SLAB',
+      dayType: 'SUNDAY_HOLIDAY',
+      minValue: '12000',
+      maxValue: '21000',
+      baseFareInr: '32.00',
+      smartCardDiscountPct: '10.00',
+      offPeakDiscountPct: '10.00',
+      validFrom: '2025-08-25',
+      validTo: null,
+      currency: 'INR',
+    },
+  ];
+
+  const stdRoute = findRoute(graph, {
+    originStationId: 'SYNTH_D1',
+    destinationStationId: 'SYNTH_D2',
+  });
+
+  const wkToken = calculateRouteFare(dmrcSlabs, {
+    route: stdRoute,
+    travelDateIso: '2026-12-07',
+    dayType: 'WEEKDAY',
+    paymentMethod: 'TOKEN',
+  });
+  assertEqual(wkToken.status, 'CALCULATED', 'weekday token status');
+  assertEqual(wkToken.totalFarePaise, 4300n, 'weekday token ₹43');
+
+  const wkCard = calculateRouteFare(dmrcSlabs, {
+    route: stdRoute,
+    travelDateIso: '2026-12-07',
+    dayType: 'WEEKDAY',
+    paymentMethod: 'SMART_CARD',
+  });
+  assertEqual(wkCard.status, 'CALCULATED', 'weekday smart card status');
+  assertEqual(wkCard.totalFarePaise, 3870n, 'weekday smart card ₹38.70');
+
+  const sunToken = calculateRouteFare(dmrcSlabs, {
+    route: stdRoute,
+    travelDateIso: '2026-12-06',
+    dayType: 'SUNDAY_HOLIDAY',
+    paymentMethod: 'TOKEN',
+  });
+  assertEqual(sunToken.status, 'CALCULATED', 'sunday token status');
+  assertEqual(sunToken.totalFarePaise, 3200n, 'sunday token ₹32');
+
+  const mixedRoute = findRoute(graph, {
+    originStationId: 'SYNTH_D1',
+    destinationStationId: 'SYNTH_AE',
+  });
+  const mixedFare = calculateRouteFare(dmrcSlabs, {
+    route: mixedRoute,
+    travelDateIso: '2026-12-07',
+    dayType: 'WEEKDAY',
+    paymentMethod: 'TOKEN',
+  });
+  assertEqual(mixedFare.status, 'PARTIAL', 'DMRC + Airport Express yields PARTIAL');
+  assertEqual(mixedFare.totalFarePaise, null, 'PARTIAL never returns guessed total');
+  assertEqual(mixedFare.segments[1]!.status, 'UNAVAILABLE', 'Airport Express segment is UNAVAILABLE');
+});
+
 registerTest('Snapshot metadata contract validation (schema_version === "1.0.0")', () => {
   const validMeta = parseSnapshotMetaRows([
     { key: 'schema_version', value: '1.0.0' },

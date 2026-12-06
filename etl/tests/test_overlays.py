@@ -260,6 +260,95 @@ class TestAuditedOverlays(unittest.TestCase):
             with self.assertRaises(OverlayValidationError):
                 load_station_alias_overlay(conflict_path)
 
+    def test_interchange_scaffold_extract_audit_and_emit(self) -> None:
+        from etl.overlays.scaffold import (
+            audit_interchange_overlay,
+            emit_interchange_template,
+            extract_interchange_pairs,
+        )
+
+        graph = _build_unroutable_interchange_graph()
+        pairs = extract_interchange_pairs(graph, only_missing_duration=True)
+        self.assertEqual(len(pairs), 2)
+        self.assertEqual(pairs[0].station_id, "SYNTH_STN_B")
+        self.assertEqual(pairs[0].from_line_id, "SYNTH_L2")
+        self.assertEqual(pairs[0].to_line_id, "SYNTH_L3")
+        self.assertEqual(pairs[0].missing_duration_edge_count, 1)
+        self.assertEqual(pairs[1].station_id, "SYNTH_STN_X")
+        self.assertEqual(pairs[1].from_line_id, "SYNTH_L1")
+        self.assertEqual(pairs[1].to_line_id, "SYNTH_L2")
+        self.assertEqual(pairs[1].missing_duration_edge_count, 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            template_path = Path(tmp) / "synth_template.json"
+            payload = emit_interchange_template(
+                graph,
+                template_path,
+                overlay_id="SYNTH_SCAFFOLD_V1",
+                default_duration_sec=180,
+                default_walk_distance_m=150,
+            )
+            self.assertEqual(payload["verification_status"], "unverified")
+            self.assertEqual(len(payload["entries"]), 2)
+
+            overlay = load_interchange_overlay(template_path)
+            report = audit_interchange_overlay(graph, overlay)
+            self.assertEqual(report.total_interchange_pairs, 2)
+            self.assertEqual(report.covered_pairs, 2)
+            self.assertEqual(report.coverage_pct, 100.0)
+            self.assertEqual(report.missing_pairs, ())
+            self.assertEqual(report.stale_overlay_entries, ())
+
+            # Audit with a stale overlay entry that does not exist in the graph
+            stale_path = Path(tmp) / "synth_stale.json"
+            stale_path.write_text(
+                json.dumps(
+                    {
+                        "overlay_id": "SYNTH_STALE_V1",
+                        "overlay_version": "1.0.0",
+                        "source_name": "SYNTH_SOURCE",
+                        "verification_status": "unverified",
+                        "entries": [
+                            {
+                                "station_id": "SYNTH_GHOST",
+                                "from_line_id": "SYNTH_L1",
+                                "to_line_id": "SYNTH_L2",
+                                "duration_sec": 120,
+                                "walk_distance_m": 100,
+                                "is_paid_area": True,
+                                "requires_new_ticket": False,
+                                "bidirectional": True,
+                                "source_reference": "SYNTH_REF",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            stale_overlay = load_interchange_overlay(stale_path)
+            stale_report = audit_interchange_overlay(graph, stale_overlay)
+            self.assertEqual(stale_report.covered_pairs, 0)
+            self.assertEqual(stale_report.coverage_pct, 0.0)
+            self.assertEqual(len(stale_report.missing_pairs), 2)
+            self.assertEqual(
+                stale_report.stale_overlay_entries,
+                ("SYNTH_GHOST:SYNTH_L1->SYNTH_L2",),
+            )
+
+    def test_committed_dmrc_dev_interchange_baseline_is_valid_and_unverified(self) -> None:
+        baseline_path = (
+            Path(__file__).resolve().parents[1]
+            / "overlays"
+            / "data"
+            / "dmrc_interchanges_dev_baseline.json"
+        )
+        overlay = load_interchange_overlay(baseline_path)
+        self.assertEqual(overlay.metadata.overlay_id, "dmrc_interchanges_dev_baseline_v1")
+        self.assertEqual(overlay.metadata.verification_status, "unverified")
+        self.assertGreaterEqual(len(overlay.entries), 20)
+        for entry in overlay.entries:
+            self.assertGreater(entry.duration_sec, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

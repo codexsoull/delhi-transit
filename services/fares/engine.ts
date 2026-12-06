@@ -14,6 +14,15 @@ const SLAB_SCALE = 4;
 const HUNDRED_PCT_SCALED = 1_000_000n; // 100.0000% at scale 4
 
 /**
+ * Non-standard express corridors excluded from general operator distance slabs
+ * unless explicit `CORRIDOR_OVERRIDE` rules are loaded for them.
+ */
+const EXCLUDED_FROM_GENERAL_SLABS: ReadonlySet<string> = new Set([
+  'DMRC_AIRPORT',
+  'DMRC_ORANGE',
+]);
+
+/**
  * Parses an exact decimal string (e.g. "40.00", "10.5", "2000") into a scaled
  * integer `BigInt` without ever passing through IEEE-754 floating point.
  */
@@ -260,7 +269,19 @@ function resolveRuleForSegment(
     }
   }
 
-  // 2. General operator rules (lineId === null): prefer exact dayType, fall back to ALL.
+  // 2. Protect non-standard express corridors (e.g. Airport Express) from
+  //    falling back to standard operator slabs when no CORRIDOR_OVERRIDE exists.
+  const excludedLines = segment.lineIds.filter((lid) =>
+    EXCLUDED_FROM_GENERAL_SLABS.has(lid),
+  );
+  if (excludedLines.length > 0) {
+    return {
+      rule: null,
+      reason: `Corridor(s) [${excludedLines.join(', ')}] require dedicated CORRIDOR_OVERRIDE fare rules and are excluded from standard '${segment.operatorId}' slabs.`,
+    };
+  }
+
+  // 3. General operator rules (lineId === null): prefer exact dayType, fall back to ALL.
   const allGeneral = activeOpRules.filter((r) => r.lineId === null);
   const exactGeneral = allGeneral.filter((r) => r.dayType === dayType);
   const generalRules =

@@ -55,6 +55,9 @@ function formatFareLabel(fare: FareCalculationResult): string {
   if (fare.status === 'CALCULATED' && fare.totalFarePaise !== null) {
     return formatPaiseForDisplay(fare.totalFarePaise, fare.currency);
   }
+  if (fare.status === 'PARTIAL') {
+    return 'Partial fare';
+  }
   return 'Fare unavailable';
 }
 

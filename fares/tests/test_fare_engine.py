@@ -282,6 +282,154 @@ class TestFareCalculationEngine(unittest.TestCase):
             self.assertEqual(res.route_provenance.dataset_version_id, "synth-graph-v1")
             self.assertEqual(res.fare_provenance.dataset_version_id, "synth-json-v1")
 
+    def test_dmrc_2025_ruleset_loads_cleanly_and_excludes_airport_express(self) -> None:
+        ruleset_path = Path(__file__).resolve().parents[1] / "data" / "dmrc_fare_rules_2025.json"
+        rs1 = load_fare_rules_from_json(ruleset_path)
+        rs2 = load_fare_rules_from_json(ruleset_path)
+        self.assertEqual(rs1, rs2)
+        self.assertEqual(len(rs1.rules), 12)
+        self.assertEqual(rs1.metadata.verification_status, "unverified")
+
+        # Standard DMRC 15 km journey (12-21 km slab: Rs 43 weekday, Rs 32 Sunday)
+        standard_route = _make_route(
+            (
+                RouteLeg(
+                    EdgeType.TRACK,
+                    "SYNTH_D1",
+                    "Synth Origin",
+                    "SYNTH_D2",
+                    "Synth Dest",
+                    "SYNTH_N1",
+                    "SYNTH_N2",
+                    "DMRC_VIOLET",
+                    "Violet",
+                    "DMRC",
+                    10,
+                    1200.0,
+                    15000.0,
+                    0.0,
+                    True,
+                    False,
+                    (),
+                ),
+            )
+        )
+        wk_token = calculate_route_fare(
+            rs1, FareRequest(standard_route, date(2026, 12, 7), DayType.WEEKDAY, PaymentMethod.TOKEN_QR)
+        )
+        self.assertEqual(wk_token.status, "CALCULATED")
+        self.assertEqual(wk_token.total_fare_inr, Decimal("43.00"))
+
+        wk_card = calculate_route_fare(
+            rs1, FareRequest(standard_route, date(2026, 12, 7), DayType.WEEKDAY, PaymentMethod.SMART_CARD)
+        )
+        self.assertEqual(wk_card.status, "CALCULATED")
+        self.assertEqual(wk_card.total_fare_inr, Decimal("38.70"))
+
+        sun_token = calculate_route_fare(
+            rs1, FareRequest(standard_route, date(2026, 12, 6), DayType.SUNDAY_HOLIDAY, PaymentMethod.TOKEN_QR)
+        )
+        self.assertEqual(sun_token.status, "CALCULATED")
+        self.assertEqual(sun_token.total_fare_inr, Decimal("32.00"))
+
+        # Airport Express (DMRC_AIRPORT) must NOT inherit general DMRC slabs
+        airport_route = _make_route(
+            (
+                RouteLeg(
+                    EdgeType.TRACK,
+                    "SYNTH_AE1",
+                    "Synth AE Origin",
+                    "SYNTH_AE2",
+                    "Synth AE Dest",
+                    "SYNTH_NAE1",
+                    "SYNTH_NAE2",
+                    "DMRC_AIRPORT",
+                    "Orange",
+                    "DMRC",
+                    3,
+                    900.0,
+                    15000.0,
+                    0.0,
+                    True,
+                    False,
+                    (),
+                ),
+            )
+        )
+        ae_res = calculate_route_fare(
+            rs1, FareRequest(airport_route, date(2026, 12, 7), DayType.WEEKDAY, PaymentMethod.TOKEN_QR)
+        )
+        self.assertEqual(ae_res.status, "UNAVAILABLE")
+        self.assertIsNone(ae_res.total_fare_inr)
+
+        # Mixed standard DMRC + Airport Express yields honest PARTIAL
+        mixed_route = _make_route(
+            (
+                RouteLeg(
+                    EdgeType.TRACK,
+                    "SYNTH_D1",
+                    "Synth Origin",
+                    "SYNTH_D2",
+                    "Synth Interchange",
+                    "SYNTH_N1",
+                    "SYNTH_N2",
+                    "DMRC_YELLOW",
+                    "Yellow",
+                    "DMRC",
+                    5,
+                    600.0,
+                    6000.0,
+                    0.0,
+                    True,
+                    False,
+                    (),
+                ),
+                RouteLeg(
+                    EdgeType.INTERCHANGE,
+                    "SYNTH_D2",
+                    "Synth Interchange",
+                    "SYNTH_D2",
+                    "Synth Interchange",
+                    "SYNTH_N2",
+                    "SYNTH_NAE1",
+                    None,
+                    None,
+                    "DMRC",
+                    0,
+                    180.0,
+                    0.0,
+                    150.0,
+                    False,
+                    True,
+                    (),
+                ),
+                RouteLeg(
+                    EdgeType.TRACK,
+                    "SYNTH_D2",
+                    "Synth Interchange",
+                    "SYNTH_AE2",
+                    "Synth Airport",
+                    "SYNTH_NAE1",
+                    "SYNTH_NAE2",
+                    "DMRC_AIRPORT",
+                    "Orange",
+                    "DMRC",
+                    3,
+                    900.0,
+                    15000.0,
+                    0.0,
+                    True,
+                    False,
+                    (),
+                ),
+            )
+        )
+        mixed_res = calculate_route_fare(
+            rs1, FareRequest(mixed_route, date(2026, 12, 7), DayType.WEEKDAY, PaymentMethod.TOKEN_QR)
+        )
+        self.assertEqual(mixed_res.status, "PARTIAL")
+        self.assertIsNone(mixed_res.total_fare_inr)
+
 
 if __name__ == "__main__":
     unittest.main()

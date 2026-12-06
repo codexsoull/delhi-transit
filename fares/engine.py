@@ -25,6 +25,12 @@ ZERO_INR = Decimal("0.00")
 CENT = Decimal("0.01")
 HUNDRED = Decimal("100")
 
+# Non-standard express corridors excluded from general operator distance slabs
+# unless explicit CORRIDOR_OVERRIDE rules are loaded for them.
+EXCLUDED_FROM_GENERAL_SLABS: frozenset[str] = frozenset(
+    {"DMRC_AIRPORT", "DMRC_ORANGE"}
+)
+
 
 @dataclass(frozen=True)
 class _BillableSegment:
@@ -157,7 +163,17 @@ def _resolve_rule_for_segment(
         else:
             return (sorted(overrides, key=lambda r: r.rule_id)[0], None)
 
-    # 2. General operator rules (line_id is None): prefer exact day_type, fall back to ALL
+    # 2. Protect non-standard express corridors (e.g. Airport Express) from
+    #    falling back to standard operator slabs when no CORRIDOR_OVERRIDE exists.
+    excluded_lines = [lid for lid in segment.line_ids if lid in EXCLUDED_FROM_GENERAL_SLABS]
+    if excluded_lines:
+        return (
+            None,
+            f"Corridor(s) {tuple(excluded_lines)} require dedicated CORRIDOR_OVERRIDE "
+            f"fare rules and are excluded from standard '{segment.operator_id}' slabs.",
+        )
+
+    # 3. General operator rules (line_id is None): prefer exact day_type, fall back to ALL
     all_general = [r for r in active_op_rules if r.line_id is None]
     exact_general = [r for r in all_general if r.day_type == day_type]
     general_rules = exact_general if exact_general else [

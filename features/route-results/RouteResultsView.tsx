@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -24,8 +24,14 @@ import {
 import { useTheme } from '@/hooks/useTheme';
 import { calculateRouteFare } from '@/services/fares/engine';
 import { findRoutesWithAlternatives } from '@/services/routing/alternatives';
+import type { RouteResult } from '@/services/routing/types';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
-import type { DayType } from '@/services/storage/types';
+import type {
+  DayType,
+  FareRuleRecord,
+  OfflineTransitGraph,
+  PaymentMethod,
+} from '@/services/storage/types';
 import {
   expoUserDataRepository,
   subscribeToUserDataChanges,
@@ -35,6 +41,23 @@ import type {
   RouteOptionViewModel,
   RoutePreferenceId,
 } from '@/types/transit';
+
+interface OfflineRouteComputationState {
+  readonly graph: OfflineTransitGraph;
+  readonly fareRules: readonly FareRuleRecord[];
+  readonly routes: readonly RouteResult[];
+  readonly travelDateIso: string;
+}
+
+const PAYMENT_OPTIONS: readonly { readonly id: PaymentMethod; readonly label: string }[] = [
+  { id: 'TOKEN', label: 'Token / QR' },
+  { id: 'SMART_CARD', label: 'Smart Card' },
+];
+
+const DAY_TYPE_OPTIONS: readonly { readonly id: DayType; readonly label: string }[] = [
+  { id: 'WEEKDAY', label: 'Mon–Sat' },
+  { id: 'SUNDAY_HOLIDAY', label: 'Sun / Holiday' },
+];
 
 function parsePreferenceParam(raw?: string): RoutePreferenceId {
   const upper = (raw ?? '').toUpperCase();
@@ -86,10 +109,15 @@ export function RouteResultsView() {
   const [selectedRouteId, setSelectedRouteId] = useState<string>(
     DEV_PREFERENCE_DEFAULT_ROUTE_ID.fastest,
   );
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('TOKEN');
+  const [dayType, setDayType] = useState<DayType>(
+    () => getTodayIsoAndDayType().dayType,
+  );
   const [journeyStarted, setJourneyStarted] = useState(false);
   const [isBookmarked, setIsBookmarked] = useState(false);
 
-  const [offlineRoutes, setOfflineRoutes] = useState<RouteOptionViewModel[]>([]);
+  const [offlineComputation, setOfflineComputation] =
+    useState<OfflineRouteComputationState | null>(null);
   const [offlineLoading, setOfflineLoading] = useState<boolean>(false);
   const [offlineError, setOfflineError] = useState<string | null>(null);
   const [resolvedOriginName, setResolvedOriginName] = useState<string | null>(null);
@@ -131,7 +159,7 @@ export function RouteResultsView() {
     }
 
     if (!originStationId || !destinationStationId) {
-      setOfflineRoutes([]);
+      setOfflineComputation(null);
       setOfflineLoading(false);
       setOfflineError(
         'Select origin and destination stations from the Plan tab to compute an offline route.',
@@ -156,25 +184,22 @@ export function RouteResultsView() {
           maxAlternatives: 3,
         });
 
-        const { travelDateIso, dayType } = getTodayIsoAndDayType();
+        const { travelDateIso } = getTodayIsoAndDayType();
         const allResults = [
           searchResponse.primaryRoute,
           ...searchResponse.alternatives,
         ];
 
-        const mapped = allResults.map((route, idx) => {
-          const fare = calculateRouteFare(fareRules, {
-            route,
-            travelDateIso,
-            dayType,
-            paymentMethod: 'TOKEN',
-          });
-          return mapRouteResultToViewModel(route, fare, graph, idx);
+        setOfflineComputation({
+          graph,
+          fareRules,
+          routes: allResults,
+          travelDateIso,
         });
-
-        setOfflineRoutes(mapped);
-        if (mapped[0]) {
-          setSelectedRouteId(mapped[0].id);
+        if (allResults[0]) {
+          setSelectedRouteId(
+            `offline-route-0-${allResults[0].preference}`,
+          );
         }
         setOfflineLoading(false);
       })
@@ -184,7 +209,7 @@ export function RouteResultsView() {
           error instanceof Error
             ? error.message
             : 'Unable to compute offline route from the active snapshot.';
-        setOfflineRoutes([]);
+        setOfflineComputation(null);
         setOfflineError(message);
         setOfflineLoading(false);
       });
@@ -193,6 +218,20 @@ export function RouteResultsView() {
       cancelled = true;
     };
   }, [destinationStationId, isDevPreviewMode, originStationId, selectedPreference]);
+
+  const offlineRoutes = useMemo<RouteOptionViewModel[]>(() => {
+    if (!offlineComputation) return [];
+    const { graph, fareRules, routes, travelDateIso } = offlineComputation;
+    return routes.map((route, idx) => {
+      const fare = calculateRouteFare(fareRules, {
+        route,
+        travelDateIso,
+        dayType,
+        paymentMethod,
+      });
+      return mapRouteResultToViewModel(route, fare, graph, idx);
+    });
+  }, [dayType, offlineComputation, paymentMethod]);
 
   const routeList: readonly RouteOptionViewModel[] = isDevPreviewMode
     ? DEV_SAMPLE_ROUTES
@@ -346,6 +385,90 @@ export function RouteResultsView() {
               selectedId={selectedPreference}
               onSelect={handleSelectPreference}
             />
+
+            {!isDevPreviewMode && offlineComputation !== null ? (
+              <View style={styles.fareControlsRow}>
+                <View style={styles.farePillGroup} accessibilityRole="radiogroup">
+                  {PAYMENT_OPTIONS.map((option) => {
+                    const isSelected = paymentMethod === option.id;
+                    return (
+                      <Pressable
+                        key={option.id}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: isSelected }}
+                        onPress={() => setPaymentMethod(option.id)}
+                        style={({ pressed }) => [
+                          styles.farePill,
+                          {
+                            borderRadius: theme.radii.pill,
+                            backgroundColor: isSelected
+                              ? theme.colors.surfaceContainerHigh
+                              : pressed
+                                ? theme.colors.surfaceContainerHigh
+                                : theme.colors.surfaceContainer,
+                            borderColor: isSelected
+                              ? theme.colors.primaryAction
+                              : theme.colors.border,
+                          },
+                        ]}
+                      >
+                        <AppText
+                          variant="caption"
+                          style={{
+                            color: isSelected
+                              ? theme.colors.textPrimary
+                              : theme.colors.textSecondary,
+                            fontWeight: isSelected ? '600' : '500',
+                          }}
+                        >
+                          {option.label}
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.farePillGroup} accessibilityRole="radiogroup">
+                  {DAY_TYPE_OPTIONS.map((option) => {
+                    const isSelected = dayType === option.id;
+                    return (
+                      <Pressable
+                        key={option.id}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: isSelected }}
+                        onPress={() => setDayType(option.id)}
+                        style={({ pressed }) => [
+                          styles.farePill,
+                          {
+                            borderRadius: theme.radii.pill,
+                            backgroundColor: isSelected
+                              ? theme.colors.surfaceContainerHigh
+                              : pressed
+                                ? theme.colors.surfaceContainerHigh
+                                : theme.colors.surfaceContainer,
+                            borderColor: isSelected
+                              ? theme.colors.primaryAction
+                              : theme.colors.border,
+                          },
+                        ]}
+                      >
+                        <AppText
+                          variant="caption"
+                          style={{
+                            color: isSelected
+                              ? theme.colors.textPrimary
+                              : theme.colors.textSecondary,
+                            fontWeight: isSelected ? '600' : '500',
+                          }}
+                        >
+                          {option.label}
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
           </View>
 
           {offlineLoading ? (
@@ -462,7 +585,27 @@ const styles = StyleSheet.create({
     gap: 32,
   },
   headerBlock: {
-    gap: 16,
+    gap: 12,
+  },
+  fareControlsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  farePillGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  farePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    minHeight: 28,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   mainContent: {
     gap: 32,
