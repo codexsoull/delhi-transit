@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-SNAPSHOT_SCHEMA_VERSION = "1.0.0"
+SNAPSHOT_SCHEMA_VERSION = "1.1.0"
+SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0")
 
 SnapshotIssueSeverity = Literal["error", "warning"]
 
@@ -20,6 +21,29 @@ class SnapshotBuildError(SnapshotError):
 
 class SnapshotVerificationError(SnapshotError):
     """Raised when snapshot verification encounters an unrecoverable error."""
+
+
+@dataclass(frozen=True)
+class SnapshotGateRecord:
+    """Reconciled station exit gate record for SQLite schema 1.1.0."""
+
+    gate_id: str
+    station_id: str
+    gate_name: str
+    landmark: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    is_accessible: bool | None = None
+
+
+@dataclass(frozen=True)
+class SnapshotFacilityRecord:
+    """Reconciled station parking & facility record for SQLite schema 1.1.0."""
+
+    station_id: str
+    has_parking: bool | None = None
+    parking_details: str | None = None
+    raw_attributes_json: str | None = None
 
 
 @dataclass(frozen=True)

@@ -10,7 +10,37 @@ from fares.loader import load_fare_rules_from_json
 from graph.serializer import load_graph_snapshot
 
 from .compiler import _manifest_to_dict, compile_sqlite_snapshot
+from .models import SnapshotFacilityRecord, SnapshotGateRecord
 from .verifier import verify_sqlite_snapshot
+
+
+def _load_supplementary_json(
+    path: Path,
+) -> tuple[tuple[SnapshotGateRecord, ...], tuple[SnapshotFacilityRecord, ...]]:
+    """Loads MATCHED gate and facility records from `etl.supplementary.dry_run --output-json`."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    gates = tuple(
+        SnapshotGateRecord(
+            gate_id=str(item["gate_id"]),
+            station_id=str(item["station_id"]),
+            gate_name=str(item["gate_name"]),
+            landmark=item.get("landmark"),
+            latitude=item.get("latitude"),
+            longitude=item.get("longitude"),
+            is_accessible=item.get("is_accessible"),
+        )
+        for item in raw.get("matched_gates", [])
+    )
+    facilities = tuple(
+        SnapshotFacilityRecord(
+            station_id=str(item["station_id"]),
+            has_parking=item.get("has_parking"),
+            parking_details=item.get("parking_details"),
+            raw_attributes_json=item.get("raw_attributes_json"),
+        )
+        for item in raw.get("matched_facilities", [])
+    )
+    return gates, facilities
 
 
 def main() -> int:
@@ -19,9 +49,17 @@ def main() -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_compile = sub.add_parser("compile", help="Compile a TransitGraph (+ optional FareRuleset) to SQLite")
+    p_compile = sub.add_parser(
+        "compile",
+        help="Compile a TransitGraph (+ optional FareRuleset & supplementary gates/facilities) to SQLite",
+    )
     p_compile.add_argument("--graph-json", type=Path, required=True, help="Validated TransitGraph JSON path")
     p_compile.add_argument("--fares-json", type=Path, help="Optional structured FareRules JSON path")
+    p_compile.add_argument(
+        "--supplementary-json",
+        type=Path,
+        help="Optional reconciled supplementary JSON from `python -m etl.supplementary.dry_run --output-json`",
+    )
     p_compile.add_argument("--output-sqlite", type=Path, required=True, help="Target .sqlite path (outside Git)")
     p_compile.add_argument("--output-manifest", type=Path, help="Optional manifest JSON path (outside Git)")
 
@@ -34,11 +72,18 @@ def main() -> int:
     if args.command == "compile":
         graph = load_graph_snapshot(args.graph_json)
         fare_ruleset = load_fare_rules_from_json(args.fares_json) if args.fares_json else None
+        gates: tuple[SnapshotGateRecord, ...] = ()
+        facilities: tuple[SnapshotFacilityRecord, ...] = ()
+        if args.supplementary_json:
+            gates, facilities = _load_supplementary_json(args.supplementary_json)
+
         manifest = compile_sqlite_snapshot(
             graph,
             args.output_sqlite,
             fare_ruleset=fare_ruleset,
             output_manifest_path=args.output_manifest,
+            station_gates=gates,
+            station_facilities=facilities,
         )
         report = verify_sqlite_snapshot(args.output_sqlite, args.output_manifest)
         print(json.dumps(_manifest_to_dict(manifest), indent=2, sort_keys=True))

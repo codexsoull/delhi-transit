@@ -111,6 +111,8 @@ def run_supplementary_dry_run(
     reconciler = StationReconciler(canonical_stations, alias_overlay=alias_overlay)
 
     reports: dict[str, SupplementaryDryRunReport] = {}
+    matched_gates: list[dict[str, object]] = []
+    matched_facilities: dict[str, dict[str, object]] = {}
 
     if gates_xlsx_path is not None:
         gate_parsed = parse_gate_locations_xlsx(gates_xlsx_path)
@@ -123,6 +125,20 @@ def run_supplementary_dry_run(
             reconciled=gate_reconciled,
             get_raw_name=lambda r: r.raw_station_name,
         )
+        for rec in gate_reconciled:
+            if rec.status == ReconciliationStatus.MATCHED and rec.matched_station_id:
+                row = rec.record
+                matched_gates.append(
+                    {
+                        "gate_id": f"{rec.matched_station_id}__row_{row.source_row}",
+                        "station_id": rec.matched_station_id,
+                        "gate_name": row.gate_number_or_name,
+                        "landmark": row.landmark_or_description,
+                        "latitude": row.latitude,
+                        "longitude": row.longitude,
+                        "is_accessible": row.is_accessible,
+                    }
+                )
 
     if parking_xlsx_path is not None:
         parking_parsed = parse_parking_details_xlsx(parking_xlsx_path)
@@ -135,6 +151,20 @@ def run_supplementary_dry_run(
             reconciled=parking_reconciled,
             get_raw_name=lambda r: r.raw_station_name,
         )
+        for rec in parking_reconciled:
+            if rec.status == ReconciliationStatus.MATCHED and rec.matched_station_id:
+                row = rec.record
+                if rec.matched_station_id not in matched_facilities:
+                    matched_facilities[rec.matched_station_id] = {
+                        "station_id": rec.matched_station_id,
+                        "has_parking": row.has_parking,
+                        "parking_details": row.parking_details,
+                        "raw_attributes_json": (
+                            json.dumps(row.raw_attributes, sort_keys=True)
+                            if row.raw_attributes
+                            else None
+                        ),
+                    }
 
     return {
         "gtfs_filename": gtfs_path.name,
@@ -142,6 +172,10 @@ def run_supplementary_dry_run(
         "canonical_station_count": len(canonical_stations),
         "included_operators": list(include_operators),
         "reports": {k: asdict(v) for k, v in reports.items()},
+        "matched_gates": sorted(matched_gates, key=lambda g: str(g["gate_id"])),
+        "matched_facilities": [
+            matched_facilities[sid] for sid in sorted(matched_facilities.keys())
+        ],
     }
 
 

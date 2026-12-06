@@ -250,8 +250,13 @@ export function SavedView() {
                 <View style={styles.itemRow}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Use ${station.stationName} in Planner`}
-                    onPress={() => router.push('/(tabs)/plan')}
+                    accessibilityLabel={`Inspect ${station.stationName} details`}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/station-details',
+                        params: { stationId: station.stationId },
+                      })
+                    }
                     style={({ pressed }) => [
                       styles.itemMain,
                       {

@@ -1,25 +1,27 @@
-"""Delhi Transit — Offline SQLite Snapshot Compiler & Integrity Verifier."""
+"""Offline SQLite snapshot compiler and integrity verifier (Schema v1.1.0)."""
 
 from .compiler import compile_sqlite_snapshot
 from .models import (
     SNAPSHOT_SCHEMA_VERSION,
+    SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS,
     SnapshotBuildError,
     SnapshotError,
+    SnapshotFacilityRecord,
+    SnapshotGateRecord,
     SnapshotManifest,
     SnapshotVerificationError,
     SnapshotVerificationIssue,
     SnapshotVerificationReport,
 )
-from .schema import REQUIRED_INDEXES, REQUIRED_TABLES, SNAPSHOT_SCHEMA_DDL
 from .verifier import verify_sqlite_snapshot
 
 __all__ = [
-    "REQUIRED_INDEXES",
-    "REQUIRED_TABLES",
-    "SNAPSHOT_SCHEMA_DDL",
     "SNAPSHOT_SCHEMA_VERSION",
+    "SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS",
     "SnapshotBuildError",
     "SnapshotError",
+    "SnapshotFacilityRecord",
+    "SnapshotGateRecord",
     "SnapshotManifest",
     "SnapshotVerificationError",
     "SnapshotVerificationIssue",

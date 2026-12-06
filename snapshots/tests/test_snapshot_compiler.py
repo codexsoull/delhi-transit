@@ -18,7 +18,12 @@ from graph.builder import build_transit_graph
 from graph.loader import load_from_records
 from graph.tests.test_graph_builder import _build_valid_synthetic_records
 from snapshots.compiler import compile_sqlite_snapshot
-from snapshots.models import SNAPSHOT_SCHEMA_VERSION, SnapshotBuildError
+from snapshots.models import (
+    SNAPSHOT_SCHEMA_VERSION,
+    SnapshotBuildError,
+    SnapshotFacilityRecord,
+    SnapshotGateRecord,
+)
 from snapshots.verifier import verify_sqlite_snapshot
 
 SYNTH_CHECKSUM = "d" * 64
@@ -166,6 +171,76 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
 
         report = verify_sqlite_snapshot(sqlite_path, manifest_path)
         self.assertTrue(report.is_valid)
+
+    def test_schema_v1_1_gates_and_facilities_and_fk_rejection(self) -> None:
+        graph = _make_synthetic_graph()
+        station_ids = sorted(graph.station_nodes.keys())
+        self.assertGreaterEqual(len(station_ids), 2)
+        stn_a, stn_b = station_ids[0], station_ids[1]
+
+        sqlite_path = self.tmp_dir / "v1_1_with_supplementary.sqlite"
+        manifest_path = self.tmp_dir / "v1_1_with_supplementary.manifest.json"
+
+        gates = (
+            SnapshotGateRecord(
+                gate_id="SYNTH_GATE_1",
+                station_id=stn_a,
+                gate_name="Gate No. 1",
+                landmark="North Concourse",
+                latitude=28.6105,
+                longitude=77.2105,
+                is_accessible=True,
+            ),
+            SnapshotGateRecord(
+                gate_id="SYNTH_GATE_2",
+                station_id=stn_b,
+                gate_name="Gate No. 2",
+                landmark=None,
+                latitude=None,
+                longitude=None,
+                is_accessible=None,
+            ),
+        )
+        facilities = (
+            SnapshotFacilityRecord(
+                station_id=stn_a,
+                has_parking=True,
+                parking_details="Near Gate 1 | car:40",
+                raw_attributes_json='{"toilet":"1"}',
+            ),
+        )
+
+        manifest = compile_sqlite_snapshot(
+            graph,
+            sqlite_path,
+            output_manifest_path=manifest_path,
+            station_gates=gates,
+            station_facilities=facilities,
+        )
+        self.assertEqual(manifest.schema_version, SNAPSHOT_SCHEMA_VERSION)
+        self.assertEqual(manifest.schema_version, "1.1.0")
+        self.assertEqual(manifest.table_counts["station_gates"], 2)
+        self.assertEqual(manifest.table_counts["station_facilities"], 1)
+
+        report = verify_sqlite_snapshot(sqlite_path, manifest_path)
+        self.assertTrue(report.is_valid, f"Unexpected errors: {report.errors}")
+        self.assertEqual(report.table_counts["station_gates"], 2)
+        self.assertEqual(report.table_counts["station_facilities"], 1)
+
+        # Foreign-key violation: gate referencing unknown station_id must raise SnapshotBuildError
+        bad_gate = (
+            SnapshotGateRecord(
+                gate_id="SYNTH_GATE_ORPHAN",
+                station_id="SYNTH_NONEXISTENT_STN",
+                gate_name="Gate No. 9",
+            ),
+        )
+        with self.assertRaises(SnapshotBuildError):
+            compile_sqlite_snapshot(
+                graph,
+                self.tmp_dir / "bad_fk.sqlite",
+                station_gates=bad_gate,
+            )
 
 
 if __name__ == "__main__":

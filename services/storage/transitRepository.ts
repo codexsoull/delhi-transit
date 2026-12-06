@@ -10,6 +10,9 @@ import {
   type OfflineStationRecord,
   type OfflineTransitGraph,
   type SnapshotMetadata,
+  type StationDetailsRecord,
+  type StationFacilityRecord,
+  type StationGateRecord,
   type TransitRepository,
 } from '@/services/storage/types';
 
@@ -103,6 +106,44 @@ function mapGraphEdgeRow(row: GraphEdgeRow): GraphEdgeRecord {
     isPaidArea: row.is_paid_area === null ? null : row.is_paid_area === 1,
     requiresNewTicket:
       row.requires_new_ticket === null ? null : row.requires_new_ticket === 1,
+  };
+}
+
+interface StationGateRow {
+  gate_id: string;
+  station_id: string;
+  gate_name: string;
+  landmark: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  is_accessible: number | null;
+}
+
+interface StationFacilityRow {
+  station_id: string;
+  has_parking: number | null;
+  parking_details: string | null;
+  raw_attributes_json: string | null;
+}
+
+function mapStationGateRow(row: StationGateRow): StationGateRecord {
+  return {
+    gateId: row.gate_id,
+    stationId: row.station_id,
+    gateName: row.gate_name,
+    landmark: row.landmark,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    isAccessible: row.is_accessible === null ? null : row.is_accessible === 1,
+  };
+}
+
+function mapStationFacilityRow(row: StationFacilityRow): StationFacilityRecord {
+  return {
+    stationId: row.station_id,
+    hasParking: row.has_parking === null ? null : row.has_parking === 1,
+    parkingDetails: row.parking_details,
+    rawAttributesJson: row.raw_attributes_json,
   };
 }
 
@@ -212,6 +253,77 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       stationId,
     );
     return rows.map(mapBoardingNodeRow);
+  }
+
+  async getStationGates(stationId: string): Promise<StationGateRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    // Graceful 1.0.0 compatibility: return [] if station_gates table does not exist.
+    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_gates';",
+    );
+    if (!tableExists) {
+      return [];
+    }
+
+    const rows = await handle.db.getAllAsync<StationGateRow>(
+      `SELECT gate_id, station_id, gate_name, landmark, latitude, longitude, is_accessible
+       FROM station_gates
+       WHERE station_id = ?
+       ORDER BY gate_name ASC, gate_id ASC;`,
+      stationId,
+    );
+    return rows.map(mapStationGateRow);
+  }
+
+  async getStationFacility(
+    stationId: string,
+  ): Promise<StationFacilityRecord | null> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return null;
+    }
+
+    // Graceful 1.0.0 compatibility: return null if station_facilities table does not exist.
+    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_facilities';",
+    );
+    if (!tableExists) {
+      return null;
+    }
+
+    const row = await handle.db.getFirstAsync<StationFacilityRow>(
+      `SELECT station_id, has_parking, parking_details, raw_attributes_json
+       FROM station_facilities
+       WHERE station_id = ?;`,
+      stationId,
+    );
+    return row ? mapStationFacilityRow(row) : null;
+  }
+
+  async getStationDetails(
+    stationId: string,
+  ): Promise<StationDetailsRecord | null> {
+    const station = await this.getStationById(stationId);
+    if (!station) {
+      return null;
+    }
+
+    const [boardingNodes, gates, facility] = await Promise.all([
+      this.getBoardingNodesByStation(stationId),
+      this.getStationGates(stationId),
+      this.getStationFacility(stationId),
+    ]);
+
+    return {
+      station,
+      boardingNodes,
+      gates,
+      facility,
+    };
   }
 
   async loadGraphSnapshot(): Promise<OfflineTransitGraph> {

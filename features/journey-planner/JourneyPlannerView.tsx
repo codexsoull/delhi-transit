@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 
 import { RouteInputField } from '@/components/journey/RouteInputField';
 import {
@@ -28,6 +28,7 @@ type ActiveSearchField = 'origin' | 'destination' | null;
 
 export function JourneyPlannerView() {
   const { theme } = useTheme();
+  const params = useLocalSearchParams<{ originStationId?: string }>();
   const [snapshotState, setSnapshotState] = useState<SnapshotState | null>(null);
   const [originStation, setOriginStation] =
     useState<OfflineStationRecord | null>(null);
@@ -61,6 +62,29 @@ export function JourneyPlannerView() {
   }, []);
 
   const isSnapshotReady = snapshotState?.status === 'ready';
+
+  useEffect(() => {
+    const prefillId =
+      typeof params.originStationId === 'string' &&
+      params.originStationId.trim().length > 0
+        ? params.originStationId.trim()
+        : null;
+    if (!isSnapshotReady || !prefillId) return;
+
+    let cancelled = false;
+    offlineTransitRepository
+      .getStationById(prefillId)
+      .then((station) => {
+        if (!cancelled && station) {
+          setOriginStation(station);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isSnapshotReady, params.originStationId]);
 
   useEffect(() => {
     if (!isSnapshotReady || !activeField) {
@@ -244,25 +268,44 @@ export function JourneyPlannerView() {
               </AppText>
             ) : (
               searchResults.map((station) => (
-                <Pressable
-                  key={station.stationId}
-                  onPress={() => handleSelectStation(station)}
-                  style={({ pressed }) => [
-                    styles.searchResultRow,
-                    {
-                      backgroundColor: pressed
-                        ? theme.colors.surfacePressed
-                        : 'transparent',
-                    },
-                  ]}
-                >
-                  <AppText variant="bodyMedium" tone="primary" numberOfLines={1}>
-                    {station.stationName}
-                  </AppText>
-                  <AppText variant="caption" tone="tertiary">
-                    {station.operatorId}
-                  </AppText>
-                </Pressable>
+                <View key={station.stationId} style={styles.searchResultRow}>
+                  <Pressable
+                    onPress={() => handleSelectStation(station)}
+                    style={({ pressed }) => [
+                      styles.searchResultMain,
+                      {
+                        backgroundColor: pressed
+                          ? theme.colors.surfacePressed
+                          : 'transparent',
+                      },
+                    ]}
+                  >
+                    <AppText variant="bodyMedium" tone="primary" numberOfLines={1}>
+                      {station.stationName}
+                    </AppText>
+                    <AppText variant="caption" tone="tertiary">
+                      {station.operatorId}
+                    </AppText>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`View details for ${station.stationName}`}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/station-details',
+                        params: { stationId: station.stationId },
+                      })
+                    }
+                    hitSlop={6}
+                    style={styles.infoIconButton}
+                  >
+                    <Ionicons
+                      name="information-circle-outline"
+                      size={18}
+                      color={theme.colors.textTertiary}
+                    />
+                  </Pressable>
+                </View>
               ))
             )}
           </View>
@@ -385,10 +428,21 @@ const styles = StyleSheet.create({
   searchResultRow: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  searchResultMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 8,
+  },
+  infoIconButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptySearchText: {
     padding: 12,

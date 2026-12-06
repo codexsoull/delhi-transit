@@ -213,11 +213,19 @@ registerTest('Pure-TS SHA-256 matches FIPS 180-4 test vectors', () => {
   );
 });
 
-registerTest('Manifest validation accepts valid v1.0.0 and rejects malformed inputs', () => {
-  const parsed = parseSnapshotManifest(createValidSynthManifest());
-  assertEqual(parsed.schema_version, '1.0.0', 'schema_version');
-  assertEqual(parsed.snapshot_filename, 'synth_delhi_v1.sqlite', 'snapshot_filename');
-  assertEqual(parsed.sqlite_size_bytes, SYNTH_SQLITE_BYTES.byteLength, 'size');
+registerTest('Manifest validation accepts 1.0.0 and 1.1.0 and rejects malformed inputs', () => {
+  const parsedV10 = parseSnapshotManifest(createValidSynthManifest({ schema_version: '1.0.0' }));
+  assertEqual(parsedV10.schema_version, '1.0.0', 'schema_version 1.0.0');
+  assertEqual(parsedV10.snapshot_filename, 'synth_delhi_v1.sqlite', 'snapshot_filename');
+  assertEqual(parsedV10.sqlite_size_bytes, SYNTH_SQLITE_BYTES.byteLength, 'size');
+
+  const parsedV11 = parseSnapshotManifest(createValidSynthManifest({ schema_version: '1.1.0' }));
+  assertEqual(parsedV11.schema_version, '1.1.0', 'schema_version 1.1.0');
+  assertEqual(
+    evaluateSnapshotUpdate(null, parsedV11),
+    'INSTALL_NEW',
+    '1.1.0 manifest evaluates as INSTALL_NEW',
+  );
 
   assertThrowsSync(
     () => parseSnapshotManifest(createValidSynthManifest({ schema_version: '2.0.0' })),

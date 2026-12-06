@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-REQUIRED_TABLES: tuple[str, ...] = (
+REQUIRED_TABLES_V1_0: tuple[str, ...] = (
     "snapshot_meta",
     "stations",
     "station_aliases",
@@ -11,11 +11,20 @@ REQUIRED_TABLES: tuple[str, ...] = (
     "fare_rules",
 )
 
-REQUIRED_INDEXES: tuple[str, ...] = (
+REQUIRED_TABLES: tuple[str, ...] = REQUIRED_TABLES_V1_0 + (
+    "station_gates",
+    "station_facilities",
+)
+
+REQUIRED_INDEXES_V1_0: tuple[str, ...] = (
     "idx_stations_normalized_name",
     "idx_boarding_nodes_station",
     "idx_graph_edges_from_node",
     "idx_fare_rules_lookup",
+)
+
+REQUIRED_INDEXES: tuple[str, ...] = REQUIRED_INDEXES_V1_0 + (
+    "idx_station_gates_station",
 )
 
 REQUIRED_META_KEYS: tuple[str, ...] = (
@@ -91,6 +100,23 @@ CREATE TABLE fare_rules (
   currency TEXT NOT NULL DEFAULT 'INR'
 );
 
+CREATE TABLE station_gates (
+  gate_id TEXT PRIMARY KEY NOT NULL,
+  station_id TEXT NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
+  gate_name TEXT NOT NULL,
+  landmark TEXT,
+  latitude REAL,
+  longitude REAL,
+  is_accessible INTEGER CHECK (is_accessible IS NULL OR is_accessible IN (0, 1))
+);
+
+CREATE TABLE station_facilities (
+  station_id TEXT PRIMARY KEY NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
+  has_parking INTEGER CHECK (has_parking IS NULL OR has_parking IN (0, 1)),
+  parking_details TEXT,
+  raw_attributes_json TEXT
+);
+
 CREATE INDEX idx_stations_normalized_name
   ON stations (normalized_name);
 
@@ -102,4 +128,7 @@ CREATE INDEX idx_graph_edges_from_node
 
 CREATE INDEX idx_fare_rules_lookup
   ON fare_rules (operator_id, line_id, day_type);
+
+CREATE INDEX idx_station_gates_station
+  ON station_gates (station_id);
 """

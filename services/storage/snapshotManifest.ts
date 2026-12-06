@@ -6,7 +6,8 @@
  */
 
 import {
-  SNAPSHOT_SCHEMA_VERSION,
+  isSupportedSnapshotSchemaVersion,
+  SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS,
   type SnapshotMetadata,
 } from './types';
 
@@ -69,9 +70,9 @@ export function parseSnapshotManifest(raw: unknown): SnapshotManifestPayload {
 
   const obj = raw as Record<string, unknown>;
   const schemaVersion = assertNonEmptyString(obj.schema_version, 'schema_version');
-  if (schemaVersion !== SNAPSHOT_SCHEMA_VERSION) {
+  if (!isSupportedSnapshotSchemaVersion(schemaVersion)) {
     throw new SnapshotManifestError(
-      `Incompatible manifest schema_version '${schemaVersion}' (expected '${SNAPSHOT_SCHEMA_VERSION}').`,
+      `Incompatible manifest schema_version '${schemaVersion}' (supported: ${SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS.join(', ')}).`,
     );
   }
 
@@ -278,7 +279,7 @@ export function evaluateSnapshotUpdate(
   candidate: SnapshotManifestPayload,
   options?: { readonly allowUnverifiedDowngrade?: boolean },
 ): SnapshotUpdateDecision {
-  if (candidate.schema_version !== SNAPSHOT_SCHEMA_VERSION) {
+  if (!isSupportedSnapshotSchemaVersion(candidate.schema_version)) {
     return 'INCOMPATIBLE_SCHEMA';
   }
 

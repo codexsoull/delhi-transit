@@ -9,12 +9,18 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from fares.models import FareRuleset
 from graph.models import TransitGraph
 
-from .models import SNAPSHOT_SCHEMA_VERSION, SnapshotBuildError, SnapshotManifest
+from .models import (
+    SNAPSHOT_SCHEMA_VERSION,
+    SnapshotBuildError,
+    SnapshotFacilityRecord,
+    SnapshotGateRecord,
+    SnapshotManifest,
+)
 from .schema import SNAPSHOT_SCHEMA_DDL
 
 _WS_RE = re.compile(r"\s+")
@@ -60,6 +66,8 @@ def compile_sqlite_snapshot(
     fare_ruleset: FareRuleset | None = None,
     output_manifest_path: Path | str | None = None,
     *,
+    station_gates: Sequence[SnapshotGateRecord] = (),
+    station_facilities: Sequence[SnapshotFacilityRecord] = (),
     compiled_at_utc: str = "",
 ) -> SnapshotManifest:
     """Compiles a TransitGraph (and optional FareRuleset) atomically into SQLite + manifest."""
@@ -105,6 +113,8 @@ def compile_sqlite_snapshot(
         if fare_ruleset is not None
         else []
     )
+    ordered_gates = sorted(station_gates, key=lambda g: g.gate_id)
+    ordered_facilities = sorted(station_facilities, key=lambda f: f.station_id)
 
     conn: sqlite3.Connection | None = None
     try:
@@ -218,6 +228,45 @@ def compile_sqlite_snapshot(
                     ],
                 )
 
+            if ordered_gates:
+                conn.executemany(
+                    """
+                    INSERT INTO station_gates (
+                      gate_id, station_id, gate_name, landmark, latitude, longitude, is_accessible
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    [
+                        (
+                            g.gate_id,
+                            g.station_id,
+                            g.gate_name,
+                            g.landmark,
+                            g.latitude,
+                            g.longitude,
+                            _bool_to_int(g.is_accessible),
+                        )
+                        for g in ordered_gates
+                    ],
+                )
+
+            if ordered_facilities:
+                conn.executemany(
+                    """
+                    INSERT INTO station_facilities (
+                      station_id, has_parking, parking_details, raw_attributes_json
+                    ) VALUES (?, ?, ?, ?);
+                    """,
+                    [
+                        (
+                            f.station_id,
+                            _bool_to_int(f.has_parking),
+                            f.parking_details,
+                            f.raw_attributes_json,
+                        )
+                        for f in ordered_facilities
+                    ],
+                )
+
         conn.execute("ANALYZE;")
         conn.execute("PRAGMA journal_mode = DELETE;")
         conn.execute("VACUUM;")
@@ -244,6 +293,8 @@ def compile_sqlite_snapshot(
         "boarding_nodes": len(ordered_nodes),
         "graph_edges": len(ordered_edges),
         "fare_rules": len(ordered_rules),
+        "station_gates": len(ordered_gates),
+        "station_facilities": len(ordered_facilities),
     }
 
     manifest = SnapshotManifest(

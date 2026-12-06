@@ -6,7 +6,12 @@
  * can run directly in Node.js without native binaries.
  */
 
-export const SNAPSHOT_SCHEMA_VERSION = '1.0.0' as const;
+export const SNAPSHOT_SCHEMA_VERSION = '1.1.0' as const;
+export const SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS = ['1.0.0', '1.1.0'] as const;
+
+export function isSupportedSnapshotSchemaVersion(version: string): boolean {
+  return (SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS as readonly string[]).includes(version);
+}
 
 export const REQUIRED_SNAPSHOT_TABLES = [
   'snapshot_meta',
@@ -129,11 +134,38 @@ export interface FareRuleRecord {
   readonly currency: string;
 }
 
+export interface StationGateRecord {
+  readonly gateId: string;
+  readonly stationId: string;
+  readonly gateName: string;
+  readonly landmark: string | null;
+  readonly latitude: number | null;
+  readonly longitude: number | null;
+  readonly isAccessible: boolean | null;
+}
+
+export interface StationFacilityRecord {
+  readonly stationId: string;
+  readonly hasParking: boolean | null;
+  readonly parkingDetails: string | null;
+  readonly rawAttributesJson: string | null;
+}
+
+export interface StationDetailsRecord {
+  readonly station: OfflineStationRecord;
+  readonly boardingNodes: readonly BoardingNodeRecord[];
+  readonly gates: readonly StationGateRecord[];
+  readonly facility: StationFacilityRecord | null;
+}
+
 export interface TransitRepository {
   getMetadata(): Promise<SnapshotMetadata | null>;
   searchStations(query: string, limit?: number): Promise<OfflineStationRecord[]>;
   getStationById(stationId: string): Promise<OfflineStationRecord | null>;
   getBoardingNodesByStation(stationId: string): Promise<BoardingNodeRecord[]>;
+  getStationGates(stationId: string): Promise<StationGateRecord[]>;
+  getStationFacility(stationId: string): Promise<StationFacilityRecord | null>;
+  getStationDetails(stationId: string): Promise<StationDetailsRecord | null>;
   loadGraphSnapshot(): Promise<OfflineTransitGraph>;
   getFareRules(): Promise<FareRuleRecord[]>;
 }
@@ -171,9 +203,9 @@ export function parseSnapshotMetaRows(
   }
 
   const schemaVersion = map.get('schema_version')!;
-  if (schemaVersion !== SNAPSHOT_SCHEMA_VERSION) {
+  if (!isSupportedSnapshotSchemaVersion(schemaVersion)) {
     throw new SnapshotValidationError(
-      `Unsupported snapshot schema_version '${schemaVersion}' (expected '${SNAPSHOT_SCHEMA_VERSION}').`,
+      `Unsupported snapshot schema_version '${schemaVersion}' (supported: ${SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS.join(', ')}).`,
     );
   }
 
