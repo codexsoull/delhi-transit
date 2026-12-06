@@ -19,7 +19,7 @@ import {
 } from '@/services/storage/database';
 import {
   downloadAndInstallSnapshotOnDevice,
-  OFFICIAL_SNAPSHOT_MANIFEST_URL,
+  getOfficialSnapshotManifestUrl,
 } from '@/services/storage/expoSnapshotAdapter';
 import type { SnapshotDownloadState } from '@/services/storage/snapshotDownloader';
 import type { SnapshotState } from '@/services/storage/types';
@@ -73,7 +73,20 @@ export function ProfileSettingsView() {
 
   const handleCheckOfficialUpdates = async () => {
     setErrorMessage(null);
-    if (!OFFICIAL_SNAPSHOT_MANIFEST_URL) {
+    let officialManifestUrl: string | null;
+    try {
+      officialManifestUrl = getOfficialSnapshotManifestUrl();
+    } catch (error) {
+      setStatusMessage(null);
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Configured official snapshot feed URL is invalid.',
+      );
+      return;
+    }
+
+    if (!officialManifestUrl) {
       setStatusMessage(
         'No official release feed configured yet. Verified public snapshots will appear here once published.',
       );
@@ -84,7 +97,7 @@ export function ProfileSettingsView() {
     setStatusMessage(DOWNLOAD_STATE_LABELS.fetching_manifest);
     try {
       const result = await downloadAndInstallSnapshotOnDevice(
-        OFFICIAL_SNAPSHOT_MANIFEST_URL,
+        officialManifestUrl,
         {
           allowInsecureLocalDev: false,
           onStateChange: (state) => setStatusMessage(DOWNLOAD_STATE_LABELS[state]),

@@ -271,6 +271,29 @@ export function resolveSnapshotDownloadUrl(
 }
 
 /**
+ * Resolves a build-time official snapshot manifest URL from an environment
+ * variable (`EXPO_PUBLIC_SNAPSHOT_MANIFEST_URL`).
+ *
+ * - Returns `null` cleanly when unset or blank.
+ * - Strictly enforces `https:` (even in `__DEV__`, official release feeds must
+ *   use HTTPS; LAN `http://` is restricted exclusively to the `__DEV__` Local
+ *   Snapshot Loader).
+ * - Throws `SnapshotUrlError` if configured with an invalid or non-HTTPS URL.
+ */
+export function resolveOfficialManifestUrl(
+  rawValue: string | undefined | null,
+): string | null {
+  if (rawValue === undefined || rawValue === null) {
+    return null;
+  }
+  const trimmed = rawValue.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  return validateDownloadUrl(trimmed, { allowInsecureLocalDev: false });
+}
+
+/**
  * Evaluates whether a candidate manifest should be installed, skipped as
  * up-to-date, or blocked due to schema incompatibility or verification downgrade.
  */

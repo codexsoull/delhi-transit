@@ -13,6 +13,9 @@ expo-env.d.ts
 .kotlin/
 *.orig.*
 *.jks
+*.keystore
+*.apk
+*.aab
 *.p8
 *.p12
 *.key
@@ -63,6 +66,7 @@ build/
 *.sqlite
 *.sqlite3
 *.dump
+*.manifest.json
 
 # Restricted or raw transit datasets (never commit unauthorized feeds)
 etl/raw/
@@ -71,3 +75,4 @@ etl/data/raw/
 dmrc_static_gtfs*.zip
 etl/reports/*.md
 etl/reports/*.json
+etl/reports/releases/

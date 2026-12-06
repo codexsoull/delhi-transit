@@ -19,6 +19,7 @@ import {
 import {
   evaluateSnapshotUpdate,
   parseSnapshotManifest,
+  resolveOfficialManifestUrl,
   SnapshotManifestError,
   SnapshotUrlError,
   validateDownloadUrl,
@@ -306,6 +307,22 @@ registerTest('URL security policy enforces HTTPS in prod and allows LAN/localhos
       }),
     SnapshotUrlError,
     'public HTTP host still blocked in dev',
+  );
+});
+
+registerTest('resolveOfficialManifestUrl handles unset/blank, accepts HTTPS, rejects HTTP', () => {
+  assertEqual(resolveOfficialManifestUrl(undefined), null, 'undefined -> null');
+  assertEqual(resolveOfficialManifestUrl(null), null, 'null -> null');
+  assertEqual(resolveOfficialManifestUrl('   '), null, 'whitespace -> null');
+  assertEqual(
+    resolveOfficialManifestUrl(' https://releases.example.org/v1/manifest.json '),
+    'https://releases.example.org/v1/manifest.json',
+    'valid HTTPS accepted',
+  );
+  assertThrowsSync(
+    () => resolveOfficialManifestUrl('http://192.168.1.5:8080/manifest.json'),
+    SnapshotUrlError,
+    'LAN HTTP rejected for official release feed',
   );
 });
 

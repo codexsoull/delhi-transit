@@ -15,13 +15,18 @@ import {
   type SnapshotTransport,
   type StagedFileVerification,
 } from '@/services/storage/snapshotDownloader';
+import { resolveOfficialManifestUrl } from '@/services/storage/snapshotManifest';
 
 /**
- * Official production snapshot release feed URL.
- * Intentionally `null` until a verified official release bucket is published.
- * Never hardcode a fake production CDN URL.
+ * Resolves the build-time official snapshot release feed URL from
+ * `EXPO_PUBLIC_SNAPSHOT_MANIFEST_URL`. Returns `null` cleanly when unset.
+ * Never hardcodes a fake production CDN URL.
  */
-export const OFFICIAL_SNAPSHOT_MANIFEST_URL: string | null = null;
+export function getOfficialSnapshotManifestUrl(): string | null {
+  return resolveOfficialManifestUrl(
+    process.env.EXPO_PUBLIC_SNAPSHOT_MANIFEST_URL,
+  );
+}
 
 /**
  * Creates Expo-native transport, staging filesystem, and atomic SQLite
