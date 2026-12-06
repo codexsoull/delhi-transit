@@ -1,0 +1,75 @@
+"""Frozen dataclasses and errors for version-controlled audited overlays."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+class OverlayValidationError(ValueError):
+    """Raised when an overlay JSON file violates schema, provenance, or conflict rules."""
+
+
+@dataclass(frozen=True)
+class OverlayMetadata:
+    """Provenance metadata required on every audited overlay file."""
+
+    overlay_id: str
+    overlay_version: str
+    source_name: str
+    verification_status: str
+    checksum_sha256: str
+    notes: str | None = None
+
+
+@dataclass(frozen=True)
+class InterchangeMetricOverlayEntry:
+    """Audited transfer metrics for an intra-station interchange edge."""
+
+    station_id: str
+    from_line_id: str
+    to_line_id: str
+    duration_sec: int
+    walk_distance_m: int | None
+    is_paid_area: bool = True
+    requires_new_ticket: bool = False
+    bidirectional: bool = True
+    source_reference: str = ""
+
+
+@dataclass(frozen=True)
+class StationAliasOverlayEntry:
+    """Audited mapping from a raw supplementary station name/code to a canonical station_id."""
+
+    raw_alias: str
+    canonical_station_id: str
+    source_reference: str
+
+
+@dataclass(frozen=True)
+class InterchangeOverlay:
+    """Validated collection of audited interchange transfer metrics."""
+
+    metadata: OverlayMetadata
+    entries: tuple[InterchangeMetricOverlayEntry, ...]
+
+
+@dataclass(frozen=True)
+class StationAliasOverlay:
+    """Validated collection of audited station alias mappings."""
+
+    metadata: OverlayMetadata
+    entries: tuple[StationAliasOverlayEntry, ...]
+
+
+@dataclass(frozen=True)
+class OverlayApplyReport:
+    """Deterministic audit report produced when applying an interchange overlay to a TransitGraph."""
+
+    overlay_id: str
+    overlay_version: str
+    overlay_checksum_sha256: str
+    matched_edge_count: int
+    unmatched_overlay_entries: tuple[str, ...]
+    remaining_missing_duration_edges: int
+    resulting_verification_status: str
+    resulting_graph_checksum_sha256: str

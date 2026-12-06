@@ -148,7 +148,13 @@ export function JourneyPlannerView() {
         <Card variant="subtle" style={{ marginBottom: theme.spacing.md }}>
           <View style={styles.provenanceRow}>
             <Badge label="UNVERIFIED / DEV SNAPSHOT" tone="neutral" />
-            <AppText variant="caption" tone="tertiary" numberOfLines={1}>
+            <AppText
+              variant="caption"
+              tone="tertiary"
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={styles.provenanceVersion}
+            >
               {snapshotState.metadata.datasetVersionId}
             </AppText>
           </View>
@@ -161,9 +167,7 @@ export function JourneyPlannerView() {
             label="From"
             value={originStation?.stationName ?? null}
             placeholder={
-              isSnapshotReady
-                ? 'Search origin station'
-                : 'Select origin station (no snapshot loaded)'
+              isSnapshotReady ? 'Search origin station' : 'Select origin station'
             }
             markerColor={theme.colors.accent}
             onPress={() => handleOpenSelector('origin')}
@@ -198,7 +202,7 @@ export function JourneyPlannerView() {
             placeholder={
               isSnapshotReady
                 ? 'Search destination station'
-                : 'Select destination station (no snapshot loaded)'
+                : 'Select destination station'
             }
             markerColor={theme.colors.statusPositive}
             onPress={() => handleOpenSelector('destination')}
@@ -342,6 +346,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  provenanceVersion: {
+    flex: 1,
+    flexShrink: 1,
+    textAlign: 'right',
   },
   inputsStack: {
     gap: 8,

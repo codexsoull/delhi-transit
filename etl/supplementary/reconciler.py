@@ -5,9 +5,12 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Callable, Iterable, Sequence, TypeVar
+from typing import TYPE_CHECKING, Callable, Iterable, Sequence, TypeVar
 
 from .models import ReconciledRecord, ReconciliationStatus
+
+if TYPE_CHECKING:
+    from etl.overlays.models import StationAliasOverlay
 
 T = TypeVar("T")
 
@@ -60,21 +63,33 @@ class StationReconciler:
     - Zero matches -> `UNMATCHED` (never invents stations or merges by GPS proximity)
     """
 
-    def __init__(self, canonical_stations: Iterable[CanonicalStationRef]) -> None:
+    def __init__(
+        self,
+        canonical_stations: Iterable[CanonicalStationRef],
+        *,
+        alias_overlay: StationAliasOverlay | None = None,
+    ) -> None:
         index: dict[str, list[CanonicalStationRef]] = defaultdict(list)
-        seen_ids: set[str] = set()
+        by_id: dict[str, CanonicalStationRef] = {}
         for ref in canonical_stations:
-            if ref.station_id in seen_ids:
+            if ref.station_id in by_id:
                 continue
-            seen_ids.add(ref.station_id)
+            by_id[ref.station_id] = ref
             norm = normalize_station_name(ref.station_name)
             if norm:
                 index[norm].append(ref)
 
+        self._by_id: dict[str, CanonicalStationRef] = by_id
         self._by_normalized_name: dict[str, tuple[CanonicalStationRef, ...]] = {
             key: tuple(sorted(refs, key=lambda r: r.station_id))
             for key, refs in index.items()
         }
+        self._alias_by_normalized_name: dict[str, str] = {}
+        if alias_overlay is not None:
+            for entry in alias_overlay.entries:
+                norm_alias = normalize_station_name(entry.raw_alias)
+                if norm_alias:
+                    self._alias_by_normalized_name[norm_alias] = entry.canonical_station_id
 
     def reconcile_name(
         self,
@@ -98,6 +113,22 @@ class StationReconciler:
                 ReconciliationStatus.AMBIGUOUS,
                 None,
                 f"Normalized name '{norm}' matches multiple canonical stations: [{ids}].",
+            )
+
+        # Deterministic audited alias lookup (never guesses or merges by proximity)
+        alias_target_id = self._alias_by_normalized_name.get(norm)
+        if alias_target_id is not None:
+            alias_ref = self._by_id.get(alias_target_id)
+            if alias_ref is not None:
+                return (
+                    ReconciliationStatus.MATCHED,
+                    alias_ref,
+                    "matched_via_audited_alias",
+                )
+            return (
+                ReconciliationStatus.UNMATCHED,
+                None,
+                f"Audited alias '{norm}' references unknown canonical station_id '{alias_target_id}'.",
             )
 
         return (

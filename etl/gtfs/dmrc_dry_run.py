@@ -6,7 +6,10 @@ import argparse
 from collections import Counter
 from pathlib import Path
 
+from etl.overlays.applier import apply_interchange_overlay
+from etl.overlays.loader import load_interchange_overlay
 from graph.serializer import export_graph_snapshot
+from graph.validator import validate_transit_graph
 
 from .dmrc_adapter import adapt_gtfs_to_graph
 from .models import ProvenanceMetadata
@@ -30,6 +33,11 @@ def main() -> int:
         "--operators",
         default="DMRC",
         help="Comma-separated operator filter (default: DMRC; full archive: DMRC,NMRC,RAPID_METRO)",
+    )
+    parser.add_argument(
+        "--interchange-overlay",
+        type=Path,
+        help="Optional audited interchange metrics overlay JSON to apply before validation/export",
     )
     parser.add_argument(
         "--snapshot-out",
@@ -60,6 +68,12 @@ def main() -> int:
         include_operators=include_ops,
     )
 
+    overlay_report = None
+    if args.interchange_overlay:
+        overlay = load_interchange_overlay(args.interchange_overlay)
+        graph, overlay_report = apply_interchange_overlay(graph, overlay)
+        graph_report = validate_transit_graph(graph)
+
     issue_counts = Counter((issue.severity, issue.code) for issue in graph_report.issues)
     structural_errors = [
         issue
@@ -87,6 +101,14 @@ def main() -> int:
     for (sev, code), count in sorted(issue_counts.items()):
         print(f"  - [{sev.upper()}] {code}: {count}")
     print(f"Graph SHA-256 checksum   : {graph.metadata.graph_checksum_sha256}")
+    if overlay_report is not None:
+        print(
+            f"Interchange overlay      : {overlay_report.overlay_id} v{overlay_report.overlay_version} "
+            f"(matched={overlay_report.matched_edge_count}, "
+            f"unmatched_entries={len(overlay_report.unmatched_overlay_entries)}, "
+            f"remaining_missing_duration={overlay_report.remaining_missing_duration_edges}, "
+            f"status={overlay_report.resulting_verification_status})"
+        )
 
     if args.report_out:
         args.report_out.parent.mkdir(parents=True, exist_ok=True)

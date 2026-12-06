@@ -11,6 +11,7 @@ from typing import Sequence, TypeVar
 from etl.gtfs.dmrc_adapter import adapt_gtfs_to_graph
 from etl.gtfs.models import ProvenanceMetadata
 from etl.gtfs.parser import parse_gtfs_zip
+from etl.overlays.loader import load_station_alias_overlay
 from graph.models import TransitGraph
 
 from .excel_parser import parse_gate_locations_xlsx, parse_parking_details_xlsx
@@ -84,6 +85,7 @@ def run_supplementary_dry_run(
     gtfs_path: Path,
     gates_xlsx_path: Path | None = None,
     parking_xlsx_path: Path | None = None,
+    alias_overlay_path: Path | None = None,
     include_operators: tuple[str, ...] = ("DMRC", "NMRC", "RAPID_METRO"),
 ) -> dict[str, object]:
     """Loads canonical stations from GTFS and dry-run reconciles both Excel workbooks."""
@@ -101,7 +103,12 @@ def run_supplementary_dry_run(
         include_operators=include_operators,
     )
     canonical_stations = extract_canonical_stations(graph)
-    reconciler = StationReconciler(canonical_stations)
+    alias_overlay = (
+        load_station_alias_overlay(alias_overlay_path)
+        if alias_overlay_path is not None
+        else None
+    )
+    reconciler = StationReconciler(canonical_stations, alias_overlay=alias_overlay)
 
     reports: dict[str, SupplementaryDryRunReport] = {}
 
@@ -169,6 +176,11 @@ def main() -> int:
     parser.add_argument("--gates-xlsx", type=Path, help="Path to gate locations .xlsx workbook")
     parser.add_argument("--parking-xlsx", type=Path, help="Path to parking/station details .xlsx workbook")
     parser.add_argument(
+        "--alias-overlay",
+        type=Path,
+        help="Optional audited station alias overlay JSON to apply during reconciliation",
+    )
+    parser.add_argument(
         "--operators",
         default="DMRC,NMRC,RAPID_METRO",
         help="Comma-separated operator filter for canonical stations (default: DMRC,NMRC,RAPID_METRO)",
@@ -185,6 +197,7 @@ def main() -> int:
         gtfs_path=args.gtfs,
         gates_xlsx_path=args.gates_xlsx,
         parking_xlsx_path=args.parking_xlsx,
+        alias_overlay_path=args.alias_overlay,
         include_operators=include_ops,
     )
 

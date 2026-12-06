@@ -1,0 +1,265 @@
+"""Synthetic unit tests for Milestone 11C audited interchange & station alias overlays.
+
+Strictly uses synthetic (`SYNTH_*`) fixtures in `tempfile.TemporaryDirectory`.
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from etl.overlays.applier import apply_interchange_overlay
+from etl.overlays.loader import (
+    load_interchange_overlay,
+    load_station_alias_overlay,
+)
+from etl.overlays.models import OverlayValidationError
+from etl.supplementary.models import ReconciliationStatus
+from etl.supplementary.reconciler import CanonicalStationRef, StationReconciler
+from graph.builder import build_transit_graph
+from graph.loader import load_from_records
+from graph.models import EdgeType, GraphEdge, GraphNode, TransitGraph
+from routing.engine import find_route
+from routing.models import InvalidGraphMetricError, RoutePreference, RouteRequest
+
+
+def _build_unroutable_interchange_graph(*, verification_status: str = "verified") -> TransitGraph:
+    """Builds a synthetic 2-line graph whose INTERCHANGE edges have duration_sec=None."""
+    nodes = [
+        GraphNode("SYNTH_N_A1", "SYNTH_STN_A", "Synth Alpha", "SYNTH_L1", "RED", "SYNTH_OP", 1, 28.61, 77.21),
+        GraphNode("SYNTH_N_X1", "SYNTH_STN_X", "Synth Hub", "SYNTH_L1", "RED", "SYNTH_OP", 2, 28.62, 77.22),
+        GraphNode("SYNTH_N_X2", "SYNTH_STN_X", "Synth Hub", "SYNTH_L2", "BLUE", "SYNTH_OP", 1, 28.62, 77.22),
+        GraphNode("SYNTH_N_B2", "SYNTH_STN_B", "Synth Beta", "SYNTH_L2", "BLUE", "SYNTH_OP", 2, 28.63, 77.23),
+        # Second interchange left uncovered by overlay to prove unmatched edges stay None
+        GraphNode("SYNTH_N_B3", "SYNTH_STN_B", "Synth Beta", "SYNTH_L3", "GREEN", "SYNTH_OP", 1, 28.63, 77.23),
+    ]
+    edges = [
+        GraphEdge("E_T1", "SYNTH_N_A1", "SYNTH_N_X1", EdgeType.TRACK, 120.0, 1000.0, None, "SYNTH_L1", False, False, True, False),
+        GraphEdge("E_T2", "SYNTH_N_X2", "SYNTH_N_B2", EdgeType.TRACK, 150.0, 1200.0, None, "SYNTH_L2", False, False, True, False),
+        GraphEdge("E_X_FWD", "SYNTH_N_X1", "SYNTH_N_X2", EdgeType.INTERCHANGE, None, None, None, None, True, False, True, False),
+        GraphEdge("E_X_REV", "SYNTH_N_X2", "SYNTH_N_X1", EdgeType.INTERCHANGE, None, None, None, None, True, False, True, False),
+        GraphEdge("E_UNCOVERED", "SYNTH_N_B2", "SYNTH_N_B3", EdgeType.INTERCHANGE, None, None, None, None, True, False, True, False),
+    ]
+    raw = load_from_records(
+        nodes=nodes,
+        edges=edges,
+        dataset_version_id="SYNTH_V11C",
+        source_checksum_sha256="a" * 64,
+        verification_status=verification_status,
+        operator_ids=("SYNTH_OP",),
+        generated_at_utc="2026-12-06T12:00:00Z",
+    )
+    return build_transit_graph(raw)
+
+
+class TestAuditedOverlays(unittest.TestCase):
+    def test_interchange_overlay_validation_and_checksum(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "valid_interchange.json"
+            payload = {
+                "overlay_id": "SYNTH_XFER_OVL",
+                "overlay_version": "1.0.0",
+                "source_name": "SYNTH_AUDIT",
+                "verification_status": "unverified",
+                "entries": [
+                    {
+                        "station_id": "SYNTH_STN_X",
+                        "from_line_id": "SYNTH_L1",
+                        "to_line_id": "SYNTH_L2",
+                        "duration_sec": 180,
+                        "walk_distance_m": 120,
+                        "is_paid_area": True,
+                        "requires_new_ticket": False,
+                        "bidirectional": True,
+                        "source_reference": "SYNTH_SURVEY_01",
+                    }
+                ],
+            }
+            p.write_text(json.dumps(payload), encoding="utf-8")
+
+            ovl1 = load_interchange_overlay(p)
+            ovl2 = load_interchange_overlay(p)
+            self.assertEqual(len(ovl1.metadata.checksum_sha256), 64)
+            self.assertEqual(ovl1.metadata.checksum_sha256, ovl2.metadata.checksum_sha256)
+
+            # Reject non-positive duration_sec
+            bad_dur = Path(tmp) / "bad_dur.json"
+            bad_payload = json.loads(json.dumps(payload))
+            bad_payload["entries"][0]["duration_sec"] = 0
+            bad_dur.write_text(json.dumps(bad_payload), encoding="utf-8")
+            with self.assertRaises(OverlayValidationError):
+                load_interchange_overlay(bad_dur)
+
+            # Reject duplicate directed keys (bidirectional collision)
+            bad_dup = Path(tmp) / "bad_dup.json"
+            dup_payload = json.loads(json.dumps(payload))
+            dup_payload["entries"].append(
+                {
+                    "station_id": "SYNTH_STN_X",
+                    "from_line_id": "SYNTH_L2",
+                    "to_line_id": "SYNTH_L1",
+                    "duration_sec": 200,
+                    "walk_distance_m": 130,
+                    "bidirectional": False,
+                    "source_reference": "SYNTH_SURVEY_02",
+                }
+            )
+            bad_dup.write_text(json.dumps(dup_payload), encoding="utf-8")
+            with self.assertRaises(OverlayValidationError):
+                load_interchange_overlay(bad_dup)
+
+            # Reject missing source_reference
+            bad_ref = Path(tmp) / "bad_ref.json"
+            ref_payload = json.loads(json.dumps(payload))
+            ref_payload["entries"][0]["source_reference"] = ""
+            bad_ref.write_text(json.dumps(ref_payload), encoding="utf-8")
+            with self.assertRaises(OverlayValidationError):
+                load_interchange_overlay(bad_ref)
+
+    def test_apply_interchange_overlay_unlocks_routing_and_downgrades_provenance(self) -> None:
+        base_graph = _build_unroutable_interchange_graph(verification_status="verified")
+
+        # Before overlay: cross-line routing fails honestly due to None duration_sec
+        with self.assertRaises(InvalidGraphMetricError):
+            find_route(
+                base_graph,
+                RouteRequest("SYNTH_STN_A", "SYNTH_STN_B", RoutePreference.FASTEST),
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "unverified_overlay.json"
+            p.write_text(
+                json.dumps(
+                    {
+                        "overlay_id": "SYNTH_DEV_XFER",
+                        "overlay_version": "0.1.0",
+                        "source_name": "SYNTH_DEV_ESTIMATE",
+                        "verification_status": "unverified",
+                        "entries": [
+                            {
+                                "station_id": "SYNTH_STN_X",
+                                "from_line_id": "SYNTH_L1",
+                                "to_line_id": "SYNTH_L2",
+                                "duration_sec": 180,
+                                "walk_distance_m": 120,
+                                "is_paid_area": True,
+                                "requires_new_ticket": False,
+                                "bidirectional": True,
+                                "source_reference": "SYNTH_ESTIMATE_01",
+                            },
+                            {
+                                "station_id": "SYNTH_STN_MISSING",
+                                "from_line_id": "SYNTH_L1",
+                                "to_line_id": "SYNTH_L2",
+                                "duration_sec": 90,
+                                "walk_distance_m": 50,
+                                "source_reference": "SYNTH_UNUSED",
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            overlay = load_interchange_overlay(p)
+
+        updated_graph, report = apply_interchange_overlay(base_graph, overlay)
+
+        # Bidirectional entry matched both E_X_FWD and E_X_REV
+        self.assertEqual(report.matched_edge_count, 2)
+        self.assertEqual(
+            report.unmatched_overlay_entries,
+            ("SYNTH_STN_MISSING:SYNTH_L1->SYNTH_L2",),
+        )
+        # E_UNCOVERED remains None (never defaulted)
+        self.assertEqual(report.remaining_missing_duration_edges, 1)
+        # Honest provenance downgrade: verified graph + unverified overlay -> unverified
+        self.assertEqual(report.resulting_verification_status, "unverified")
+        self.assertEqual(updated_graph.metadata.verification_status, "unverified")
+        self.assertNotEqual(
+            updated_graph.metadata.graph_checksum_sha256,
+            base_graph.metadata.graph_checksum_sha256,
+        )
+
+        # Cross-line routing now succeeds deterministically
+        route = find_route(
+            updated_graph,
+            RouteRequest("SYNTH_STN_A", "SYNTH_STN_B", RoutePreference.FASTEST),
+        )
+        self.assertEqual(route.total_duration_sec, 450.0)  # 120 + 180 + 150
+        self.assertEqual(route.interchange_count, 1)
+        self.assertEqual(route.total_walk_distance_m, 120.0)
+
+    def test_station_alias_overlay_conflict_rejection_and_reconciliation(self) -> None:
+        canonical = (
+            CanonicalStationRef("SYNTH_STN_A", "Synth Alpha Sector 18", "SYNTH_OP"),
+            CanonicalStationRef("SYNTH_STN_B", "Synth Beta", "SYNTH_OP"),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Valid alias overlay resolves previously UNMATCHED spelling drift
+            valid_path = Path(tmp) / "aliases.json"
+            valid_path.write_text(
+                json.dumps(
+                    {
+                        "overlay_id": "SYNTH_ALIAS_OVL",
+                        "overlay_version": "1.0.0",
+                        "source_name": "SYNTH_CURATION",
+                        "verification_status": "verified",
+                        "entries": [
+                            {
+                                "raw_alias": "Synth Alfa Sec18",
+                                "canonical_station_id": "SYNTH_STN_A",
+                                "source_reference": "SYNTH_AUDIT_01",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            alias_overlay = load_station_alias_overlay(valid_path)
+
+            plain_reconciler = StationReconciler(canonical)
+            status_before, _, _ = plain_reconciler.reconcile_name("Synth Alfa Sec18")
+            self.assertEqual(status_before, ReconciliationStatus.UNMATCHED)
+
+            aliased_reconciler = StationReconciler(canonical, alias_overlay=alias_overlay)
+            status_after, ref_after, note_after = aliased_reconciler.reconcile_name(
+                "Synth Alfa Sec18"
+            )
+            self.assertEqual(status_after, ReconciliationStatus.MATCHED)
+            self.assertEqual(ref_after.station_id if ref_after else None, "SYNTH_STN_A")
+            self.assertEqual(note_after, "matched_via_audited_alias")
+
+            # Conflicting alias mapping must raise OverlayValidationError
+            conflict_path = Path(tmp) / "conflict_aliases.json"
+            conflict_path.write_text(
+                json.dumps(
+                    {
+                        "overlay_id": "SYNTH_ALIAS_CONFLICT",
+                        "overlay_version": "1.0.0",
+                        "source_name": "SYNTH_CURATION",
+                        "verification_status": "unverified",
+                        "entries": [
+                            {
+                                "raw_alias": "Synth Hub",
+                                "canonical_station_id": "SYNTH_STN_A",
+                                "source_reference": "SYNTH_1",
+                            },
+                            {
+                                "raw_alias": "synth-hub",
+                                "canonical_station_id": "SYNTH_STN_B",
+                                "source_reference": "SYNTH_2",
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(OverlayValidationError):
+                load_station_alias_overlay(conflict_path)
+
+
+if __name__ == "__main__":
+    unittest.main()

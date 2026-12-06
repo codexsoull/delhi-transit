@@ -78,6 +78,36 @@ export function RouteResultsView() {
   const [offlineRoutes, setOfflineRoutes] = useState<RouteOptionViewModel[]>([]);
   const [offlineLoading, setOfflineLoading] = useState<boolean>(false);
   const [offlineError, setOfflineError] = useState<string | null>(null);
+  const [resolvedOriginName, setResolvedOriginName] = useState<string | null>(null);
+  const [resolvedDestinationName, setResolvedDestinationName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isDevPreviewMode || !originStationId || !destinationStationId) {
+      setResolvedOriginName(null);
+      setResolvedDestinationName(null);
+      return;
+    }
+
+    let cancelled = false;
+    Promise.all([
+      offlineTransitRepository.getStationById(originStationId),
+      offlineTransitRepository.getStationById(destinationStationId),
+    ])
+      .then(([originRec, destRec]) => {
+        if (cancelled) return;
+        setResolvedOriginName(originRec?.stationName ?? null);
+        setResolvedDestinationName(destRec?.stationName ?? null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setResolvedOriginName(null);
+        setResolvedDestinationName(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [destinationStationId, isDevPreviewMode, originStationId]);
 
   useEffect(() => {
     if (isDevPreviewMode) {
@@ -209,9 +239,15 @@ export function RouteResultsView() {
         >
           <View style={styles.headerBlock}>
             <RouteHeader
-              originLabel={activeRoute?.originLabel ?? originStationId ?? 'Origin'}
+              originLabel={
+                activeRoute?.originLabel ??
+                resolvedOriginName ??
+                originStationId ??
+                'Origin'
+              }
               destinationLabel={
                 activeRoute?.destinationLabel ??
+                resolvedDestinationName ??
                 destinationStationId ??
                 'Destination'
               }
