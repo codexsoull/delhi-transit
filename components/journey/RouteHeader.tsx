@@ -10,6 +10,9 @@ export interface RouteHeaderProps {
   onBack: () => void;
   showDevBadge?: boolean;
   badgeLabel?: string;
+  showBookmark?: boolean;
+  isBookmarked?: boolean;
+  onToggleBookmark?: () => void;
 }
 
 export function RouteHeader({
@@ -18,6 +21,9 @@ export function RouteHeader({
   onBack,
   showDevBadge = false,
   badgeLabel,
+  showBookmark = false,
+  isBookmarked = false,
+  onToggleBookmark,
 }: RouteHeaderProps) {
   const { theme } = useTheme();
   const resolvedBadgeLabel = badgeLabel ?? (showDevBadge ? 'DEV' : null);
@@ -30,7 +36,7 @@ export function RouteHeader({
         onPress={onBack}
         hitSlop={6}
         style={({ pressed }) => [
-          styles.backButton,
+          styles.iconButton,
           {
             backgroundColor: pressed
               ? theme.colors.surfaceContainerHigh
@@ -59,6 +65,34 @@ export function RouteHeader({
       {resolvedBadgeLabel ? (
         <Badge label={resolvedBadgeLabel} tone="neutral" />
       ) : null}
+
+      {showBookmark && onToggleBookmark ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isBookmarked ? 'Remove saved journey' : 'Save journey'}
+          onPress={onToggleBookmark}
+          hitSlop={6}
+          style={({ pressed }) => [
+            styles.iconButton,
+            {
+              backgroundColor: pressed
+                ? theme.colors.surfaceContainerHigh
+                : theme.colors.surfaceContainer,
+              borderColor: isBookmarked
+                ? theme.colors.accent
+                : theme.colors.border,
+            },
+          ]}
+        >
+          <Ionicons
+            name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
+            size={18}
+            color={
+              isBookmarked ? theme.colors.accent : theme.colors.textSecondary
+            }
+          />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -67,9 +101,9 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
-  backButton: {
+  iconButton: {
     width: 40,
     height: 40,
     borderRadius: 20,

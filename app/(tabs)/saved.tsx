@@ -1,5 +1,5 @@
-import { SavedJourneysView } from '@/features/saved-journeys/SavedJourneysView';
+import { SavedView } from '@/features/saved/SavedView';
 
 export default function SavedScreen() {
-  return <SavedJourneysView />;
+  return <SavedView />;
 }

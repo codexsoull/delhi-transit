@@ -26,10 +26,22 @@ import { calculateRouteFare } from '@/services/fares/engine';
 import { findRoutesWithAlternatives } from '@/services/routing/alternatives';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type { DayType } from '@/services/storage/types';
+import {
+  expoUserDataRepository,
+  subscribeToUserDataChanges,
+} from '@/services/storage/userDataRepository';
+import { buildSavedJourneyId } from '@/services/storage/userDataTypes';
 import type {
   RouteOptionViewModel,
   RoutePreferenceId,
 } from '@/types/transit';
+
+function parsePreferenceParam(raw?: string): RoutePreferenceId {
+  const upper = (raw ?? '').toUpperCase();
+  if (upper === 'FEWEST_CHANGES') return 'fewest_changes';
+  if (upper === 'LEAST_WALK') return 'least_walk';
+  return 'fastest';
+}
 
 function getTodayIsoAndDayType(): {
   readonly travelDateIso: string;
@@ -51,6 +63,7 @@ export function RouteResultsView() {
   const params = useLocalSearchParams<{
     originStationId?: string;
     destinationStationId?: string;
+    preference?: string;
     preview?: string;
   }>();
 
@@ -69,11 +82,12 @@ export function RouteResultsView() {
     (params.preview === 'dev' || !originStationId || !destinationStationId);
 
   const [selectedPreference, setSelectedPreference] =
-    useState<RoutePreferenceId>('fastest');
+    useState<RoutePreferenceId>(() => parsePreferenceParam(params.preference));
   const [selectedRouteId, setSelectedRouteId] = useState<string>(
     DEV_PREFERENCE_DEFAULT_ROUTE_ID.fastest,
   );
   const [journeyStarted, setJourneyStarted] = useState(false);
+  const [isBookmarked, setIsBookmarked] = useState(false);
 
   const [offlineRoutes, setOfflineRoutes] = useState<RouteOptionViewModel[]>([]);
   const [offlineLoading, setOfflineLoading] = useState<boolean>(false);
@@ -191,6 +205,74 @@ export function RouteResultsView() {
     );
   }, [routeList, selectedRouteId]);
 
+  const canBookmarkRoute =
+    !isDevPreviewMode &&
+    originStationId !== null &&
+    destinationStationId !== null &&
+    activeRoute !== null &&
+    !activeRoute.isDevelopmentSample;
+
+  useEffect(() => {
+    if (!canBookmarkRoute || !originStationId || !destinationStationId) {
+      setIsBookmarked(false);
+      return;
+    }
+
+    let cancelled = false;
+    const enginePref = toEnginePreference(selectedPreference);
+    const checkSaved = () => {
+      expoUserDataRepository
+        .isJourneySaved(originStationId, destinationStationId, enginePref)
+        .then((saved) => {
+          if (!cancelled) {
+            setIsBookmarked(saved);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setIsBookmarked(false);
+          }
+        });
+    };
+
+    checkSaved();
+    const unsubscribe = subscribeToUserDataChanges(checkSaved);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [canBookmarkRoute, destinationStationId, originStationId, selectedPreference]);
+
+  const handleToggleBookmark = async () => {
+    if (
+      !canBookmarkRoute ||
+      !originStationId ||
+      !destinationStationId ||
+      !activeRoute
+    ) {
+      return;
+    }
+    const enginePref = toEnginePreference(selectedPreference);
+    if (isBookmarked) {
+      const id = buildSavedJourneyId(
+        originStationId,
+        destinationStationId,
+        enginePref,
+      );
+      await expoUserDataRepository.removeSavedJourney(id);
+      setIsBookmarked(false);
+    } else {
+      await expoUserDataRepository.saveJourney({
+        originStationId,
+        originStationName: activeRoute.originLabel,
+        destinationStationId,
+        destinationStationName: activeRoute.destinationLabel,
+        preference: enginePref,
+      });
+      setIsBookmarked(true);
+    }
+  };
+
   const alternativeRoutes = useMemo(() => {
     if (!activeRoute) return [];
     return routeList.filter((route) => route.id !== activeRoute.id);
@@ -254,6 +336,9 @@ export function RouteResultsView() {
               onBack={handleBack}
               showDevBadge={activeRoute?.isDevelopmentSample ?? isDevPreviewMode}
               badgeLabel={activeRoute?.verificationBadgeLabel}
+              showBookmark={canBookmarkRoute}
+              isBookmarked={isBookmarked}
+              onToggleBookmark={handleToggleBookmark}
             />
 
             <RoutePreferenceSelector
