@@ -115,3 +115,19 @@ jobs:
 
       - name: Run Network Graph unit tests
         run: python -m unittest discover -s graph/tests -p "test_*.py" -v
+
+  verify-routing-engine:
+    name: Verify Core Routing Engine (Multi-Preference Dijkstra)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Routing Engine unit tests
+        run: python -m unittest discover -s routing/tests -p "test_*.py" -v
