@@ -1,0 +1,219 @@
+"""Automated unit tests for the DMRC corridor-collapse adapter & TransitGraph bridge.
+
+SYNTHETIC TEST FIXTURES ONLY — NO REAL DELHI NCR TRANSIT DATA OR etl/raw/ DEPENDENCIES.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from etl.gtfs.dmrc_adapter import CorridorSpec, adapt_gtfs_to_graph
+from etl.gtfs.models import ProvenanceMetadata
+from etl.gtfs.parser import parse_gtfs_zip
+from etl.tests.fixtures.synthetic_gtfs import build_gtfs_zip
+from graph.models import EdgeType
+
+SYNTH_CORRIDOR_MAP: dict[str, CorridorSpec] = {
+    "ALPHA": CorridorSpec("SYNTH_OP1_A", "ALPHA", "SYNTH_OP1"),
+    "BETA": CorridorSpec("SYNTH_OP1_B", "BETA", "SYNTH_OP1"),
+    "GAMMA": CorridorSpec("SYNTH_OP2_EXT", "GAMMA", "SYNTH_OP2"),
+}
+
+
+def _make_directional_synthetic_files(*, distance_unit: str = "meters") -> dict[str, str]:
+    """Builds a synthetic GTFS dataset modeled after DMRC's directional/short-turn routes.txt."""
+    scale = 1.0 if distance_unit == "meters" else 0.001
+    d0 = 0.0
+    d1 = 1100.0 * scale
+    d2 = 2250.0 * scale
+    d_b1 = 1200.0 * scale
+    d_e1 = 1050.0 * scale
+
+    return {
+        "agency.txt": (
+            "agency_id,agency_name,agency_url,agency_timezone\n"
+            "SYNTH_OP1,Synthetic Primary Metro,https://example.invalid/op1,Asia/Kolkata\n"
+        ),
+        "stops.txt": (
+            "stop_id,stop_code,stop_name,stop_lat,stop_lon\n"
+            "S1,S1,Synthetic West,28.610000,77.200000\n"
+            "S2,S2,Synthetic Hub,28.610000,77.211000\n"
+            "S3,S3,Synthetic East,28.610000,77.222500\n"
+            "S4,S4,Synthetic North,28.620800,77.211000\n"
+            "E1,E1,Synthetic Ext One,28.630000,77.240000\n"
+            "E2,E2,Synthetic Ext Two,28.630000,77.250500\n"
+        ),
+        # 4 directional/short-turn routes for ALPHA, 2 for BETA, 2 for GAMMA (blank agency_id)
+        "routes.txt": (
+            "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+            "0,,CA_FWD,ALPHA_West to East,1\n"
+            "1,,CA_REV,ALPHA_East to West,1\n"
+            "2,,CA_SHORT,ALPHA_West to Hub,1\n"
+            "3,,CA_SHORT_R,ALPHA_Hub to West,1\n"
+            "4,,CB_FWD,BETA_Hub to North,1\n"
+            "5,,CB_REV,BETA_North to Hub,1\n"
+            "6,,CE_FWD,GAMMA_Ext One to Ext Two,1\n"
+            "7,,CE_REV,GAMMA_Ext Two to Ext One,1\n"
+        ),
+        "calendar.txt": (
+            "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+            "WK,1,1,1,1,1,1,1,20260101,20261231\n"
+        ),
+        "trips.txt": (
+            "route_id,service_id,trip_id\n"
+            "0,WK,T_A_FWD\n"
+            "1,WK,T_A_REV\n"
+            "2,WK,T_A_SHORT\n"
+            "3,WK,T_A_SHORT_R\n"
+            "4,WK,T_B_FWD\n"
+            "5,WK,T_B_REV\n"
+            "6,WK,T_E_FWD\n"
+            "7,WK,T_E_REV\n"
+        ),
+        "stop_times.txt": (
+            "trip_id,arrival_time,departure_time,stop_id,stop_sequence,shape_dist_traveled\n"
+            # Post-midnight service-day timestamps across midnight
+            f"T_A_FWD,23:58:00,23:58:30,S1,1,{d0}\n"
+            f"T_A_FWD,24:01:00,24:01:30,S2,2,{d1}\n"
+            f"T_A_FWD,24:04:00,24:04:00,S3,3,{d2}\n"
+            f"T_A_REV,25:30:00,25:30:30,S3,1,{d0}\n"
+            f"T_A_REV,25:33:00,25:33:30,S2,2,{d2 - d1}\n"
+            f"T_A_REV,25:36:00,25:36:00,S1,3,{d2}\n"
+            # Short-turn trip on same corridor CORR_A
+            f"T_A_SHORT,06:00:00,06:00:30,S1,1,{d0}\n"
+            f"T_A_SHORT,06:03:00,06:03:00,S2,2,{d1}\n"
+            f"T_A_SHORT_R,06:10:00,06:10:30,S2,1,{d0}\n"
+            f"T_A_SHORT_R,06:13:00,06:13:00,S1,2,{d1}\n"
+            # Second corridor CORR_B sharing hub S2
+            f"T_B_FWD,07:00:00,07:00:30,S2,1,{d0}\n"
+            f"T_B_FWD,07:03:30,07:03:30,S4,2,{d_b1}\n"
+            f"T_B_REV,07:10:00,07:10:30,S4,1,{d0}\n"
+            f"T_B_REV,07:13:30,07:13:30,S2,2,{d_b1}\n"
+            # Separate operator corridor CORR_EXT
+            f"T_E_FWD,08:00:00,08:00:30,E1,1,{d0}\n"
+            f"T_E_FWD,08:03:00,08:03:00,E2,2,{d_e1}\n"
+            f"T_E_REV,08:10:00,08:10:30,E2,1,{d0}\n"
+            f"T_E_REV,08:13:00,08:13:00,E1,2,{d_e1}\n"
+        ),
+    }
+
+
+class TestDMRCCorridorAdapter(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_dir = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_collapses_directional_routes_deduplicates_interchanges_and_filters_operators(self) -> None:
+        archive = build_gtfs_zip(
+            self.tmp_dir / "synth_dmrc_m.zip",
+            _make_directional_synthetic_files(distance_unit="meters"),
+        )
+        feed = parse_gtfs_zip(archive)
+        provenance = ProvenanceMetadata(
+            source_id="SYNTH_DTS",
+            dataset_version="synth-dmrc-v1",
+            checksum_sha256=feed.checksum_sha256,
+            license_reference="Synthetic Test License",
+            verification_status="unverified",
+        )
+
+        # Single-operator scope (SYNTH_OP1 only)
+        graph, diag, report = adapt_gtfs_to_graph(
+            feed,
+            provenance,
+            include_operators=("SYNTH_OP1",),
+            corridor_map=SYNTH_CORRIDOR_MAP,
+            generated_at_utc="2026-12-06T00:00:00+00:00",
+        )
+
+        self.assertEqual(diag.raw_route_count, 8)
+        self.assertEqual(diag.collapsed_line_count, 2)
+        self.assertEqual(diag.physical_station_count, 4)
+        self.assertEqual(diag.boarding_node_count, 5)
+        self.assertEqual(diag.track_edge_count, 6)
+        self.assertEqual(diag.interchange_station_count, 1)
+        self.assertEqual(diag.interchange_edge_count, 2)
+        self.assertEqual(diag.detected_distance_unit, "meters")
+        self.assertEqual(report.components.weakly_connected_count, 1)
+        self.assertEqual(report.components.strongly_connected_count, 1)
+        self.assertEqual(graph.metadata.operator_ids, ("SYNTH_OP1",))
+
+        # Verify post-midnight track duration (23:58:30 -> 24:01:00 = 150s) & distance (1100m)
+        s1_edges = graph.adjacency["SYNTH_OP1_A__S1"]
+        self.assertEqual(len(s1_edges), 1)
+        self.assertEqual(s1_edges[0].edge_type, EdgeType.TRACK)
+        self.assertEqual(s1_edges[0].duration_sec, 150.0)
+        self.assertEqual(s1_edges[0].distance_m, 1100.0)
+
+        # Verify interchange edges preserve duration_sec=None & walk_distance_m=None honestly
+        ic_edges = [
+            e
+            for edges in graph.adjacency.values()
+            for e in edges
+            if e.edge_type == EdgeType.INTERCHANGE
+        ]
+        self.assertEqual(len(ic_edges), 2)
+        self.assertTrue(all(e.duration_sec is None and e.walk_distance_m is None for e in ic_edges))
+        # Validation flags only the 2 expected MISSING_INTERCHANGE_DURATION errors
+        error_codes = {i.code for i in report.issues if i.severity == "error"}
+        self.assertEqual(error_codes, {"MISSING_INTERCHANGE_DURATION"})
+
+    def test_multi_operator_scope_detects_disconnected_operator_component(self) -> None:
+        archive = build_gtfs_zip(
+            self.tmp_dir / "synth_dmrc_multi.zip",
+            _make_directional_synthetic_files(distance_unit="meters"),
+        )
+        feed = parse_gtfs_zip(archive)
+        provenance = ProvenanceMetadata(
+            source_id="SYNTH_DTS",
+            dataset_version="synth-dmrc-multi",
+            checksum_sha256=feed.checksum_sha256,
+            license_reference="Synthetic Test License",
+        )
+
+        graph, diag, report = adapt_gtfs_to_graph(
+            feed,
+            provenance,
+            include_operators=("SYNTH_OP1", "SYNTH_OP2"),
+            corridor_map=SYNTH_CORRIDOR_MAP,
+        )
+
+        self.assertEqual(diag.collapsed_line_count, 3)
+        self.assertEqual(diag.physical_station_count, 6)
+        self.assertEqual(graph.metadata.operator_ids, ("SYNTH_OP1", "SYNTH_OP2"))
+        self.assertEqual(report.components.weakly_connected_count, 2)
+        warning_codes = {i.code for i in report.issues if i.severity == "warning"}
+        self.assertIn("DISCONNECTED_SUBGRAPHS", warning_codes)
+
+    def test_detects_and_normalizes_kilometer_shape_dist_traveled_to_meters(self) -> None:
+        archive = build_gtfs_zip(
+            self.tmp_dir / "synth_dmrc_km.zip",
+            _make_directional_synthetic_files(distance_unit="kilometers"),
+        )
+        feed = parse_gtfs_zip(archive)
+        provenance = ProvenanceMetadata(
+            source_id="SYNTH_DTS",
+            dataset_version="synth-dmrc-km",
+            checksum_sha256=feed.checksum_sha256,
+            license_reference="Synthetic Test License",
+        )
+
+        graph, diag, _ = adapt_gtfs_to_graph(
+            feed,
+            provenance,
+            include_operators=("SYNTH_OP1",),
+            corridor_map=SYNTH_CORRIDOR_MAP,
+        )
+
+        self.assertEqual(diag.detected_distance_unit, "kilometers")
+        s1_edge = graph.adjacency["SYNTH_OP1_A__S1"][0]
+        self.assertEqual(s1_edge.distance_m, 1100.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
