@@ -39,3 +39,35 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Local build & temporary outputs
+build/
+.expo-verify-dist/
+*.log
+
+# Local database files & dumps
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+
+# Restricted or raw transit datasets (never commit unauthorized feeds)
+etl/raw/
+etl/data/raw/
+*.gtfs.zip
+dmrc_static_gtfs*.zip
+etl/reports/*.md
+etl/reports/*.json

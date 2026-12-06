@@ -2,15 +2,11 @@ name: Database & GTFS ETL Verification
 
 on:
   push:
-    paths:
-      - 'database/**'
-      - 'etl/**'
-      - '.github/workflows/database-verification.yml'
+    branches:
+      - main
   pull_request:
-    paths:
-      - 'database/**'
-      - 'etl/**'
-      - '.github/workflows/database-verification.yml'
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
