@@ -82,3 +82,36 @@ class RouteResult:
     operator_change_count: int
     legs: tuple[RouteLeg, ...]
     provenance: GraphMetadata
+
+
+@dataclass(frozen=True)
+class AlternativeRouteRequest:
+    """Commuter route search request returning a primary route plus ranked alternatives."""
+
+    origin_station_id: str
+    destination_station_id: str
+    preference: RoutePreference = RoutePreference.FASTEST
+    max_alternatives: int = 3
+    max_duration_ratio: float = 1.5
+    allow_walking_transfers: bool = True
+    allow_operator_changes: bool = True
+
+    def __post_init__(self) -> None:
+        if self.max_alternatives < 0:
+            raise ValueError(f"max_alternatives must be >= 0, got {self.max_alternatives}")
+        if self.max_duration_ratio < 1.0:
+            raise ValueError(f"max_duration_ratio must be >= 1.0, got {self.max_duration_ratio}")
+
+
+@dataclass(frozen=True)
+class RouteSearchResponse:
+    """Primary optimal route paired with deduplicated, non-dominated alternatives."""
+
+    origin_station_id: str
+    destination_station_id: str
+    preference: RoutePreference
+    primary_route: RouteResult
+    alternatives: tuple[RouteResult, ...]
+    candidate_count: int
+    pruned_count: int
+    provenance: GraphMetadata
