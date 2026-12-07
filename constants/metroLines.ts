@@ -55,3 +55,27 @@ const LINE_COLOR_MAP: Record<MetroLineTokenId, string> = {
 export function getMetroLineColor(lineId: MetroLineTokenId): string {
   return LINE_COLOR_MAP[lineId];
 }
+
+export function getMetroLineToken(lineId: MetroLineTokenId): MetroLineVisualToken {
+  return (
+    METRO_LINE_TOKENS.find((token) => token.id === lineId) ??
+    METRO_LINE_TOKENS[7]!
+  );
+}
+
+export function resolveMetroLineTokenId(
+  lineCode?: string | null,
+  lineId?: string | null,
+): MetroLineTokenId {
+  const candidate = `${lineCode ?? ''} ${lineId ?? ''}`.toLowerCase();
+  if (candidate.includes('red')) return 'red';
+  if (candidate.includes('yellow')) return 'yellow';
+  if (candidate.includes('blue')) return 'blue';
+  if (candidate.includes('green')) return 'green';
+  if (candidate.includes('violet')) return 'violet';
+  if (candidate.includes('pink')) return 'pink';
+  if (candidate.includes('magenta')) return 'magenta';
+  if (candidate.includes('orange') || candidate.includes('airport')) return 'orange';
+  if (candidate.includes('aqua')) return 'aqua';
+  return 'grey';
+}

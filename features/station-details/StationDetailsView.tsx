@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,10 +18,11 @@ import {
   Card,
   Divider,
   PlaceholderBanner,
+  StationLineBadges,
 } from '@/components/ui';
-import { getMetroLineColor } from '@/constants/metroLines';
-import { resolveMetroLineToken } from '@/features/route-results/routeMapper';
 import { useTheme } from '@/hooks/useTheme';
+import { parseStructuredFacilities } from '@/services/stations/facilityParser';
+import { recommendExitGates } from '@/services/stations/gateRecommender';
 import { subscribeToSnapshotChanges } from '@/services/storage/database';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type { StationDetailsRecord } from '@/services/storage/types';
@@ -23,22 +31,38 @@ import {
   subscribeToUserDataChanges,
 } from '@/services/storage/userDataRepository';
 
+interface StationTransferSummary {
+  readonly fromLineCode: string;
+  readonly toLineCode: string;
+  readonly durationSec: number;
+  readonly walkDistanceM: number | null;
+  readonly requiresNewTicket: boolean;
+}
+
 export function StationDetailsView() {
   const { theme } = useTheme();
-  const params = useLocalSearchParams<{ stationId?: string }>();
+  const params = useLocalSearchParams<{
+    stationId?: string;
+    focusGate?: string;
+  }>();
   const stationId =
     typeof params.stationId === 'string' && params.stationId.trim().length > 0
       ? params.stationId.trim()
       : null;
 
   const [details, setDetails] = useState<StationDetailsRecord | null>(null);
+  const [transfers, setTransfers] = useState<StationTransferSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isFavorite, setIsFavorite] = useState(false);
 
+  const [gateQuery, setGateQuery] = useState('');
+  const [onlyAccessible, setOnlyAccessible] = useState(false);
+
   const loadDetails = useCallback(async () => {
     if (!stationId) {
       setDetails(null);
+      setTransfers([]);
       setError('No station ID was provided.');
       setLoading(false);
       return;
@@ -53,13 +77,55 @@ export function StationDetailsView() {
       ]);
       setDetails(stationDetails);
       setIsFavorite(fav);
+
       if (!stationDetails) {
+        setTransfers([]);
         setError(
           'This station is not present in the currently active offline transit snapshot.',
         );
+      } else if (stationDetails.boardingNodes.length > 1) {
+        // Load intra-station interchange walk metrics if populated in active graph
+        offlineTransitRepository
+          .loadGraphSnapshot()
+          .then((graph) => {
+            const nodeIds = graph.stationNodes.get(stationId) ?? [];
+            const seen = new Set<string>();
+            const list: StationTransferSummary[] = [];
+            for (const nid of nodeIds) {
+              const fromNode = graph.nodes.get(nid);
+              if (!fromNode) continue;
+              const edges = graph.adjacency.get(nid) ?? [];
+              for (const edge of edges) {
+                if (edge.edgeType !== 'INTERCHANGE' || edge.durationSec === null) {
+                  continue;
+                }
+                const toNode = graph.nodes.get(edge.toNodeId);
+                if (!toNode || toNode.stationId !== stationId) continue;
+                const pairKey = [fromNode.lineCode, toNode.lineCode]
+                  .sort()
+                  .join('::');
+                if (seen.has(pairKey)) continue;
+                seen.add(pairKey);
+                list.push({
+                  fromLineCode: fromNode.lineCode,
+                  toLineCode: toNode.lineCode,
+                  durationSec: edge.durationSec,
+                  walkDistanceM: edge.walkDistanceM,
+                  requiresNewTicket:
+                    edge.requiresNewTicket === true ||
+                    edge.isPaidArea === false,
+                });
+              }
+            }
+            setTransfers(list);
+          })
+          .catch(() => setTransfers([]));
+      } else {
+        setTransfers([]);
       }
     } catch (err) {
       setDetails(null);
+      setTransfers([]);
       setError(
         err instanceof Error
           ? err.message
@@ -86,19 +152,21 @@ export function StationDetailsView() {
     };
   }, [loadDetails, stationId]);
 
-  const servingLines = useMemo(() => {
+  const structuredFacilities = useMemo(
+    () => parseStructuredFacilities(details?.facility ?? null),
+    [details?.facility],
+  );
+
+  const recommendedGates = useMemo(() => {
     if (!details) return [];
-    const seen = new Map<string, { readonly lineId: string; readonly lineCode: string }>();
-    for (const node of details.boardingNodes) {
-      if (!seen.has(node.lineId)) {
-        seen.set(node.lineId, {
-          lineId: node.lineId,
-          lineCode: node.lineCode,
-        });
-      }
-    }
-    return [...seen.values()];
-  }, [details]);
+    return recommendExitGates(details.gates, {
+      destinationQuery: gateQuery,
+      onlyAccessible,
+    });
+  }, [details, gateQuery, onlyAccessible]);
+
+  const hasGateQuery = gateQuery.trim().length > 0;
+  const hasDirectGateMatch = recommendedGates.some((r) => r.isRecommended);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -127,6 +195,22 @@ export function StationDetailsView() {
       pathname: '/(tabs)/plan',
       params: { originStationId: details.station.stationId },
     });
+  };
+
+  const handlePlanToStation = () => {
+    if (!details) {
+      router.push('/(tabs)/plan');
+      return;
+    }
+    router.push({
+      pathname: '/(tabs)/plan',
+      params: { destinationStationId: details.station.stationId },
+    });
+  };
+
+  const handleOpenGateInMaps = (lat: number, lon: number) => {
+    const url = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+    Linking.openURL(url).catch(() => undefined);
   };
 
   const parkingStatusLabel =
@@ -182,7 +266,9 @@ export function StationDetailsView() {
             </AppText>
             {details ? (
               <AppText variant="caption" tone="tertiary">
-                {details.station.operatorId}
+                {structuredFacilities.structureType
+                  ? `${details.station.operatorId} · ${structuredFacilities.structureType}`
+                  : details.station.operatorId}
               </AppText>
             ) : null}
           </View>
@@ -221,6 +307,7 @@ export function StationDetailsView() {
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {loading ? (
@@ -237,63 +324,93 @@ export function StationDetailsView() {
             />
           ) : (
             <>
-              {/* Serving Lines Section */}
+              {/* Dual Commuter Quick Actions */}
+              <View style={styles.quickActionRow}>
+                <Button
+                  label="Depart from here"
+                  variant="primary"
+                  onPress={handlePlanFromStation}
+                  style={styles.quickActionBtn}
+                />
+                <Button
+                  label="Go here"
+                  variant="secondary"
+                  onPress={handlePlanToStation}
+                  style={styles.quickActionBtn}
+                />
+              </View>
+
+              {/* Serving Lines & Interchange Summary */}
               <View>
                 <View style={styles.sectionHeader}>
                   <AppText variant="label" tone="tertiary">
-                    SERVING LINES
+                    SERVING LINES & INTERCHANGES
                   </AppText>
-                  <Badge label={String(servingLines.length)} tone="neutral" />
+                  <Badge
+                    label={`${details.boardingNodes.length} LINES`}
+                    tone="neutral"
+                  />
                 </View>
-                <Card>
-                  {servingLines.length === 0 ? (
+                <Card style={{ backgroundColor: theme.colors.surfaceElevated }}>
+                  {details.boardingNodes.length === 0 ? (
                     <AppText variant="caption" tone="secondary">
                       No line memberships recorded for this station.
                     </AppText>
                   ) : (
-                    <View style={styles.linesWrap}>
-                      {servingLines.map((line) => {
-                        const tokenId = resolveMetroLineToken(
-                          line.lineCode,
-                          line.lineId,
-                        );
-                        const lineColor = getMetroLineColor(tokenId);
-                        return (
-                          <View
-                            key={line.lineId}
-                            style={[
-                              styles.linePill,
-                              {
-                                backgroundColor: theme.colors.surfaceSubtle,
-                                borderColor: theme.colors.border,
-                              },
-                            ]}
-                          >
-                            <View
-                              style={[
-                                styles.lineDot,
-                                { backgroundColor: lineColor },
-                              ]}
-                            />
-                            <AppText variant="caption" tone="primary">
-                              {line.lineCode}
-                            </AppText>
-                          </View>
-                        );
-                      })}
-                    </View>
+                    <StationLineBadges
+                      lineIds={details.boardingNodes.map((n) => n.lineId)}
+                      lineCodes={details.boardingNodes.map((n) => n.lineCode)}
+                      maxVisible={6}
+                    />
                   )}
+
+                  {transfers.length > 0 ? (
+                    <View
+                      style={[
+                        styles.transferBox,
+                        { borderTopColor: theme.colors.border },
+                      ]}
+                    >
+                      <AppText
+                        variant="label"
+                        tone="tertiary"
+                        style={{ marginBottom: 6 }}
+                      >
+                        INTERCHANGE WALK ESTIMATES
+                      </AppText>
+                      {transfers.map((xfer, idx) => (
+                        <View
+                          key={`${xfer.fromLineCode}-${xfer.toLineCode}-${idx}`}
+                          style={styles.transferItemRow}
+                        >
+                          <Ionicons
+                            name="walk-outline"
+                            size={14}
+                            color={theme.colors.textSecondary}
+                          />
+                          <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
+                            {`${xfer.fromLineCode} ↔ ${xfer.toLineCode} · ~${Math.max(1, Math.round(xfer.durationSec / 60))} min${
+                              xfer.walkDistanceM !== null
+                                ? ` (${Math.round(xfer.walkDistanceM)} m)`
+                                : ''
+                            }${xfer.requiresNewTicket ? ' • Separate ticket' : ''}`}
+                          </AppText>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
                 </Card>
               </View>
 
-              {/* Exit Gates & Landmarks Section */}
+              {/* Which Gate Should I Exit From? */}
               <View>
                 <View style={styles.sectionHeader}>
                   <AppText variant="label" tone="tertiary">
-                    EXIT GATES & LANDMARKS
+                    WHICH GATE SHOULD I EXIT FROM?
                   </AppText>
-                  <Badge label={String(details.gates.length)} tone="neutral" />
+                  <Badge label={`${details.gates.length} GATES`} tone="neutral" />
                 </View>
+
                 {details.gates.length === 0 ? (
                   <Card variant="subtle">
                     <AppText variant="caption" tone="secondary">
@@ -301,34 +418,204 @@ export function StationDetailsView() {
                     </AppText>
                   </Card>
                 ) : (
-                  <Card padding="none">
-                    {details.gates.map((gate, index) => (
-                      <View key={gate.gateId}>
-                        {index > 0 ? <Divider /> : null}
-                        <View style={styles.gateRow}>
-                          <View style={styles.gateHeader}>
-                            <AppText variant="bodyMedium" tone="primary">
-                              {gate.gateName}
-                            </AppText>
-                            {gate.isAccessible === true ? (
-                              <Badge label="ACCESSIBLE" tone="accent" />
-                            ) : null}
-                          </View>
-                          <AppText variant="caption" tone="secondary">
-                            {gate.landmark ?? 'No landmark recorded'}
-                          </AppText>
-                        </View>
+                  <View style={styles.gateExplorerWrap}>
+                    <Card
+                      variant="subtle"
+                      style={styles.gateFilterCard}
+                    >
+                      <View
+                        style={[
+                          styles.gateSearchBox,
+                          {
+                            backgroundColor: theme.colors.surface,
+                            borderColor: theme.colors.borderStrong,
+                            borderRadius: theme.radii.md,
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name="compass-outline"
+                          size={17}
+                          color={theme.colors.accent}
+                        />
+                        <TextInput
+                          value={gateQuery}
+                          onChangeText={setGateQuery}
+                          autoFocus={params.focusGate === '1'}
+                          placeholder="Where are you visiting? (e.g. Connaught Place, Market)"
+                          placeholderTextColor={theme.colors.textTertiary}
+                          style={[
+                            styles.gateSearchInput,
+                            { color: theme.colors.textPrimary },
+                          ]}
+                        />
+                        {gateQuery.length > 0 ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Clear destination landmark filter"
+                            onPress={() => setGateQuery('')}
+                            hitSlop={6}
+                          >
+                            <Ionicons
+                              name="close-circle"
+                              size={17}
+                              color={theme.colors.textTertiary}
+                            />
+                          </Pressable>
+                        ) : null}
                       </View>
-                    ))}
-                  </Card>
+
+                      <Pressable
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: onlyAccessible }}
+                        onPress={() => setOnlyAccessible((prev) => !prev)}
+                        style={({ pressed }) => [
+                          styles.accessChip,
+                          {
+                            backgroundColor: onlyAccessible
+                              ? theme.colors.accentSoft
+                              : pressed
+                                ? theme.colors.surfaceContainerHigh
+                                : theme.colors.surface,
+                            borderColor: onlyAccessible
+                              ? theme.colors.accent
+                              : theme.colors.borderStrong,
+                            borderRadius: theme.radii.pill,
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name="accessibility-outline"
+                          size={14}
+                          color={
+                            onlyAccessible
+                              ? theme.colors.accentText
+                              : theme.colors.textSecondary
+                          }
+                        />
+                        <AppText
+                          variant="caption"
+                          style={{
+                            color: onlyAccessible
+                              ? theme.colors.accentText
+                              : theme.colors.textSecondary,
+                            fontWeight: onlyAccessible ? '600' : '500',
+                          }}
+                        >
+                          Accessible / Step-Free Only
+                        </AppText>
+                      </Pressable>
+
+                      {hasGateQuery && !hasDirectGateMatch ? (
+                        <AppText variant="caption" tone="secondary">
+                          {`No gate landmark directly mentions "${gateQuery.trim()}" — showing all recorded gates below.`}
+                        </AppText>
+                      ) : null}
+                    </Card>
+
+                    {recommendedGates.length === 0 ? (
+                      <Card variant="subtle">
+                        <AppText variant="caption" tone="secondary">
+                          No gates match the selected accessibility filter.
+                        </AppText>
+                      </Card>
+                    ) : (
+                      <Card padding="none">
+                        {recommendedGates.map((rec, index) => {
+                          const { gate } = rec;
+                          const hasCoords =
+                            gate.latitude !== null && gate.longitude !== null;
+                          return (
+                            <View key={gate.gateId}>
+                              {index > 0 ? <Divider /> : null}
+                              <View
+                                style={[
+                                  styles.gateRow,
+                                  rec.isRecommended
+                                    ? {
+                                        backgroundColor: theme.colors.accentSoft,
+                                      }
+                                    : undefined,
+                                ]}
+                              >
+                                <View style={styles.gateHeader}>
+                                  <View style={styles.gateNameRow}>
+                                    <AppText variant="bodyMedium" tone="primary">
+                                      {gate.gateName}
+                                    </AppText>
+                                    {rec.isRecommended ? (
+                                      <Badge
+                                        label="RECOMMENDED EXIT"
+                                        tone="accent"
+                                      />
+                                    ) : null}
+                                  </View>
+
+                                  {gate.isAccessible === true ? (
+                                    <Badge label="ACCESSIBLE" tone="accent" />
+                                  ) : null}
+                                </View>
+
+                                <AppText variant="caption" tone="secondary">
+                                  {gate.landmark ?? 'No landmark recorded'}
+                                </AppText>
+
+                                {rec.matchReasons.length > 0 ? (
+                                  <AppText variant="caption" tone="accent">
+                                    {rec.matchReasons.join(' · ')}
+                                  </AppText>
+                                ) : null}
+
+                                {hasCoords ? (
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Open ${gate.gateName} in Maps`}
+                                    onPress={() =>
+                                      handleOpenGateInMaps(
+                                        gate.latitude!,
+                                        gate.longitude!,
+                                      )
+                                    }
+                                    style={({ pressed }) => [
+                                      styles.mapsLinkBtn,
+                                      {
+                                        backgroundColor: pressed
+                                          ? theme.colors.surfaceContainerHigh
+                                          : theme.colors.surfaceContainer,
+                                        borderColor: theme.colors.borderStrong,
+                                        borderRadius: theme.radii.sm,
+                                      },
+                                    ]}
+                                  >
+                                    <Ionicons
+                                      name="navigate-outline"
+                                      size={14}
+                                      color={theme.colors.accent}
+                                    />
+                                    <AppText
+                                      variant="caption"
+                                      tone="accent"
+                                      style={{ fontWeight: '600' }}
+                                    >
+                                      Open Gate in Maps
+                                    </AppText>
+                                  </Pressable>
+                                ) : null}
+                              </View>
+                            </View>
+                          );
+                        })}
+                      </Card>
+                    )}
+                  </View>
                 )}
               </View>
 
-              {/* Parking & Facilities Section */}
+              {/* Structured Facilities & Parking Section */}
               <View>
                 <View style={styles.sectionHeader}>
                   <AppText variant="label" tone="tertiary">
-                    PARKING & FACILITIES
+                    FACILITIES & PARKING
                   </AppText>
                   {details.facility ? (
                     <Badge
@@ -344,11 +631,38 @@ export function StationDetailsView() {
                 {!details.facility ? (
                   <Card variant="subtle">
                     <AppText variant="caption" tone="secondary">
-                      No parking details available for this station yet.
+                      No facility or parking details available for this station yet.
                     </AppText>
                   </Card>
                 ) : (
-                  <Card>
+                  <Card style={styles.facilityCard}>
+                    {structuredFacilities.structureType ? (
+                      <View style={styles.facilityRow}>
+                        <AppText variant="bodyMedium" tone="primary">
+                          Station Type
+                        </AppText>
+                        <AppText variant="caption" tone="secondary">
+                          {structuredFacilities.structureType}
+                        </AppText>
+                      </View>
+                    ) : null}
+
+                    {structuredFacilities.washroomLabel ? (
+                      <View style={styles.facilityRow}>
+                        <AppText variant="bodyMedium" tone="primary">
+                          Washrooms
+                        </AppText>
+                        <AppText
+                          variant="caption"
+                          tone={
+                            structuredFacilities.hasWashroom ? 'accent' : 'secondary'
+                          }
+                        >
+                          {structuredFacilities.washroomLabel}
+                        </AppText>
+                      </View>
+                    ) : null}
+
                     <View style={styles.facilityRow}>
                       <AppText variant="bodyMedium" tone="primary">
                         Parking
@@ -357,26 +671,44 @@ export function StationDetailsView() {
                         {parkingStatusLabel}
                       </AppText>
                     </View>
-                    {details.facility.parkingDetails ? (
-                      <AppText
-                        variant="caption"
-                        tone="secondary"
-                        style={{ marginTop: theme.spacing.xs }}
-                      >
+
+                    {structuredFacilities.parkingCapacities.car !== null ||
+                    structuredFacilities.parkingCapacities.motorcycle !== null ||
+                    structuredFacilities.parkingCapacities.cycle !== null ? (
+                      <View style={styles.capacityPillsRow}>
+                        {structuredFacilities.parkingCapacities.car !== null ? (
+                          <Badge
+                            label={`CAR: ${structuredFacilities.parkingCapacities.car}`}
+                            tone="neutral"
+                          />
+                        ) : null}
+                        {structuredFacilities.parkingCapacities.motorcycle !== null ? (
+                          <Badge
+                            label={`TWO-WHEELER: ${structuredFacilities.parkingCapacities.motorcycle}`}
+                            tone="neutral"
+                          />
+                        ) : null}
+                        {structuredFacilities.parkingCapacities.cycle !== null ? (
+                          <Badge
+                            label={`CYCLE: ${structuredFacilities.parkingCapacities.cycle}`}
+                            tone="neutral"
+                          />
+                        ) : null}
+                      </View>
+                    ) : null}
+
+                    {structuredFacilities.parkingGateLocation ? (
+                      <AppText variant="caption" tone="secondary">
+                        {`Parking Entrance: ${structuredFacilities.parkingGateLocation}`}
+                      </AppText>
+                    ) : details.facility.parkingDetails ? (
+                      <AppText variant="caption" tone="secondary">
                         {details.facility.parkingDetails}
                       </AppText>
                     ) : null}
                   </Card>
                 )}
               </View>
-
-              {/* Quick Action */}
-              <Button
-                label="Plan from this station"
-                variant="primary"
-                fullWidth
-                onPress={handlePlanFromStation}
-              />
             </>
           )}
         </ScrollView>
@@ -423,35 +755,62 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
     gap: 24,
   },
+  quickActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  quickActionBtn: {
+    flex: 1,
+  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 8,
   },
-  linesWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+  transferBox: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  linePill: {
+  transferItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  gateExplorerWrap: {
+    gap: 10,
+  },
+  gateFilterCard: {
+    gap: 10,
+  },
+  gateSearchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
+    minHeight: 42,
+    borderWidth: 1,
   },
-  lineDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  gateSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    paddingVertical: 6,
+  },
+  accessChip: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
   },
   gateRow: {
     paddingHorizontal: 16,
     paddingVertical: 14,
-    gap: 4,
+    gap: 6,
   },
   gateHeader: {
     flexDirection: 'row',
@@ -459,10 +818,35 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  gateNameRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  mapsLinkBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    marginTop: 2,
+  },
+  facilityCard: {
+    gap: 10,
+  },
   facilityRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  capacityPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
   },
 });

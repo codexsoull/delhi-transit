@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -11,26 +12,29 @@ import {
   RouteTimeline,
   StartJourneyButton,
 } from '@/components/journey';
-import { AppText, PlaceholderBanner } from '@/components/ui';
+import { AppText, Badge, Card, Divider, PlaceholderBanner } from '@/components/ui';
 import {
   DEV_PREFERENCE_DEFAULT_ROUTE_ID,
   DEV_SAMPLE_ROUTES,
   ROUTE_PREFERENCE_OPTIONS,
 } from '@/features/route-results/devRouteFixtures';
 import {
-  mapRouteResultToViewModel,
+  mapEvaluatedOptionToViewModel,
   toEnginePreference,
+  toSmartSortMode,
 } from '@/features/route-results/routeMapper';
 import { useTheme } from '@/hooks/useTheme';
-import { calculateRouteFare } from '@/services/fares/engine';
-import { findRoutesWithAlternatives } from '@/services/routing/alternatives';
-import type { RouteResult } from '@/services/routing/types';
+import {
+  evaluateSmartRoutes,
+  sortEvaluatedRoutes,
+} from '@/services/routing/recommendation';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type {
   DayType,
   FareRuleRecord,
   OfflineTransitGraph,
   PaymentMethod,
+  StationGateRecord,
 } from '@/services/storage/types';
 import {
   expoUserDataRepository,
@@ -42,10 +46,9 @@ import type {
   RoutePreferenceId,
 } from '@/types/transit';
 
-interface OfflineRouteComputationState {
+interface OfflineSnapshotDataState {
   readonly graph: OfflineTransitGraph;
   readonly fareRules: readonly FareRuleRecord[];
-  readonly routes: readonly RouteResult[];
   readonly travelDateIso: string;
 }
 
@@ -61,9 +64,11 @@ const DAY_TYPE_OPTIONS: readonly { readonly id: DayType; readonly label: string 
 
 function parsePreferenceParam(raw?: string): RoutePreferenceId {
   const upper = (raw ?? '').toUpperCase();
+  if (upper === 'FASTEST') return 'fastest';
+  if (upper === 'CHEAPEST') return 'cheapest';
   if (upper === 'FEWEST_CHANGES') return 'fewest_changes';
   if (upper === 'LEAST_WALK') return 'least_walk';
-  return 'fastest';
+  return 'smart';
 }
 
 function getTodayIsoAndDayType(): {
@@ -107,7 +112,7 @@ export function RouteResultsView() {
   const [selectedPreference, setSelectedPreference] =
     useState<RoutePreferenceId>(() => parsePreferenceParam(params.preference));
   const [selectedRouteId, setSelectedRouteId] = useState<string>(
-    DEV_PREFERENCE_DEFAULT_ROUTE_ID.fastest,
+    DEV_PREFERENCE_DEFAULT_ROUTE_ID.smart,
   );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('TOKEN');
   const [dayType, setDayType] = useState<DayType>(
@@ -116,17 +121,19 @@ export function RouteResultsView() {
   const [journeyStarted, setJourneyStarted] = useState(false);
   const [isBookmarked, setIsBookmarked] = useState(false);
 
-  const [offlineComputation, setOfflineComputation] =
-    useState<OfflineRouteComputationState | null>(null);
+  const [snapshotData, setSnapshotData] =
+    useState<OfflineSnapshotDataState | null>(null);
   const [offlineLoading, setOfflineLoading] = useState<boolean>(false);
   const [offlineError, setOfflineError] = useState<string | null>(null);
   const [resolvedOriginName, setResolvedOriginName] = useState<string | null>(null);
   const [resolvedDestinationName, setResolvedDestinationName] = useState<string | null>(null);
+  const [destinationGates, setDestinationGates] = useState<StationGateRecord[]>([]);
 
   useEffect(() => {
     if (isDevPreviewMode || !originStationId || !destinationStationId) {
       setResolvedOriginName(null);
       setResolvedDestinationName(null);
+      setDestinationGates([]);
       return;
     }
 
@@ -134,16 +141,19 @@ export function RouteResultsView() {
     Promise.all([
       offlineTransitRepository.getStationById(originStationId),
       offlineTransitRepository.getStationById(destinationStationId),
+      offlineTransitRepository.getStationGates(destinationStationId),
     ])
-      .then(([originRec, destRec]) => {
+      .then(([originRec, destRec, gates]) => {
         if (cancelled) return;
         setResolvedOriginName(originRec?.stationName ?? null);
         setResolvedDestinationName(destRec?.stationName ?? null);
+        setDestinationGates(gates);
       })
       .catch(() => {
         if (cancelled) return;
         setResolvedOriginName(null);
         setResolvedDestinationName(null);
+        setDestinationGates([]);
       });
 
     return () => {
@@ -159,7 +169,7 @@ export function RouteResultsView() {
     }
 
     if (!originStationId || !destinationStationId) {
-      setOfflineComputation(null);
+      setSnapshotData(null);
       setOfflineLoading(false);
       setOfflineError(
         'Select origin and destination stations from the Plan tab to compute an offline route.',
@@ -177,30 +187,12 @@ export function RouteResultsView() {
     ])
       .then(([graph, fareRules]) => {
         if (cancelled) return;
-        const searchResponse = findRoutesWithAlternatives(graph, {
-          originStationId,
-          destinationStationId,
-          preference: toEnginePreference(selectedPreference),
-          maxAlternatives: 3,
-        });
-
         const { travelDateIso } = getTodayIsoAndDayType();
-        const allResults = [
-          searchResponse.primaryRoute,
-          ...searchResponse.alternatives,
-        ];
-
-        setOfflineComputation({
+        setSnapshotData({
           graph,
           fareRules,
-          routes: allResults,
           travelDateIso,
         });
-        if (allResults[0]) {
-          setSelectedRouteId(
-            `offline-route-0-${allResults[0].preference}`,
-          );
-        }
         setOfflineLoading(false);
       })
       .catch((error: unknown) => {
@@ -209,7 +201,7 @@ export function RouteResultsView() {
           error instanceof Error
             ? error.message
             : 'Unable to compute offline route from the active snapshot.';
-        setOfflineComputation(null);
+        setSnapshotData(null);
         setOfflineError(message);
         setOfflineLoading(false);
       });
@@ -217,25 +209,60 @@ export function RouteResultsView() {
     return () => {
       cancelled = true;
     };
-  }, [destinationStationId, isDevPreviewMode, originStationId, selectedPreference]);
+  }, [destinationStationId, isDevPreviewMode, originStationId]);
 
-  const offlineRoutes = useMemo<RouteOptionViewModel[]>(() => {
-    if (!offlineComputation) return [];
-    const { graph, fareRules, routes, travelDateIso } = offlineComputation;
-    return routes.map((route, idx) => {
-      const fare = calculateRouteFare(fareRules, {
-        route,
-        travelDateIso,
-        dayType,
-        paymentMethod,
-      });
-      return mapRouteResultToViewModel(route, fare, graph, idx);
-    });
-  }, [dayType, offlineComputation, paymentMethod]);
+  const offlineComputationResult = useMemo<{
+    readonly routes: readonly RouteOptionViewModel[];
+    readonly error: string | null;
+  }>(() => {
+    if (isDevPreviewMode || !snapshotData || !originStationId || !destinationStationId) {
+      return { routes: [], error: null };
+    }
 
+    try {
+      const evaluated = evaluateSmartRoutes(
+        snapshotData.graph,
+        snapshotData.fareRules,
+        {
+          originStationId,
+          destinationStationId,
+          travelDateIso: snapshotData.travelDateIso,
+          dayType,
+          paymentMethod,
+          maxAlternatives: 4,
+        },
+      );
+      const sorted = sortEvaluatedRoutes(
+        evaluated,
+        toSmartSortMode(selectedPreference),
+      );
+      const viewModels = sorted.map((opt, idx) =>
+        mapEvaluatedOptionToViewModel(opt, snapshotData.graph, idx),
+      );
+      return { routes: viewModels, error: null };
+    } catch (error: unknown) {
+      return {
+        routes: [],
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Unable to compute offline route for the selected stations.',
+      };
+    }
+  }, [
+    dayType,
+    destinationStationId,
+    isDevPreviewMode,
+    originStationId,
+    paymentMethod,
+    selectedPreference,
+    snapshotData,
+  ]);
+
+  const effectiveError = offlineError ?? offlineComputationResult.error;
   const routeList: readonly RouteOptionViewModel[] = isDevPreviewMode
     ? DEV_SAMPLE_ROUTES
-    : offlineRoutes;
+    : offlineComputationResult.routes;
 
   const activeRoute = useMemo(() => {
     if (routeList.length === 0) return null;
@@ -329,6 +356,9 @@ export function RouteResultsView() {
     setSelectedPreference(preference);
     if (isDevPreviewMode) {
       setSelectedRouteId(DEV_PREFERENCE_DEFAULT_ROUTE_ID[preference]);
+    } else {
+      // Snap back to top-ranked route under the newly chosen priority
+      setSelectedRouteId('');
     }
     setJourneyStarted(false);
   };
@@ -386,7 +416,7 @@ export function RouteResultsView() {
               onSelect={handleSelectPreference}
             />
 
-            {!isDevPreviewMode && offlineComputation !== null ? (
+            {!isDevPreviewMode && snapshotData !== null ? (
               <View style={styles.fareControlsRow}>
                 <View style={styles.farePillGroup} accessibilityRole="radiogroup">
                   {PAYMENT_OPTIONS.map((option) => {
@@ -477,12 +507,12 @@ export function RouteResultsView() {
               title="Calculating Offline Route"
               description="Evaluating routes and fares from the local SQLite snapshot..."
             />
-          ) : offlineError || !activeRoute ? (
+          ) : effectiveError || !activeRoute ? (
             <PlaceholderBanner
               tag="ROUTE UNAVAILABLE"
               title="No Route Available"
               description={
-                offlineError ??
+                effectiveError ??
                 'No offline route could be calculated for the selected stations.'
               }
             />
@@ -493,9 +523,91 @@ export function RouteResultsView() {
                 fareLabel={activeRoute.fareLabel}
                 stopsLabel={activeRoute.stopsLabel}
                 changesLabel={activeRoute.changesLabel}
+                walkDistanceLabel={activeRoute.walkDistanceLabel}
+                lineRibbonIds={activeRoute.lineRibbonIds}
+                isRecommended={activeRoute.isRecommended}
+                recommendationReason={activeRoute.recommendationReason}
+                highlightTags={activeRoute.highlightTags}
               />
 
               <RouteTimeline steps={activeRoute.steps} />
+
+              {/* Destination Exit Gates Quick Card */}
+              {!isDevPreviewMode && destinationStationId && destinationGates.length > 0 ? (
+                <Card variant="subtle">
+                  <View style={styles.gatesHeader}>
+                    <View style={styles.gatesTitleRow}>
+                      <Ionicons
+                        name="exit-outline"
+                        size={16}
+                        color={theme.colors.accent}
+                      />
+                      <AppText variant="labelLg" tone="primary">
+                        {`Exit Gates · ${activeRoute.destinationLabel}`}
+                      </AppText>
+                    </View>
+                    <Badge label={`${destinationGates.length} GATES`} tone="neutral" />
+                  </View>
+
+                  <View style={styles.gatesPreviewList}>
+                    {destinationGates.slice(0, 2).map((gate, idx) => (
+                      <View key={gate.gateId}>
+                        {idx > 0 ? <Divider style={{ marginVertical: 8 }} /> : null}
+                        <AppText variant="bodyMedium" tone="primary">
+                          {gate.gateName}
+                        </AppText>
+                        <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                          {gate.landmark ?? 'No landmark recorded'}
+                        </AppText>
+                      </View>
+                    ))}
+                  </View>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Find best exit gate at ${activeRoute.destinationLabel}`}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/station-details',
+                        params: {
+                          stationId: destinationStationId,
+                          focusGate: '1',
+                        },
+                      })
+                    }
+                    style={({ pressed }) => [
+                      styles.gateRecommenderCta,
+                      {
+                        backgroundColor: pressed
+                          ? theme.colors.surfaceContainerHigh
+                          : theme.colors.accentSoft,
+                        borderRadius: theme.radii.md,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="compass-outline"
+                      size={16}
+                      color={theme.colors.accentText}
+                    />
+                    <AppText
+                      variant="caption"
+                      style={{
+                        color: theme.colors.accentText,
+                        fontWeight: '600',
+                        flex: 1,
+                      }}
+                    >
+                      Which Gate Should I Exit From?
+                    </AppText>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={16}
+                      color={theme.colors.accentText}
+                    />
+                  </Pressable>
+                </Card>
+              ) : null}
 
               {alternativeRoutes.length > 0 ? (
                 <View
@@ -509,21 +621,25 @@ export function RouteResultsView() {
                     tone="secondary"
                     style={styles.alternativesTitle}
                   >
-                    Other routes
+                    OTHER ROUTES ({alternativeRoutes.length})
                   </AppText>
 
-                  <View>
-                    {alternativeRoutes.map((route, index) => (
-                      <AlternativeRouteCard
-                        key={route.id}
-                        durationLabel={route.durationLabel}
-                        fareLabel={route.fareLabel}
-                        descriptor={route.alternativeSummaryDescriptor}
-                        showTopDivider={index > 0}
-                        onPress={() => handleSelectAlternative(route.id)}
-                      />
-                    ))}
-                  </View>
+                  <Card padding="none">
+                    <View style={styles.alternativesCardInner}>
+                      {alternativeRoutes.map((route, index) => (
+                        <AlternativeRouteCard
+                          key={route.id}
+                          durationLabel={route.durationLabel}
+                          fareLabel={route.fareLabel}
+                          descriptor={route.alternativeSummaryDescriptor}
+                          lineRibbonIds={route.lineRibbonIds}
+                          highlightTags={route.highlightTags}
+                          showTopDivider={index > 0}
+                          onPress={() => handleSelectAlternative(route.id)}
+                        />
+                      ))}
+                    </View>
+                  </Card>
                 </View>
               ) : null}
 
@@ -582,7 +698,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingTop: 16,
     paddingBottom: 16,
-    gap: 32,
+    gap: 24,
   },
   headerBlock: {
     gap: 12,
@@ -608,14 +724,40 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   mainContent: {
-    gap: 32,
+    gap: 24,
+  },
+  gatesHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 10,
+  },
+  gatesTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  gatesPreviewList: {
+    marginBottom: 12,
+  },
+  gateRecommenderCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   alternativesSection: {
     borderTopWidth: 1,
     paddingTop: 16,
   },
   alternativesTitle: {
-    marginBottom: 8,
+    marginBottom: 10,
+  },
+  alternativesCardInner: {
+    paddingHorizontal: 14,
   },
   journeyFeedback: {
     borderWidth: 1,

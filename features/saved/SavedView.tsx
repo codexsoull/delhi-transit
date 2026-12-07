@@ -10,6 +10,7 @@ import {
   Card,
   Divider,
   Screen,
+  StationLineBadges,
 } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import type { RoutePreference } from '@/services/routing/types';
@@ -17,7 +18,11 @@ import {
   getActiveSnapshotState,
   subscribeToSnapshotChanges,
 } from '@/services/storage/database';
-import type { SnapshotState } from '@/services/storage/types';
+import { offlineTransitRepository } from '@/services/storage/transitRepository';
+import type {
+  BoardingNodeRecord,
+  SnapshotState,
+} from '@/services/storage/types';
 import {
   expoUserDataRepository,
   subscribeToUserDataChanges,
@@ -29,6 +34,7 @@ import type {
 
 const PREFERENCE_LABELS: Record<RoutePreference, string> = {
   FASTEST: 'Fastest',
+  CHEAPEST: 'Cheapest',
   FEWEST_CHANGES: 'Fewest Changes',
   LEAST_WALK: 'Least Walk',
 };
@@ -39,6 +45,9 @@ export function SavedView() {
   const [favoriteStations, setFavoriteStations] = useState<
     FavoriteStationRecord[]
   >([]);
+  const [stationLineMap, setStationLineMap] = useState<
+    Map<string, { lineIds: string[]; lineCodes: string[] }>
+  >(() => new Map());
   const [snapshotState, setSnapshotState] = useState<SnapshotState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -52,6 +61,24 @@ export function SavedView() {
       setSavedJourneys(journeys);
       setFavoriteStations(favorites);
       setSnapshotState(snap);
+
+      if (snap.status === 'ready' && favorites.length > 0) {
+        const nodes: BoardingNodeRecord[] =
+          await offlineTransitRepository.listAllBoardingNodes();
+        const map = new Map<string, { lineIds: string[]; lineCodes: string[] }>();
+        for (const node of nodes) {
+          let entry = map.get(node.stationId);
+          if (!entry) {
+            entry = { lineIds: [], lineCodes: [] };
+            map.set(node.stationId, entry);
+          }
+          entry.lineIds.push(node.lineId);
+          entry.lineCodes.push(node.lineCode);
+        }
+        setStationLineMap(map);
+      } else {
+        setStationLineMap(new Map());
+      }
     } catch {
       // Keep previous list if a transient read fails.
     }
@@ -273,11 +300,23 @@ export function SavedView() {
                     >
                       {station.stationName}
                     </AppText>
-                    {station.operatorId ? (
-                      <AppText variant="caption" tone="tertiary">
-                        {station.operatorId}
-                      </AppText>
-                    ) : null}
+                    {(() => {
+                      const lineInfo = stationLineMap.get(station.stationId);
+                      if (lineInfo && lineInfo.lineIds.length > 0) {
+                        return (
+                          <StationLineBadges
+                            lineIds={lineInfo.lineIds}
+                            lineCodes={lineInfo.lineCodes}
+                            compact
+                          />
+                        );
+                      }
+                      return station.operatorId ? (
+                        <AppText variant="caption" tone="tertiary">
+                          {station.operatorId}
+                        </AppText>
+                      ) : null;
+                    })()}
                   </Pressable>
 
                   <Pressable

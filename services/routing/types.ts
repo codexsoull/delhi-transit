@@ -1,6 +1,10 @@
 import type { EdgeType, SnapshotMetadata } from '../storage/types';
 
-export type RoutePreference = 'FASTEST' | 'FEWEST_CHANGES' | 'LEAST_WALK';
+export type RoutePreference =
+  | 'FASTEST'
+  | 'CHEAPEST'
+  | 'FEWEST_CHANGES'
+  | 'LEAST_WALK';
 
 export interface RouteRequest {
   readonly originStationId: string;
@@ -8,6 +12,7 @@ export interface RouteRequest {
   readonly preference?: RoutePreference;
   readonly allowWalkingTransfers?: boolean;
   readonly allowOperatorChanges?: boolean;
+  readonly excludeLineIds?: readonly string[];
 }
 
 export interface AlternativeRouteRequest extends RouteRequest {
@@ -46,6 +51,7 @@ export interface RouteResult {
   readonly interchangeCount: number;
   readonly walkingTransferCount: number;
   readonly operatorChangeCount: number;
+  readonly separateTicketCount: number;
   readonly legs: readonly RouteLeg[];
   readonly provenance: SnapshotMetadata;
 }

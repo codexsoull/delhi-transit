@@ -36,7 +36,12 @@ export interface SavedJourneyRecord {
 /**
  * Route optimization preferences exposed in the Route Results screen.
  */
-export type RoutePreferenceId = 'fastest' | 'fewest_changes' | 'least_walk';
+export type RoutePreferenceId =
+  | 'smart'
+  | 'fastest'
+  | 'cheapest'
+  | 'fewest_changes'
+  | 'least_walk';
 
 export interface RoutePreferenceOption {
   id: RoutePreferenceId;
@@ -52,6 +57,7 @@ export interface RouteLineSegmentItem {
   fromStation: string;
   toStation: string;
   stopsLabel: string;
+  intermediateStations?: readonly string[];
 }
 
 export interface RouteInterchangeItem {
@@ -76,6 +82,11 @@ export interface RouteOptionViewModel {
   fareLabel: string;
   stopsLabel: string;
   changesLabel: string;
+  walkDistanceLabel?: string | null;
+  lineRibbonIds?: readonly MetroLineTokenId[];
+  isRecommended?: boolean;
+  recommendationReason?: string | null;
+  highlightTags?: readonly string[];
   alternativeSummaryDescriptor: string;
   steps: readonly RouteTimelineStep[];
 }

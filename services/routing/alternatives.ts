@@ -44,16 +44,20 @@ export function isStrictlyDominated(
     reference.interchangeCount + reference.walkingTransferCount,
     reference.totalWalkDistanceM,
     reference.totalStops,
+    reference.totalTrackDistanceM,
+    reference.separateTicketCount,
   ];
   const candVec = [
     candidate.totalDurationSec,
     candidate.interchangeCount + candidate.walkingTransferCount,
     candidate.totalWalkDistanceM,
     candidate.totalStops,
+    candidate.totalTrackDistanceM,
+    candidate.separateTicketCount,
   ];
 
   let strictlyBetterOnOne = false;
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < refVec.length; i += 1) {
     if (refVec[i]! > candVec[i]!) {
       return false;
     }
@@ -105,6 +109,8 @@ function compareRoutesForPreference(
       transferCount: a.interchangeCount + a.walkingTransferCount,
       walkDistanceM: a.totalWalkDistanceM,
       stopCount: a.totalStops,
+      trackDistanceM: a.totalTrackDistanceM,
+      separateTicketCount: a.separateTicketCount,
     },
     a.legs.length > 0 ? a.legs[a.legs.length - 1]!.toNodeId : a.destinationStationId,
   );
@@ -115,6 +121,8 @@ function compareRoutesForPreference(
       transferCount: b.interchangeCount + b.walkingTransferCount,
       walkDistanceM: b.totalWalkDistanceM,
       stopCount: b.totalStops,
+      trackDistanceM: b.totalTrackDistanceM,
+      separateTicketCount: b.separateTicketCount,
     },
     b.legs.length > 0 ? b.legs[b.legs.length - 1]!.toNodeId : b.destinationStationId,
   );
@@ -176,6 +184,11 @@ export function findRoutesWithAlternatives(
     };
   }
 
+  const excludedLineIds =
+    request.excludeLineIds && request.excludeLineIds.length > 0
+      ? new Set(request.excludeLineIds)
+      : undefined;
+
   const destNodeSet = new Set(destinationNodes);
   const firstFound = findRouteEdges(graph, {
     sourceNodeIds: originNodes,
@@ -183,6 +196,7 @@ export function findRoutesWithAlternatives(
     preference,
     allowWalkingTransfers,
     allowOperatorChanges,
+    excludedLineIds,
   });
 
   if (!firstFound) {
@@ -296,6 +310,7 @@ export function findRoutesWithAlternatives(
         preference,
         allowWalkingTransfers,
         allowOperatorChanges,
+        excludedLineIds,
         excludedEdgeIds: blockedEdges,
         excludedNodeIds: excludedNodes,
         excludedStationIds: excludedStations,

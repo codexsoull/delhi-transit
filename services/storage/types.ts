@@ -158,9 +158,19 @@ export interface StationDetailsRecord {
   readonly facility: StationFacilityRecord | null;
 }
 
+export interface LandmarkStationMatch {
+  readonly station: OfflineStationRecord;
+  readonly gateName: string;
+  readonly landmark: string;
+}
+
 export interface TransitRepository {
   getMetadata(): Promise<SnapshotMetadata | null>;
   searchStations(query: string, limit?: number): Promise<OfflineStationRecord[]>;
+  searchStationsByGateLandmark(
+    query: string,
+    limit?: number,
+  ): Promise<LandmarkStationMatch[]>;
   listAllStations(): Promise<OfflineStationRecord[]>;
   listAllBoardingNodes(): Promise<BoardingNodeRecord[]>;
   getStationById(stationId: string): Promise<OfflineStationRecord | null>;

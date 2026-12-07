@@ -28,3 +28,7 @@ export {
   StartJourneyButton,
   type StartJourneyButtonProps,
 } from './StartJourneyButton';
+export {
+  StationPickerModal,
+  type StationPickerModalProps,
+} from './StationPickerModal';

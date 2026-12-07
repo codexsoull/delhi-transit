@@ -14,8 +14,10 @@ import type {
  */
 
 export const ROUTE_PREFERENCE_OPTIONS: readonly RoutePreferenceOption[] = [
+  { id: 'smart', label: 'Smart' },
   { id: 'fastest', label: 'Fastest' },
-  { id: 'fewest_changes', label: 'Fewest Changes' },
+  { id: 'cheapest', label: 'Cheapest' },
+  { id: 'fewest_changes', label: 'Min Changes' },
   { id: 'least_walk', label: 'Least Walk' },
 ] as const;
 
@@ -29,6 +31,11 @@ export const DEV_SAMPLE_ROUTES: readonly RouteOptionViewModel[] = [
     fareLabel: '₹--',
     stopsLabel: '24 stops',
     changesLabel: '1 change',
+    walkDistanceLabel: '280 m walk',
+    lineRibbonIds: ['blue', 'magenta'],
+    isRecommended: true,
+    recommendationReason: 'Balanced time & comfort (dev sample)',
+    highlightTags: ['Recommended', 'Fastest'],
     alternativeSummaryDescriptor: '1 interchange (dev sample)',
     steps: [
       {
@@ -40,6 +47,7 @@ export const DEV_SAMPLE_ROUTES: readonly RouteOptionViewModel[] = [
         fromStation: 'Sample Origin',
         toStation: 'Sample Interchange',
         stopsLabel: '12 stops',
+        intermediateStations: ['Sample Stop 2', 'Sample Stop 3'],
       },
       {
         type: 'interchange',
@@ -68,6 +76,8 @@ export const DEV_SAMPLE_ROUTES: readonly RouteOptionViewModel[] = [
     fareLabel: '₹--',
     stopsLabel: '26 stops',
     changesLabel: '0 changes',
+    lineRibbonIds: ['blue'],
+    highlightTags: ['Fewest Changes', 'Cheapest'],
     alternativeSummaryDescriptor: '0 changes (dev sample)',
     steps: [
       {
@@ -91,6 +101,9 @@ export const DEV_SAMPLE_ROUTES: readonly RouteOptionViewModel[] = [
     fareLabel: '₹--',
     stopsLabel: '23 stops',
     changesLabel: '1 change',
+    walkDistanceLabel: '140 m walk',
+    lineRibbonIds: ['yellow', 'violet'],
+    highlightTags: ['Least Walk'],
     alternativeSummaryDescriptor: 'Via Central Hub (dev sample)',
     steps: [
       {
@@ -124,7 +137,9 @@ export const DEV_SAMPLE_ROUTES: readonly RouteOptionViewModel[] = [
 ] as const;
 
 export const DEV_PREFERENCE_DEFAULT_ROUTE_ID: Record<RoutePreferenceId, string> = {
+  smart: 'dev-route-primary',
   fastest: 'dev-route-primary',
+  cheapest: 'dev-route-direct',
   fewest_changes: 'dev-route-direct',
   least_walk: 'dev-route-central',
 };

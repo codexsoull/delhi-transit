@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -8,6 +9,7 @@ export interface RouteInputFieldProps {
   label: string;
   placeholder: string;
   value?: string | null;
+  subtitle?: ReactNode;
   markerColor: string;
   onPress?: () => void;
 }
@@ -19,6 +21,7 @@ export function RouteInputField({
   label,
   placeholder,
   value,
+  subtitle,
   markerColor,
   onPress,
 }: RouteInputFieldProps) {
@@ -62,6 +65,7 @@ export function RouteInputField({
         >
           {value ?? placeholder}
         </AppText>
+        {subtitle ? <View style={styles.subtitleRow}>{subtitle}</View> : null}
       </View>
       <Ionicons
         name="chevron-forward"
@@ -86,6 +90,9 @@ const styles = StyleSheet.create({
   },
   textBlock: {
     flex: 1,
-    gap: 2,
+    gap: 3,
+  },
+  subtitleRow: {
+    marginTop: 2,
   },
 });

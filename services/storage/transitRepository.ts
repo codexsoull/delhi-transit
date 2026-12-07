@@ -7,6 +7,7 @@ import {
   type FareRuleRecord,
   type FareRuleType,
   type GraphEdgeRecord,
+  type LandmarkStationMatch,
   type OfflineStationRecord,
   type OfflineTransitGraph,
   type SnapshotMetadata,
@@ -126,6 +127,11 @@ interface StationFacilityRow {
   raw_attributes_json: string | null;
 }
 
+interface LandmarkStationRow extends StationRow {
+  gate_name: string;
+  landmark: string;
+}
+
 function mapStationGateRow(row: StationGateRow): StationGateRecord {
   return {
     gateId: row.gate_id,
@@ -221,6 +227,68 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
     );
 
     return rows.map(mapStationRow);
+  }
+
+  async searchStationsByGateLandmark(
+    query: string,
+    limit = 15,
+  ): Promise<LandmarkStationMatch[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    const normalized = normalizeSearchQuery(query);
+    if (normalized.length < 2) {
+      return [];
+    }
+
+    // Graceful 1.0.0 compatibility: return [] if station_gates table does not exist.
+    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_gates';",
+    );
+    if (!tableExists) {
+      return [];
+    }
+
+    const boundedLimit = Math.max(1, Math.min(limit, 50));
+    const prefixPattern = `${normalized}%`;
+    const containsPattern = `%${normalized}%`;
+
+    const rows = await handle.db.getAllAsync<LandmarkStationRow>(
+      `SELECT s.station_id, s.station_name, s.normalized_name, s.latitude, s.longitude, s.operator_id,
+              g.gate_name, g.landmark
+       FROM station_gates g
+       JOIN stations s ON s.station_id = g.station_id
+       WHERE g.landmark IS NOT NULL AND LOWER(g.landmark) LIKE ?
+       ORDER BY
+         CASE WHEN LOWER(g.landmark) LIKE ? THEN 0 ELSE 1 END,
+         s.normalized_name ASC,
+         g.gate_name ASC
+       LIMIT ?;`,
+      containsPattern,
+      prefixPattern,
+      boundedLimit * 3,
+    );
+
+    const seenStations = new Set<string>();
+    const matches: LandmarkStationMatch[] = [];
+    for (const row of rows) {
+      if (seenStations.has(row.station_id)) {
+        continue;
+      }
+      seenStations.add(row.station_id);
+      matches.push({
+        station: mapStationRow(row),
+        gateName: row.gate_name,
+        landmark: row.landmark,
+      });
+      if (matches.length >= boundedLimit) {
+        break;
+      }
+    }
+
+    return matches;
   }
 
   async listAllStations(): Promise<OfflineStationRecord[]> {

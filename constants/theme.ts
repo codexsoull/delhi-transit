@@ -4,6 +4,7 @@ export type ThemePreference = 'system' | ThemeMode;
 export interface ColorPalette {
   background: string;
   surface: string;
+  surfaceElevated: string;
   surfaceContainer: string;
   surfaceContainerHigh: string;
   surfaceSubtle: string;
@@ -21,6 +22,10 @@ export interface ColorPalette {
   accent: string;
   accentSoft: string;
   accentText: string;
+  successSoft: string;
+  successText: string;
+  warningSoft: string;
+  warningText: string;
   tabBarBackground: string;
   tabBarBorder: string;
   tabActive: string;
@@ -37,6 +42,7 @@ export interface ColorPalette {
 export const LIGHT_COLORS: ColorPalette = {
   background: '#F6F7F9',
   surface: '#FFFFFF',
+  surfaceElevated: '#FFFFFF',
   surfaceContainer: '#EEF1F5',
   surfaceContainerHigh: '#E2E7EE',
   surfaceSubtle: '#EEF1F5',
@@ -54,6 +60,10 @@ export const LIGHT_COLORS: ColorPalette = {
   accent: '#1254D8',
   accentSoft: '#EBF2FF',
   accentText: '#0F44B0',
+  successSoft: '#DCFCE7',
+  successText: '#15803D',
+  warningSoft: '#FEF3C7',
+  warningText: '#B45309',
   tabBarBackground: '#FFFFFF',
   tabBarBorder: '#E2E7EE',
   tabActive: '#1254D8',
@@ -70,6 +80,7 @@ export const LIGHT_COLORS: ColorPalette = {
 export const DARK_COLORS: ColorPalette = {
   background: '#0F1115',
   surface: '#12151B',
+  surfaceElevated: '#181C24',
   surfaceContainer: '#161920',
   surfaceContainerHigh: '#1E222B',
   surfaceSubtle: '#161920',
@@ -87,6 +98,10 @@ export const DARK_COLORS: ColorPalette = {
   accent: '#4C8DFF',
   accentSoft: '#162744',
   accentText: '#8AB4FF',
+  successSoft: '#112A1E',
+  successText: '#4ADE80',
+  warningSoft: '#2D230E',
+  warningText: '#FBBF24',
   tabBarBackground: '#0B0D10',
   tabBarBorder: '#242934',
   tabActive: '#F8FAFC',
@@ -175,7 +190,7 @@ export const TYPOGRAPHY = {
 
 export const LAYOUT = {
   maxContentWidth: 640,
-  routeResultsMaxWidth: 448,
+  routeResultsMaxWidth: 640,
   tabBarHeight: 64,
   minTouchTarget: 48,
 } as const;

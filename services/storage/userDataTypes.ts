@@ -13,6 +13,7 @@ export const USER_DATA_DATABASE_NAME = 'delhi_transit_user.sqlite' as const;
 
 const VALID_PREFERENCES: ReadonlySet<string> = new Set([
   'FASTEST',
+  'CHEAPEST',
   'FEWEST_CHANGES',
   'LEAST_WALK',
 ]);

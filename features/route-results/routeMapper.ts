@@ -1,6 +1,14 @@
-import type { MetroLineTokenId } from '@/constants/metroLines';
+import {
+  resolveMetroLineTokenId,
+  type MetroLineTokenId,
+} from '@/constants/metroLines';
 import { formatPaiseForDisplay } from '@/services/fares/engine';
 import type { FareCalculationResult } from '@/services/fares/types';
+import {
+  resolveLegTerminalDirection,
+  type EvaluatedRouteOption,
+  type SmartSortMode,
+} from '@/services/routing/recommendation';
 import type { RoutePreference, RouteResult } from '@/services/routing/types';
 import type { OfflineTransitGraph } from '@/services/storage/types';
 import type {
@@ -9,10 +17,28 @@ import type {
   RouteTimelineStep,
 } from '@/types/transit';
 
-export function toEnginePreference(id: RoutePreferenceId): RoutePreference {
+export function toSmartSortMode(id: RoutePreferenceId): SmartSortMode {
   switch (id) {
+    case 'smart':
+      return 'SMART';
     case 'fastest':
       return 'FASTEST';
+    case 'cheapest':
+      return 'CHEAPEST';
+    case 'fewest_changes':
+      return 'FEWEST_CHANGES';
+    case 'least_walk':
+      return 'LEAST_WALK';
+  }
+}
+
+export function toEnginePreference(id: RoutePreferenceId): RoutePreference {
+  switch (id) {
+    case 'smart':
+    case 'fastest':
+      return 'FASTEST';
+    case 'cheapest':
+      return 'CHEAPEST';
     case 'fewest_changes':
       return 'FEWEST_CHANGES';
     case 'least_walk':
@@ -24,17 +50,7 @@ export function resolveMetroLineToken(
   lineCode: string | null,
   lineId: string | null,
 ): MetroLineTokenId {
-  const candidate = `${lineCode ?? ''} ${lineId ?? ''}`.toLowerCase();
-  if (candidate.includes('red')) return 'red';
-  if (candidate.includes('yellow')) return 'yellow';
-  if (candidate.includes('blue')) return 'blue';
-  if (candidate.includes('green')) return 'green';
-  if (candidate.includes('violet')) return 'violet';
-  if (candidate.includes('pink')) return 'pink';
-  if (candidate.includes('magenta')) return 'magenta';
-  if (candidate.includes('orange') || candidate.includes('airport')) return 'orange';
-  if (candidate.includes('aqua')) return 'aqua';
-  return 'grey';
+  return resolveMetroLineTokenId(lineCode, lineId);
 }
 
 function formatDurationMinutes(durationSec: number): string {
@@ -69,11 +85,19 @@ function formatLineDisplayName(lineCode: string | null, lineId: string | null): 
   return lineId ?? 'Transit Line';
 }
 
+export interface RouteMapperMeta {
+  readonly isSmartRecommended?: boolean;
+  readonly recommendationReason?: string | null;
+  readonly highlightTags?: readonly string[];
+  readonly stableKey?: string;
+}
+
 export function mapRouteResultToViewModel(
   route: RouteResult,
   fare: FareCalculationResult,
   graph: OfflineTransitGraph,
   routeIndex: number,
+  meta?: RouteMapperMeta,
 ): RouteOptionViewModel {
   const originStation = graph.stations.get(route.originStationId);
   const destinationStation = graph.stations.get(route.destinationStationId);
@@ -81,17 +105,31 @@ export function mapRouteResultToViewModel(
   const destinationLabel =
     destinationStation?.stationName ?? route.destinationStationId;
 
+  const lineRibbonIds: MetroLineTokenId[] = [];
   const steps: RouteTimelineStep[] = route.legs.map((leg, idx) => {
     if (leg.legType === 'TRACK') {
+      const tokenId = resolveMetroLineToken(leg.lineCode, leg.lineId);
+      if (
+        lineRibbonIds.length === 0 ||
+        lineRibbonIds[lineRibbonIds.length - 1] !== tokenId
+      ) {
+        lineRibbonIds.push(tokenId);
+      }
+
+      const intermediateStations = leg.intermediateStationIds.map(
+        (stationId) => graph.stations.get(stationId)?.stationName ?? stationId,
+      );
+
       return {
         type: 'line',
         id: `seg-${routeIndex}-${idx}-${leg.fromNodeId}-${leg.toNodeId}`,
-        lineId: resolveMetroLineToken(leg.lineCode, leg.lineId),
+        lineId: tokenId,
         lineName: formatLineDisplayName(leg.lineCode, leg.lineId),
-        directionLabel: `Towards ${leg.toStationName}`,
+        directionLabel: resolveLegTerminalDirection(graph, leg),
         fromStation: leg.fromStationName,
         toStation: leg.toStationName,
         stopsLabel: formatStopsLabel(leg.stopCount),
+        intermediateStations,
       };
     }
 
@@ -134,8 +172,13 @@ export function mapRouteResultToViewModel(
       ? 'Unverified / Dev Snapshot'
       : undefined;
 
+  const walkDistanceLabel =
+    route.totalWalkDistanceM > 0
+      ? `${Math.round(route.totalWalkDistanceM)} m transfer walk`
+      : null;
+
   return {
-    id: `offline-route-${routeIndex}-${route.preference}`,
+    id: meta?.stableKey ?? `offline-route-${routeIndex}-${route.preference}`,
     isDevelopmentSample: false,
     verificationBadgeLabel,
     originLabel,
@@ -144,7 +187,31 @@ export function mapRouteResultToViewModel(
     fareLabel: formatFareLabel(fare),
     stopsLabel: formatStopsLabel(route.totalStops),
     changesLabel: formatChangesLabel(totalChanges),
+    walkDistanceLabel,
+    lineRibbonIds,
+    isRecommended: meta?.isSmartRecommended ?? false,
+    recommendationReason: meta?.recommendationReason ?? null,
+    highlightTags: meta?.highlightTags ?? [],
     alternativeSummaryDescriptor,
     steps,
   };
+}
+
+export function mapEvaluatedOptionToViewModel(
+  evaluated: EvaluatedRouteOption,
+  graph: OfflineTransitGraph,
+  routeIndex: number,
+): RouteOptionViewModel {
+  return mapRouteResultToViewModel(
+    evaluated.route,
+    evaluated.fare,
+    graph,
+    routeIndex,
+    {
+      isSmartRecommended: evaluated.isSmartRecommended,
+      recommendationReason: evaluated.recommendationReason,
+      highlightTags: evaluated.tags,
+      stableKey: `corridor::${evaluated.corridorKey}`,
+    },
+  );
 }

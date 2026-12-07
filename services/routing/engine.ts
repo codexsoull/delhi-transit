@@ -14,6 +14,8 @@ export interface PathMetrics {
   readonly transferCount: number;
   readonly walkDistanceM: number;
   readonly stopCount: number;
+  readonly trackDistanceM: number;
+  readonly separateTicketCount: number;
 }
 
 export const ZERO_METRICS: PathMetrics = {
@@ -21,7 +23,14 @@ export const ZERO_METRICS: PathMetrics = {
   transferCount: 0,
   walkDistanceM: 0,
   stopCount: 0,
+  trackDistanceM: 0,
+  separateTicketCount: 0,
 };
+
+const SEPARATE_TICKET_LINES: ReadonlySet<string> = new Set([
+  'DMRC_AIRPORT',
+  'DMRC_ORANGE',
+]);
 
 export type PriorityKey = readonly [number, number, number, number, string];
 
@@ -36,6 +45,15 @@ export function makePriorityKey(
       metrics.transferCount,
       metrics.walkDistanceM,
       metrics.stopCount,
+      nodeId,
+    ];
+  }
+  if (preference === 'CHEAPEST') {
+    return [
+      metrics.separateTicketCount,
+      metrics.trackDistanceM,
+      metrics.durationSec,
+      metrics.transferCount,
       nodeId,
     ];
   }
@@ -94,11 +112,20 @@ export function advanceMetrics(
         `TRACK edge '${edge.edgeId}' has non-positive distanceM (${edge.distanceM}).`,
       );
     }
+    const isInitialSeparateCorridor =
+      current.stopCount === 0 &&
+      current.transferCount === 0 &&
+      edge.lineId !== null &&
+      SEPARATE_TICKET_LINES.has(edge.lineId);
+
     return {
       durationSec: current.durationSec + duration,
       transferCount: current.transferCount,
       walkDistanceM: current.walkDistanceM,
       stopCount: current.stopCount + 1,
+      trackDistanceM: current.trackDistanceM + (edge.distanceM ?? 0),
+      separateTicketCount:
+        current.separateTicketCount + (isInitialSeparateCorridor ? 1 : 0),
     };
   }
 
@@ -119,11 +146,19 @@ export function advanceMetrics(
     );
   }
 
+  const requiresSeparateTicket =
+    edge.requiresNewTicket === true ||
+    edge.isPaidArea === false ||
+    edge.isOperatorChange === true;
+
   return {
     durationSec: current.durationSec + duration,
     transferCount: current.transferCount + 1,
     walkDistanceM: current.walkDistanceM + edge.walkDistanceM,
     stopCount: current.stopCount,
+    trackDistanceM: current.trackDistanceM,
+    separateTicketCount:
+      current.separateTicketCount + (requiresSeparateTicket ? 1 : 0),
   };
 }
 
@@ -319,6 +354,24 @@ export function buildRouteResult(
     }
   }
 
+  let separateTicketCount = 0;
+  for (let i = 0; i < legs.length; i += 1) {
+    const leg = legs[i]!;
+    if (
+      leg.legType === 'TRACK' &&
+      i === 0 &&
+      leg.lineId !== null &&
+      SEPARATE_TICKET_LINES.has(leg.lineId)
+    ) {
+      separateTicketCount += 1;
+    } else if (
+      (leg.legType === 'INTERCHANGE' || leg.legType === 'WALK') &&
+      (leg.requiresNewTicket === true || leg.isPaidArea === false)
+    ) {
+      separateTicketCount += 1;
+    }
+  }
+
   return {
     originStationId,
     destinationStationId,
@@ -330,6 +383,7 @@ export function buildRouteResult(
     interchangeCount,
     walkingTransferCount,
     operatorChangeCount,
+    separateTicketCount,
     legs,
     provenance: graph.metadata,
   };
@@ -341,6 +395,7 @@ export interface FindRouteEdgesOptions {
   readonly preference: RoutePreference;
   readonly allowWalkingTransfers: boolean;
   readonly allowOperatorChanges: boolean;
+  readonly excludedLineIds?: ReadonlySet<string>;
   readonly excludedEdgeIds?: ReadonlySet<string>;
   readonly excludedNodeIds?: ReadonlySet<string>;
   readonly excludedStationIds?: ReadonlySet<string>;
@@ -365,6 +420,10 @@ export function findRouteEdges(
 
   for (const nodeId of options.sourceNodeIds) {
     if (options.excludedNodeIds?.has(nodeId)) {
+      continue;
+    }
+    const sourceNode = graph.nodes.get(nodeId);
+    if (sourceNode && options.excludedLineIds?.has(sourceNode.lineId)) {
       continue;
     }
     const key = makePriorityKey(options.preference, startMetrics, nodeId);
@@ -402,6 +461,14 @@ export function findRouteEdges(
       const nextNode = graph.nodes.get(nextNodeId);
       if (!nextNode) continue;
       if (options.excludedStationIds?.has(nextNode.stationId)) continue;
+      if (options.excludedLineIds && options.excludedLineIds.size > 0) {
+        if (edge.lineId !== null && options.excludedLineIds.has(edge.lineId)) {
+          continue;
+        }
+        if (options.excludedLineIds.has(nextNode.lineId)) {
+          continue;
+        }
+      }
 
       // Resilient transfer handling: skip unpopulated INTERCHANGE/WALK edges
       // during expansion rather than aborting same-line journeys.
@@ -485,12 +552,18 @@ export function findRoute(
     );
   }
 
+  const excludedLineIds =
+    request.excludeLineIds && request.excludeLineIds.length > 0
+      ? new Set(request.excludeLineIds)
+      : undefined;
+
   const found = findRouteEdges(graph, {
     sourceNodeIds: originNodes,
     destinationNodeIds: new Set(destinationNodes),
     preference,
     allowWalkingTransfers,
     allowOperatorChanges,
+    excludedLineIds,
   });
 
   if (!found) {

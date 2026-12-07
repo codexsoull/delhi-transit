@@ -1,7 +1,9 @@
-import { StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
 import { AppText } from '@/components/ui';
-import { getMetroLineColor } from '@/constants/metroLines';
+import { getMetroLineToken } from '@/constants/metroLines';
 import { useTheme } from '@/hooks/useTheme';
 import type { RouteLineSegmentItem } from '@/types/transit';
 
@@ -15,23 +17,17 @@ export function MetroLineSegment({
   isFinalSegment = false,
 }: MetroLineSegmentProps) {
   const { theme } = useTheme();
-  const lineColor = getMetroLineColor(segment.lineId);
+  const [expanded, setExpanded] = useState(false);
+  const lineToken = getMetroLineToken(segment.lineId);
+  const lineColor = lineToken.color;
+  const intermediateStations = segment.intermediateStations ?? [];
+  const hasIntermediate = intermediateStations.length > 0;
 
   return (
     <View style={styles.row}>
       <View style={styles.rail}>
-        <View
-          style={[
-            styles.dot,
-            { backgroundColor: lineColor },
-          ]}
-        />
-        <View
-          style={[
-            styles.line,
-            { backgroundColor: lineColor },
-          ]}
-        />
+        <View style={[styles.dot, { backgroundColor: lineColor }]} />
+        <View style={[styles.line, { backgroundColor: lineColor }]} />
         {isFinalSegment ? (
           <View
             style={[
@@ -56,21 +52,89 @@ export function MetroLineSegment({
         ]}
       >
         <View style={styles.headerRow}>
-          <AppText
-            variant="label"
-            tone="primary"
-            style={styles.lineName}
+          <View
+            style={[
+              styles.lineBadge,
+              {
+                backgroundColor: lineColor,
+                borderRadius: theme.radii.pill,
+              },
+            ]}
           >
-            {segment.lineName}
-          </AppText>
-          <AppText variant="caption" tone="secondary">
-            {`· ${segment.directionLabel}`}
+            <Text style={[styles.lineBadgeText, { color: lineToken.textOnColor }]}>
+              {segment.lineName}
+            </Text>
+          </View>
+          <AppText variant="caption" tone="secondary" style={styles.direction}>
+            {segment.directionLabel}
           </AppText>
         </View>
 
-        <AppText variant="body" tone="secondary" style={styles.stationSpan}>
-          {`${segment.fromStation} → ${segment.toStation} · ${segment.stopsLabel}`}
-        </AppText>
+        <View style={styles.stationEndpointBlock}>
+          <AppText variant="bodyMedium" tone="primary">
+            {segment.fromStation}
+          </AppText>
+
+          {hasIntermediate ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                expanded
+                  ? 'Hide intermediate stops'
+                  : `Show ${intermediateStations.length} intermediate stops`
+              }
+              onPress={() => setExpanded((prev) => !prev)}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.stopsToggle,
+                {
+                  backgroundColor: pressed
+                    ? theme.colors.surfaceContainerHigh
+                    : theme.colors.surfaceContainer,
+                  borderRadius: theme.radii.sm,
+                },
+              ]}
+            >
+              <AppText variant="caption" tone="accent" style={styles.tabular}>
+                {expanded
+                  ? `Hide ${intermediateStations.length} intermediate stops`
+                  : `${segment.stopsLabel} (${intermediateStations.length} intermediate)`}
+              </AppText>
+              <Ionicons
+                name={expanded ? 'chevron-up' : 'chevron-down'}
+                size={14}
+                color={theme.colors.accent}
+              />
+            </Pressable>
+          ) : (
+            <AppText variant="caption" tone="tertiary" style={styles.tabular}>
+              {segment.stopsLabel}
+            </AppText>
+          )}
+
+          {expanded && hasIntermediate ? (
+            <View
+              style={[
+                styles.intermediateList,
+                { borderLeftColor: lineColor },
+              ]}
+            >
+              {intermediateStations.map((stationName, index) => (
+                <AppText
+                  key={`${segment.id}-stop-${index}`}
+                  variant="caption"
+                  tone="secondary"
+                >
+                  {stationName}
+                </AppText>
+              ))}
+            </View>
+          ) : null}
+
+          <AppText variant="bodyMedium" tone="primary">
+            {segment.toStation}
+          </AppText>
+        </View>
       </View>
     </View>
   );
@@ -86,40 +150,68 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
     marginTop: 6,
     flexShrink: 0,
   },
   line: {
-    width: 2,
+    width: 3,
     flex: 1,
-    minHeight: 24,
+    minHeight: 32,
     marginVertical: 4,
+    borderRadius: 1.5,
   },
   endRing: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 2,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    borderWidth: 2.5,
     marginBottom: 4,
     flexShrink: 0,
   },
   content: {
     flex: 1,
-    gap: 4,
+    gap: 8,
   },
   headerRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
+    gap: 8,
+  },
+  lineBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  lineBadgeText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+  },
+  direction: {
+    flexShrink: 1,
+  },
+  stationEndpointBlock: {
     gap: 6,
   },
-  lineName: {
-    fontWeight: '600',
+  stopsToggle: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
   },
-  stationSpan: {
+  intermediateList: {
+    borderLeftWidth: 2,
+    paddingLeft: 10,
+    paddingVertical: 4,
+    gap: 4,
+    marginLeft: 2,
+  },
+  tabular: {
     fontVariant: ['tabular-nums'],
   },
 });
