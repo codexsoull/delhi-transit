@@ -24,6 +24,7 @@ from snapshots.models import (
     SnapshotBuildError,
     SnapshotFacilityRecord,
     SnapshotGateRecord,
+    SnapshotTimingRecord,
 )
 from snapshots.verifier import verify_sqlite_snapshot
 
@@ -227,7 +228,7 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
             station_facilities=facilities,
         )
         self.assertEqual(manifest.schema_version, SNAPSHOT_SCHEMA_VERSION)
-        self.assertEqual(manifest.schema_version, "1.1.0")
+        self.assertEqual(manifest.schema_version, "1.2.0")
         self.assertEqual(manifest.table_counts["station_aliases"], 1)
         self.assertEqual(manifest.table_counts["station_gates"], 2)
         self.assertEqual(manifest.table_counts["station_facilities"], 1)
@@ -251,6 +252,60 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
                 graph,
                 self.tmp_dir / "bad_fk.sqlite",
                 station_gates=bad_gate,
+            )
+
+    def test_schema_v1_2_station_timings_and_fk_rejection(self) -> None:
+        graph = _make_synthetic_graph()
+        station_ids = sorted(graph.station_nodes.keys())
+        stn_a = station_ids[0]
+
+        sqlite_path = self.tmp_dir / "v1_2_with_timings.sqlite"
+        manifest_path = self.tmp_dir / "v1_2_with_timings.manifest.json"
+        timings = (
+            SnapshotTimingRecord(
+                timing_id="SYNTH_TM_1",
+                station_id=stn_a,
+                line_id="SYNTH_L1",
+                line_code="ALPHA",
+                direction_headsign="Synth Terminal",
+                day_type="WEEKDAY",
+                first_train_time="05:30",
+                last_train_time="00:15",
+                trip_count=42,
+            ),
+        )
+        manifest = compile_sqlite_snapshot(
+            graph,
+            sqlite_path,
+            output_manifest_path=manifest_path,
+            station_timings=timings,
+        )
+        self.assertEqual(manifest.schema_version, "1.2.0")
+        self.assertEqual(manifest.table_counts["station_timings"], 1)
+
+        report = verify_sqlite_snapshot(sqlite_path, manifest_path)
+        self.assertTrue(report.is_valid, f"Unexpected errors: {report.errors}")
+        self.assertEqual(report.table_counts["station_timings"], 1)
+
+        # Foreign-key violation on station_timings raises SnapshotBuildError
+        bad_timing = (
+            SnapshotTimingRecord(
+                timing_id="SYNTH_TM_BAD",
+                station_id="SYNTH_UNKNOWN",
+                line_id="SYNTH_L1",
+                line_code="ALPHA",
+                direction_headsign="Nowhere",
+                day_type="WEEKDAY",
+                first_train_time="06:00",
+                last_train_time="23:00",
+                trip_count=5,
+            ),
+        )
+        with self.assertRaises(SnapshotBuildError):
+            compile_sqlite_snapshot(
+                graph,
+                self.tmp_dir / "bad_timings_fk.sqlite",
+                station_timings=bad_timing,
             )
 
 

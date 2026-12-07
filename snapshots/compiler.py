@@ -21,6 +21,7 @@ from .models import (
     SnapshotFacilityRecord,
     SnapshotGateRecord,
     SnapshotManifest,
+    SnapshotTimingRecord,
 )
 from .schema import SNAPSHOT_SCHEMA_DDL
 
@@ -70,6 +71,7 @@ def compile_sqlite_snapshot(
     station_aliases: Sequence[SnapshotAliasRecord] = (),
     station_gates: Sequence[SnapshotGateRecord] = (),
     station_facilities: Sequence[SnapshotFacilityRecord] = (),
+    station_timings: Sequence[SnapshotTimingRecord] = (),
     compiled_at_utc: str = "",
 ) -> SnapshotManifest:
     """Compiles a TransitGraph (and optional FareRuleset) atomically into SQLite + manifest."""
@@ -118,6 +120,7 @@ def compile_sqlite_snapshot(
     ordered_aliases = sorted(station_aliases, key=lambda a: a.alias_id)
     ordered_gates = sorted(station_gates, key=lambda g: g.gate_id)
     ordered_facilities = sorted(station_facilities, key=lambda f: f.station_id)
+    ordered_timings = sorted(station_timings, key=lambda t: t.timing_id)
 
     conn: sqlite3.Connection | None = None
     try:
@@ -288,6 +291,30 @@ def compile_sqlite_snapshot(
                     ],
                 )
 
+            if ordered_timings:
+                conn.executemany(
+                    """
+                    INSERT INTO station_timings (
+                      timing_id, station_id, line_id, line_code,
+                      direction_headsign, day_type, first_train_time, last_train_time, trip_count
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    [
+                        (
+                            t.timing_id,
+                            t.station_id,
+                            t.line_id,
+                            t.line_code,
+                            t.direction_headsign,
+                            t.day_type,
+                            t.first_train_time,
+                            t.last_train_time,
+                            t.trip_count,
+                        )
+                        for t in ordered_timings
+                    ],
+                )
+
         conn.execute("ANALYZE;")
         conn.execute("PRAGMA journal_mode = DELETE;")
         conn.execute("VACUUM;")
@@ -316,6 +343,7 @@ def compile_sqlite_snapshot(
         "fare_rules": len(ordered_rules),
         "station_gates": len(ordered_gates),
         "station_facilities": len(ordered_facilities),
+        "station_timings": len(ordered_timings),
     }
 
     manifest = SnapshotManifest(

@@ -28,6 +28,7 @@ from .models import (
     SnapshotBuildError,
     SnapshotFacilityRecord,
     SnapshotGateRecord,
+    SnapshotTimingRecord,
     SnapshotVerificationError,
 )
 from .verifier import verify_sqlite_snapshot
@@ -70,6 +71,34 @@ def validate_https_url_base(raw_base: str) -> str:
     return cleaned
 
 
+def _load_timings_json(
+    path: Path, known_stations: set[str]
+) -> tuple[SnapshotTimingRecord, ...]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    items = raw.get("timings", [])
+    if not isinstance(items, list):
+        raise SnapshotBuildError("Timings JSON field 'timings' must be a list.")
+    records: list[SnapshotTimingRecord] = []
+    for item in items:
+        station_id = str(item.get("station_id", "")).strip()
+        if station_id not in known_stations:
+            continue
+        records.append(
+            SnapshotTimingRecord(
+                timing_id=str(item["timing_id"]),
+                station_id=station_id,
+                line_id=str(item["line_id"]),
+                line_code=str(item["line_code"]),
+                direction_headsign=str(item["direction_headsign"]),
+                day_type=str(item["day_type"]),
+                first_train_time=str(item["first_train_time"]),
+                last_train_time=str(item["last_train_time"]),
+                trip_count=int(item["trip_count"]),
+            )
+        )
+    return tuple(records)
+
+
 def build_release_bundle(
     *,
     graph_json_path: Path | str,
@@ -78,6 +107,7 @@ def build_release_bundle(
     fares_json_path: Path | str | None = None,
     supplementary_json_path: Path | str | None = None,
     alias_overlay_path: Path | str | None = None,
+    timings_json_path: Path | str | None = None,
     snapshot_url_base: str | None = None,
     compiled_at_utc: str = "",
 ) -> dict[str, Any]:
@@ -111,10 +141,10 @@ def build_release_bundle(
     if supplementary_json_path is not None:
         gates, facilities = _load_supplementary_json(Path(supplementary_json_path))
 
+    known_stations = set(graph.station_nodes.keys())
     aliases: tuple[SnapshotAliasRecord, ...] = ()
     if alias_overlay_path is not None:
         alias_ovl = load_station_alias_overlay(Path(alias_overlay_path))
-        known_stations = set(graph.station_nodes.keys())
         aliases = tuple(
             SnapshotAliasRecord(
                 alias_id=f"ALIAS__{entry.canonical_station_id}__{idx:04d}",
@@ -126,6 +156,10 @@ def build_release_bundle(
             if entry.canonical_station_id in known_stations
         )
 
+    timings: tuple[SnapshotTimingRecord, ...] = ()
+    if timings_json_path is not None:
+        timings = _load_timings_json(Path(timings_json_path), known_stations)
+
     manifest = compile_sqlite_snapshot(
         graph,
         sqlite_path,
@@ -134,6 +168,7 @@ def build_release_bundle(
         station_aliases=aliases,
         station_gates=gates,
         station_facilities=facilities,
+        station_timings=timings,
         compiled_at_utc=compiled_at_utc,
     )
 
@@ -205,6 +240,7 @@ def main() -> int:
     parser.add_argument("--fares-json", type=Path, help="Optional structured FareRules JSON path")
     parser.add_argument("--supplementary-json", type=Path, help="Optional reconciled supplementary JSON path")
     parser.add_argument("--alias-overlay", type=Path, help="Optional audited station alias overlay JSON path")
+    parser.add_argument("--timings-json", type=Path, help="Optional GTFS first/last timings JSON path")
     parser.add_argument(
         "--snapshot-url-base",
         help="Optional HTTPS base URL (e.g. https://github.com/<owner>/<repo>/releases/download/<tag>)",
@@ -219,6 +255,7 @@ def main() -> int:
             fares_json_path=args.fares_json,
             supplementary_json_path=args.supplementary_json,
             alias_overlay_path=args.alias_overlay,
+            timings_json_path=args.timings_json,
             snapshot_url_base=args.snapshot_url_base,
         )
     except (SnapshotBuildError, SnapshotVerificationError) as exc:

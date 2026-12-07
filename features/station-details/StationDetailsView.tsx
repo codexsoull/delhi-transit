@@ -25,7 +25,10 @@ import { parseStructuredFacilities } from '@/services/stations/facilityParser';
 import { recommendExitGates } from '@/services/stations/gateRecommender';
 import { subscribeToSnapshotChanges } from '@/services/storage/database';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
-import type { StationDetailsRecord } from '@/services/storage/types';
+import type {
+  StationDetailsRecord,
+  TimingDayType,
+} from '@/services/storage/types';
 import {
   expoUserDataRepository,
   subscribeToUserDataChanges,
@@ -58,6 +61,14 @@ export function StationDetailsView() {
 
   const [gateQuery, setGateQuery] = useState('');
   const [onlyAccessible, setOnlyAccessible] = useState(false);
+  const [selectedTimingDay, setSelectedTimingDay] = useState<
+    'WEEKDAY' | 'SATURDAY' | 'SUNDAY'
+  >(() => {
+    const dow = new Date().getDay();
+    if (dow === 0) return 'SUNDAY';
+    if (dow === 6) return 'SATURDAY';
+    return 'WEEKDAY';
+  });
 
   const loadDetails = useCallback(async () => {
     if (!stationId) {
@@ -164,6 +175,13 @@ export function StationDetailsView() {
       onlyAccessible,
     });
   }, [details, gateQuery, onlyAccessible]);
+
+  const filteredTimings = useMemo(() => {
+    const all = details?.timings ?? [];
+    return all.filter(
+      (t) => t.dayType === selectedTimingDay || t.dayType === ('ALL' as TimingDayType),
+    );
+  }, [details?.timings, selectedTimingDay]);
 
   const hasGateQuery = gateQuery.trim().length > 0;
   const hasDirectGateMatch = recommendedGates.some((r) => r.isRecommended);
@@ -400,6 +418,115 @@ export function StationDetailsView() {
                     </View>
                   ) : null}
                 </Card>
+              </View>
+
+              {/* First & Last Metro Timings */}
+              <View>
+                <View style={styles.sectionHeader}>
+                  <AppText variant="label" tone="tertiary">
+                    FIRST & LAST METRO TIMINGS
+                  </AppText>
+                  <Badge
+                    label={`${filteredTimings.length} DIRECTIONS`}
+                    tone="neutral"
+                  />
+                </View>
+
+                <View style={styles.timingDayRow}>
+                  {(
+                    [
+                      { id: 'WEEKDAY', label: 'Mon–Fri' },
+                      { id: 'SATURDAY', label: 'Saturday' },
+                      { id: 'SUNDAY', label: 'Sunday' },
+                    ] as const
+                  ).map((dayOpt) => {
+                    const active = selectedTimingDay === dayOpt.id;
+                    return (
+                      <Pressable
+                        key={dayOpt.id}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: active }}
+                        onPress={() => setSelectedTimingDay(dayOpt.id)}
+                        style={[
+                          styles.timingDayChip,
+                          {
+                            backgroundColor: active
+                              ? theme.colors.primaryAction
+                              : theme.colors.surfaceContainer,
+                            borderColor: active
+                              ? 'transparent'
+                              : theme.colors.borderStrong,
+                            borderRadius: theme.radii.pill,
+                          },
+                        ]}
+                      >
+                        <AppText
+                          variant="caption"
+                          style={{
+                            color: active
+                              ? theme.colors.onPrimaryAction
+                              : theme.colors.textSecondary,
+                            fontWeight: active ? '600' : '500',
+                          }}
+                        >
+                          {dayOpt.label}
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {filteredTimings.length === 0 ? (
+                  <Card variant="subtle">
+                    <AppText variant="caption" tone="secondary">
+                      Scheduled first/last train timings unavailable in active snapshot.
+                    </AppText>
+                  </Card>
+                ) : (
+                  <Card padding="none">
+                    {filteredTimings.map((tm, idx) => (
+                      <View
+                        key={tm.timingId}
+                        style={[
+                          styles.timingRow,
+                          {
+                            borderTopWidth: idx > 0 ? StyleSheet.hairlineWidth : 0,
+                            borderTopColor: theme.colors.border,
+                          },
+                        ]}
+                      >
+                        <View style={styles.timingLeft}>
+                          <StationLineBadges
+                            lineIds={[tm.lineId]}
+                            lineCodes={[tm.lineCode]}
+                            compact
+                          />
+                          <AppText variant="bodyMedium" tone="primary" numberOfLines={1}>
+                            {`Towards ${tm.directionHeadsign}`}
+                          </AppText>
+                        </View>
+                        <View style={styles.timingRight}>
+                          <AppText variant="caption" tone="primary" style={styles.tabular}>
+                            {`First ${tm.firstTrainTime}`}
+                          </AppText>
+                          <AppText variant="caption" tone="secondary" style={styles.tabular}>
+                            {`Last ${tm.lastTrainTime}`}
+                          </AppText>
+                        </View>
+                      </View>
+                    ))}
+                    <View
+                      style={[
+                        styles.timingFooter,
+                        { borderTopColor: theme.colors.border },
+                      ]}
+                    >
+                      <AppText variant="caption" tone="tertiary">
+                        Static GTFS schedule (subject to operational changes).
+                      </AppText>
+                    </View>
+                  </Card>
+                )}
               </View>
 
               {/* Which Gate Should I Exit From? */}
@@ -851,5 +978,40 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
+  },
+  timingDayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+  },
+  timingDayChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderWidth: 1,
+  },
+  timingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  timingLeft: {
+    flex: 1,
+    gap: 4,
+  },
+  timingRight: {
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  timingFooter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  tabular: {
+    fontVariant: ['tabular-nums'],
   },
 });

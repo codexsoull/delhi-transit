@@ -22,6 +22,7 @@
     "services/location/nearbyStations.ts",
     "services/network/lineExplorer.ts",
     "services/stations/**/*.ts",
+    "services/journey/**/*.ts",
     "services/routing/**/*.ts",
     "services/fares/**/*.ts",
     "services/__tests__/**/*.ts"

@@ -6,8 +6,8 @@
  * can run directly in Node.js without native binaries.
  */
 
-export const SNAPSHOT_SCHEMA_VERSION = '1.1.0' as const;
-export const SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS = ['1.0.0', '1.1.0'] as const;
+export const SNAPSHOT_SCHEMA_VERSION = '1.2.0' as const;
+export const SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS = ['1.0.0', '1.1.0', '1.2.0'] as const;
 
 export function isSupportedSnapshotSchemaVersion(version: string): boolean {
   return (SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS as readonly string[]).includes(version);
@@ -151,11 +151,26 @@ export interface StationFacilityRecord {
   readonly rawAttributesJson: string | null;
 }
 
+export type TimingDayType = 'WEEKDAY' | 'SATURDAY' | 'SUNDAY' | 'ALL';
+
+export interface StationTimingRecord {
+  readonly timingId: string;
+  readonly stationId: string;
+  readonly lineId: string;
+  readonly lineCode: string;
+  readonly directionHeadsign: string;
+  readonly dayType: TimingDayType;
+  readonly firstTrainTime: string;
+  readonly lastTrainTime: string;
+  readonly tripCount: number;
+}
+
 export interface StationDetailsRecord {
   readonly station: OfflineStationRecord;
   readonly boardingNodes: readonly BoardingNodeRecord[];
   readonly gates: readonly StationGateRecord[];
   readonly facility: StationFacilityRecord | null;
+  readonly timings?: readonly StationTimingRecord[];
 }
 
 export interface LandmarkStationMatch {
@@ -185,6 +200,7 @@ export interface TransitRepository {
   getBoardingNodesByStation(stationId: string): Promise<BoardingNodeRecord[]>;
   getStationGates(stationId: string): Promise<StationGateRecord[]>;
   getStationFacility(stationId: string): Promise<StationFacilityRecord | null>;
+  getStationTimings(stationId: string): Promise<StationTimingRecord[]>;
   getStationDetails(stationId: string): Promise<StationDetailsRecord | null>;
   loadGraphSnapshot(): Promise<OfflineTransitGraph>;
   getFareRules(): Promise<FareRuleRecord[]>;

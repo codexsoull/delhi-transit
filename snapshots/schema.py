@@ -11,9 +11,13 @@ REQUIRED_TABLES_V1_0: tuple[str, ...] = (
     "fare_rules",
 )
 
-REQUIRED_TABLES: tuple[str, ...] = REQUIRED_TABLES_V1_0 + (
+REQUIRED_TABLES_V1_1: tuple[str, ...] = REQUIRED_TABLES_V1_0 + (
     "station_gates",
     "station_facilities",
+)
+
+REQUIRED_TABLES: tuple[str, ...] = REQUIRED_TABLES_V1_1 + (
+    "station_timings",
 )
 
 REQUIRED_INDEXES_V1_0: tuple[str, ...] = (
@@ -23,8 +27,12 @@ REQUIRED_INDEXES_V1_0: tuple[str, ...] = (
     "idx_fare_rules_lookup",
 )
 
-REQUIRED_INDEXES: tuple[str, ...] = REQUIRED_INDEXES_V1_0 + (
+REQUIRED_INDEXES_V1_1: tuple[str, ...] = REQUIRED_INDEXES_V1_0 + (
     "idx_station_gates_station",
+)
+
+REQUIRED_INDEXES: tuple[str, ...] = REQUIRED_INDEXES_V1_1 + (
+    "idx_station_timings_station",
 )
 
 REQUIRED_META_KEYS: tuple[str, ...] = (
@@ -117,6 +125,18 @@ CREATE TABLE station_facilities (
   raw_attributes_json TEXT
 );
 
+CREATE TABLE station_timings (
+  timing_id TEXT PRIMARY KEY NOT NULL,
+  station_id TEXT NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
+  line_id TEXT NOT NULL,
+  line_code TEXT NOT NULL,
+  direction_headsign TEXT NOT NULL,
+  day_type TEXT NOT NULL CHECK (day_type IN ('WEEKDAY', 'SATURDAY', 'SUNDAY', 'ALL')),
+  first_train_time TEXT NOT NULL,
+  last_train_time TEXT NOT NULL,
+  trip_count INTEGER NOT NULL CHECK (trip_count > 0)
+);
+
 CREATE INDEX idx_stations_normalized_name
   ON stations (normalized_name);
 
@@ -131,4 +151,7 @@ CREATE INDEX idx_fare_rules_lookup
 
 CREATE INDEX idx_station_gates_station
   ON station_gates (station_id);
+
+CREATE INDEX idx_station_timings_station
+  ON station_timings (station_id, line_id);
 """

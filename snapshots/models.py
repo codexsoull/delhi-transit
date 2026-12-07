@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-SNAPSHOT_SCHEMA_VERSION = "1.1.0"
-SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0")
+SNAPSHOT_SCHEMA_VERSION = "1.2.0"
+SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0", "1.2.0")
 
 SnapshotIssueSeverity = Literal["error", "warning"]
 
@@ -54,6 +54,21 @@ class SnapshotFacilityRecord:
     has_parking: bool | None = None
     parking_details: str | None = None
     raw_attributes_json: str | None = None
+
+
+@dataclass(frozen=True)
+class SnapshotTimingRecord:
+    """First and last scheduled train timing record for SQLite schema 1.2.0."""
+
+    timing_id: str
+    station_id: str
+    line_id: str
+    line_code: str
+    direction_headsign: str
+    day_type: str
+    first_train_time: str
+    last_train_time: str
+    trip_count: int
 
 
 @dataclass(frozen=True)

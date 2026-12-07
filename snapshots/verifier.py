@@ -15,9 +15,11 @@ from .models import (
 from .schema import (
     REQUIRED_INDEXES,
     REQUIRED_INDEXES_V1_0,
+    REQUIRED_INDEXES_V1_1,
     REQUIRED_META_KEYS,
     REQUIRED_TABLES,
     REQUIRED_TABLES_V1_0,
+    REQUIRED_TABLES_V1_1,
 )
 
 
@@ -105,17 +107,17 @@ def verify_sqlite_snapshot(
                 )
             )
 
-        # 2. Required tables & indexes (schema-version aware: 1.0.0 vs 1.1.0)
+        # 2. Required tables & indexes (schema-version aware: 1.0.0 vs 1.1.0 vs 1.2.0)
         existing_tables = {
             row[0]
             for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table';"
             ).fetchall()
         }
-        schema_version = "1.1.0"
+        schema_version = "1.2.0"
         if "snapshot_meta" in existing_tables:
             meta_map = dict(conn.execute("SELECT key, value FROM snapshot_meta;").fetchall())
-            schema_version = meta_map.get("schema_version", "1.1.0")
+            schema_version = meta_map.get("schema_version", "1.2.0")
             if schema_version not in SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS:
                 issues.append(
                     SnapshotVerificationIssue(
@@ -127,8 +129,15 @@ def verify_sqlite_snapshot(
         else:
             meta_map = {}
 
-        req_tables = REQUIRED_TABLES_V1_0 if schema_version == "1.0.0" else REQUIRED_TABLES
-        req_indexes = REQUIRED_INDEXES_V1_0 if schema_version == "1.0.0" else REQUIRED_INDEXES
+        if schema_version == "1.0.0":
+            req_tables = REQUIRED_TABLES_V1_0
+            req_indexes = REQUIRED_INDEXES_V1_0
+        elif schema_version == "1.1.0":
+            req_tables = REQUIRED_TABLES_V1_1
+            req_indexes = REQUIRED_INDEXES_V1_1
+        else:
+            req_tables = REQUIRED_TABLES
+            req_indexes = REQUIRED_INDEXES
 
         for req_tbl in req_tables:
             if req_tbl not in existing_tables:

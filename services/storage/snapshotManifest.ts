@@ -319,13 +319,14 @@ export function evaluateSnapshotUpdate(
     return 'VERIFICATION_DOWNGRADE_BLOCKED';
   }
 
+  const sameSchema = current.schemaVersion === candidate.schema_version;
   const sameGraph =
     current.graphChecksumSha256 === candidate.graph_checksum_sha256;
   const sameRuleset =
     (current.rulesetChecksumSha256 ?? null) ===
     (candidate.ruleset_checksum_sha256 ?? null);
 
-  if (sameGraph && sameRuleset) {
+  if (sameSchema && sameGraph && sameRuleset) {
     return 'UP_TO_DATE';
   }
 

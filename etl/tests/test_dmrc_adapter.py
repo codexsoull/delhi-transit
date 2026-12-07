@@ -12,6 +12,7 @@ from pathlib import Path
 from etl.gtfs.dmrc_adapter import CorridorSpec, adapt_gtfs_to_graph
 from etl.gtfs.models import ProvenanceMetadata
 from etl.gtfs.parser import parse_gtfs_zip
+from etl.gtfs.timings_extractor import extract_station_timings
 from etl.tests.fixtures.synthetic_gtfs import build_gtfs_zip
 from graph.models import EdgeType
 
@@ -240,6 +241,40 @@ class TestDMRCCorridorAdapter(unittest.TestCase):
         )
         self.assertEqual([n.sequence_order for n in line_a_nodes], [1, 2, 3])
         self.assertEqual([n.station_id for n in line_a_nodes], ["S1", "S2", "S3"])
+
+    def test_extracts_first_and_last_metro_timings_preserving_post_midnight_last_train(self) -> None:
+        archive = build_gtfs_zip(
+            self.tmp_dir / "synth_dmrc_timings.zip",
+            _make_directional_synthetic_files(distance_unit="meters"),
+        )
+        feed = parse_gtfs_zip(archive)
+        timings = extract_station_timings(
+            feed,
+            included_operators={"SYNTH_OP1"},
+            corridor_map=SYNTH_CORRIDOR_MAP,
+        )
+        # Look up S1 -> Synthetic East (T_A_FWD departs S1 at 23:58:30 -> 23:58)
+        s1_to_east = [
+            t
+            for t in timings
+            if t.station_id == "S1"
+            and t.line_id == "SYNTH_OP1_A"
+            and t.direction_headsign == "Synthetic East"
+        ]
+        self.assertTrue(len(s1_to_east) >= 1)
+        self.assertEqual(s1_to_east[0].first_train_time, "23:58")
+        self.assertEqual(s1_to_east[0].last_train_time, "23:58")
+
+        # S2 -> Synthetic East (T_A_FWD departs S2 at 24:01:30 -> formatted 00:01)
+        s2_to_east = [
+            t
+            for t in timings
+            if t.station_id == "S2"
+            and t.line_id == "SYNTH_OP1_A"
+            and t.direction_headsign == "Synthetic East"
+        ]
+        self.assertTrue(len(s2_to_east) >= 1)
+        self.assertEqual(s2_to_east[0].last_train_time, "00:01")
 
 
 if __name__ == "__main__":

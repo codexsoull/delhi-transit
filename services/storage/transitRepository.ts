@@ -15,6 +15,8 @@ import {
   type StationDetailsRecord,
   type StationFacilityRecord,
   type StationGateRecord,
+  type StationTimingRecord,
+  type TimingDayType,
   type TransitRepository,
 } from '@/services/storage/types';
 
@@ -128,6 +130,18 @@ interface StationFacilityRow {
   raw_attributes_json: string | null;
 }
 
+interface StationTimingRow {
+  timing_id: string;
+  station_id: string;
+  line_id: string;
+  line_code: string;
+  direction_headsign: string;
+  day_type: TimingDayType;
+  first_train_time: string;
+  last_train_time: string;
+  trip_count: number;
+}
+
 interface LandmarkStationRow extends StationRow {
   gate_name: string;
   landmark: string;
@@ -151,6 +165,20 @@ function mapStationFacilityRow(row: StationFacilityRow): StationFacilityRecord {
     hasParking: row.has_parking === null ? null : row.has_parking === 1,
     parkingDetails: row.parking_details,
     rawAttributesJson: row.raw_attributes_json,
+  };
+}
+
+function mapStationTimingRow(row: StationTimingRow): StationTimingRecord {
+  return {
+    timingId: row.timing_id,
+    stationId: row.station_id,
+    lineId: row.line_id,
+    lineCode: row.line_code,
+    directionHeadsign: row.direction_headsign,
+    dayType: row.day_type,
+    firstTrainTime: row.first_train_time,
+    lastTrainTime: row.last_train_time,
+    tripCount: row.trip_count,
   };
 }
 
@@ -470,6 +498,31 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
     return row ? mapStationFacilityRow(row) : null;
   }
 
+  async getStationTimings(stationId: string): Promise<StationTimingRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    // Graceful 1.0.0 / 1.1.0 compatibility: return [] if station_timings table absent.
+    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_timings';",
+    );
+    if (!tableExists) {
+      return [];
+    }
+
+    const rows = await handle.db.getAllAsync<StationTimingRow>(
+      `SELECT timing_id, station_id, line_id, line_code,
+              direction_headsign, day_type, first_train_time, last_train_time, trip_count
+       FROM station_timings
+       WHERE station_id = ?
+       ORDER BY line_code ASC, day_type ASC, direction_headsign ASC, timing_id ASC;`,
+      stationId,
+    );
+    return rows.map(mapStationTimingRow);
+  }
+
   async getStationDetails(
     stationId: string,
   ): Promise<StationDetailsRecord | null> {
@@ -478,10 +531,11 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return null;
     }
 
-    const [boardingNodes, gates, facility] = await Promise.all([
+    const [boardingNodes, gates, facility, timings] = await Promise.all([
       this.getBoardingNodesByStation(stationId),
       this.getStationGates(stationId),
       this.getStationFacility(stationId),
+      this.getStationTimings(stationId),
     ]);
 
     return {
@@ -489,6 +543,7 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       boardingNodes,
       gates,
       facility,
+      timings,
     };
   }
 

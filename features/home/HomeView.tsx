@@ -30,9 +30,10 @@ import {
 } from '@/services/storage/database';
 import { syncDevLanSnapshot } from '@/services/storage/devLanSnapshot';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
-import type {
-  OfflineStationRecord,
-  SnapshotState,
+import {
+  SNAPSHOT_SCHEMA_VERSION,
+  type OfflineStationRecord,
+  type SnapshotState,
 } from '@/services/storage/types';
 import {
   expoUserDataRepository,
@@ -165,7 +166,8 @@ export function HomeView() {
   const showDevUpgradeBanner =
     __DEV__ &&
     snapshotState !== null &&
-    (!isSnapshotReady || snapshotState.metadata.schemaVersion === '1.0.0');
+    (!isSnapshotReady ||
+      snapshotState.metadata.schemaVersion !== SNAPSHOT_SCHEMA_VERSION);
 
   const handleWhereToPress = () => {
     if (!isSnapshotReady) {
@@ -232,11 +234,11 @@ export function HomeView() {
             DEV SNAPSHOT UPDATE AVAILABLE
           </AppText>
           <AppText variant="caption" tone="secondary">
-            Sync the latest v1.1.0 dev snapshot (2025 fares, interchanges, 595 gates,
-            225 station facilities & landmark aliases) from your PC.
+            Sync the latest v1.2.0 dev snapshot (First/Last Metro timings, 2025
+            fares, interchanges, 595 gates, facilities & landmark aliases) from your PC.
           </AppText>
           <Button
-            label={devSyncing ? 'Syncing Snapshot...' : 'Sync v1.1 Dev Snapshot from PC'}
+            label={devSyncing ? 'Syncing Snapshot...' : 'Sync v1.2 Dev Snapshot from PC'}
             variant="primary"
             fullWidth
             disabled={devSyncing}

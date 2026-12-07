@@ -21,6 +21,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="route-results" />
         <Stack.Screen name="station-details" />
+        <Stack.Screen name="live-journey" />
       </Stack>
     </>
   );

@@ -397,6 +397,24 @@ export function RouteResultsView() {
   };
 
   const handleStartJourney = () => {
+    if (
+      !isDevPreviewMode &&
+      originStationId &&
+      destinationStationId &&
+      activeRoute &&
+      !activeRoute.isDevelopmentSample
+    ) {
+      router.push({
+        pathname: '/live-journey',
+        params: {
+          originStationId,
+          destinationStationId,
+          preference: selectedPreference.toUpperCase(),
+          routeId: activeRoute.id,
+        },
+      });
+      return;
+    }
     setJourneyStarted((prev) => !prev);
   };
 
@@ -724,11 +742,11 @@ export function RouteResultsView() {
         {activeRoute ? (
           <StartJourneyButton
             label={
-              journeyStarted
-                ? activeRoute.isDevelopmentSample
+              activeRoute.isDevelopmentSample
+                ? journeyStarted
                   ? 'End Preview'
-                  : 'End Guidance'
-                : 'Start Journey'
+                  : 'Start Preview'
+                : 'Start Live Journey'
             }
             onPress={handleStartJourney}
           />
