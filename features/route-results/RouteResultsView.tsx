@@ -12,7 +12,7 @@ import {
   RouteTimeline,
   StartJourneyButton,
 } from '@/components/journey';
-import { AppText, Badge, Card, Divider, PlaceholderBanner } from '@/components/ui';
+import { AppText, Badge, Button, Card, Divider, PlaceholderBanner } from '@/components/ui';
 import {
   DEV_PREFERENCE_DEFAULT_ROUTE_ID,
   DEV_SAMPLE_ROUTES,
@@ -28,6 +28,8 @@ import {
   evaluateSmartRoutes,
   sortEvaluatedRoutes,
 } from '@/services/routing/recommendation';
+import { subscribeToSnapshotChanges } from '@/services/storage/database';
+import { syncDevLanSnapshot } from '@/services/storage/devLanSnapshot';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type {
   DayType,
@@ -128,6 +130,15 @@ export function RouteResultsView() {
   const [resolvedOriginName, setResolvedOriginName] = useState<string | null>(null);
   const [resolvedDestinationName, setResolvedDestinationName] = useState<string | null>(null);
   const [destinationGates, setDestinationGates] = useState<StationGateRecord[]>([]);
+  const [syncingSnapshot, setSyncingSnapshot] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [snapshotReloadTick, setSnapshotReloadTick] = useState(0);
+
+  useEffect(() => {
+    return subscribeToSnapshotChanges(() => {
+      setSnapshotReloadTick((prev) => prev + 1);
+    });
+  }, []);
 
   useEffect(() => {
     if (isDevPreviewMode || !originStationId || !destinationStationId) {
@@ -159,7 +170,7 @@ export function RouteResultsView() {
     return () => {
       cancelled = true;
     };
-  }, [destinationStationId, isDevPreviewMode, originStationId]);
+  }, [destinationStationId, isDevPreviewMode, originStationId, snapshotReloadTick]);
 
   useEffect(() => {
     if (isDevPreviewMode) {
@@ -209,7 +220,24 @@ export function RouteResultsView() {
     return () => {
       cancelled = true;
     };
-  }, [destinationStationId, isDevPreviewMode, originStationId]);
+  }, [destinationStationId, isDevPreviewMode, originStationId, snapshotReloadTick]);
+
+  const handleSyncDevSnapshot = async () => {
+    setSyncingSnapshot(true);
+    setSyncError(null);
+    try {
+      await syncDevLanSnapshot();
+      setSnapshotReloadTick((prev) => prev + 1);
+    } catch (error: unknown) {
+      setSyncError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to download latest dev snapshot from PC.',
+      );
+    } finally {
+      setSyncingSnapshot(false);
+    }
+  };
 
   const offlineComputationResult = useMemo<{
     readonly routes: readonly RouteOptionViewModel[];
@@ -508,14 +536,42 @@ export function RouteResultsView() {
               description="Evaluating routes and fares from the local SQLite snapshot..."
             />
           ) : effectiveError || !activeRoute ? (
-            <PlaceholderBanner
-              tag="ROUTE UNAVAILABLE"
-              title="No Route Available"
-              description={
-                effectiveError ??
-                'No offline route could be calculated for the selected stations.'
-              }
-            />
+            <View style={{ gap: 12 }}>
+              <PlaceholderBanner
+                tag="ROUTE UNAVAILABLE"
+                title="No Route Available"
+                description={
+                  effectiveError ??
+                  'No offline route could be calculated for the selected stations.'
+                }
+              />
+              {__DEV__ &&
+              effectiveError &&
+              effectiveError.toLowerCase().includes('unpopulated interchange') ? (
+                <Card variant="subtle" style={{ gap: 10 }}>
+                  <AppText variant="caption" tone="secondary">
+                    Your device holds an older snapshot without populated cross-line
+                    interchanges. Sync the latest v1.1.0 dev snapshot from your PC:
+                  </AppText>
+                  <Button
+                    label={
+                      syncingSnapshot
+                        ? 'Syncing Latest Snapshot...'
+                        : 'Sync Latest Dev Snapshot from PC'
+                    }
+                    variant="primary"
+                    fullWidth
+                    disabled={syncingSnapshot}
+                    onPress={handleSyncDevSnapshot}
+                  />
+                  {syncError ? (
+                    <AppText variant="caption" tone="secondary">
+                      {`Error: ${syncError}`}
+                    </AppText>
+                  ) : null}
+                </Card>
+              ) : null}
+            </View>
           ) : (
             <View style={styles.mainContent}>
               <JourneySummary

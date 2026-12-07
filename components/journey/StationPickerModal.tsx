@@ -15,6 +15,10 @@ import { AppText, StationLineBadges } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import { getLocationIfAlreadyGranted } from '@/services/location/deviceLocation';
 import { findNearbyStations } from '@/services/location/nearbyStations';
+import {
+  rankFuzzyStationSearch,
+  type FuzzyStationCorpus,
+} from '@/services/stations/fuzzyMatcher';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type {
   BoardingNodeRecord,
@@ -55,11 +59,16 @@ export function StationPickerModal({
   const [lineMap, setLineMap] = useState<
     Map<string, { readonly lineIds: string[]; readonly lineCodes: string[] }>
   >(() => new Map());
+  const [corpus, setCorpus] = useState<FuzzyStationCorpus>({
+    stations: [],
+    aliases: [],
+    gates: [],
+    facilities: [],
+  });
   const [emptyStateRows, setEmptyStateRows] = useState<PickerRowItem[]>([]);
-  const [searchRows, setSearchRows] = useState<PickerRowItem[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Load boarding nodes, nearby (if granted), favorites, and default stations when modal opens
+  // Preload stations, boarding nodes, aliases, gates, facilities, nearby & favorites on open
   useEffect(() => {
     if (!visible) {
       return;
@@ -71,15 +80,32 @@ export function StationPickerModal({
 
     (async () => {
       try {
-        const [allStations, allNodes, favorites, grantedLocation] =
-          await Promise.all([
-            offlineTransitRepository.listAllStations(),
-            offlineTransitRepository.listAllBoardingNodes(),
-            expoUserDataRepository.listFavoriteStations().catch(() => []),
-            getLocationIfAlreadyGranted().catch(() => null),
-          ]);
+        const [
+          allStations,
+          allNodes,
+          allAliases,
+          allGates,
+          allFacilities,
+          favorites,
+          grantedLocation,
+        ] = await Promise.all([
+          offlineTransitRepository.listAllStations(),
+          offlineTransitRepository.listAllBoardingNodes(),
+          offlineTransitRepository.listAllStationAliases().catch(() => []),
+          offlineTransitRepository.listAllStationGates().catch(() => []),
+          offlineTransitRepository.listAllStationFacilities().catch(() => []),
+          expoUserDataRepository.listFavoriteStations().catch(() => []),
+          getLocationIfAlreadyGranted().catch(() => null),
+        ]);
 
         if (cancelled) return;
+
+        setCorpus({
+          stations: allStations,
+          aliases: allAliases,
+          gates: allGates,
+          facilities: allFacilities,
+        });
 
         const nextLineMap = new Map<
           string,
@@ -185,72 +211,23 @@ export function StationPickerModal({
     };
   }, [excludeStationId, visible]);
 
-  // Debounced search over station names, curated aliases, and gate landmarks
-  useEffect(() => {
-    if (!visible) {
-      return;
-    }
-
+  // Synchronous typo-tolerant fuzzy search over stations, aliases, gates & facilities
+  const searchRows = useMemo<PickerRowItem[]>(() => {
     const trimmed = query.trim();
-    if (trimmed.length === 0) {
-      setSearchRows([]);
-      return;
+    if (!trimmed) {
+      return [];
     }
-
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      Promise.all([
-        offlineTransitRepository.searchStations(trimmed, 25),
-        offlineTransitRepository.searchStationsByGateLandmark(trimmed, 15),
-      ])
-        .then(([stationMatches, landmarkMatches]) => {
-          if (cancelled) return;
-
-          const seenIds = new Set<string>();
-          const merged: PickerRowItem[] = [];
-
-          for (const stn of stationMatches) {
-            if (stn.stationId === excludeStationId || seenIds.has(stn.stationId)) {
-              continue;
-            }
-            seenIds.add(stn.stationId);
-            merged.push({
-              kind: 'station',
-              key: `match-${stn.stationId}`,
-              station: stn,
-            });
-          }
-
-          for (const lm of landmarkMatches) {
-            if (
-              lm.station.stationId === excludeStationId ||
-              seenIds.has(lm.station.stationId)
-            ) {
-              continue;
-            }
-            seenIds.add(lm.station.stationId);
-            merged.push({
-              kind: 'station',
-              key: `lm-${lm.station.stationId}`,
-              station: lm.station,
-              subtitle: `Near ${lm.gateName} · ${lm.landmark}`,
-            });
-          }
-
-          setSearchRows(merged);
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setSearchRows([]);
-          }
-        });
-    }, 80);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [excludeStationId, query, visible]);
+    const matches = rankFuzzyStationSearch(trimmed, corpus, {
+      excludeStationId,
+      limit: 30,
+    });
+    return matches.map((m) => ({
+      kind: 'station',
+      key: `fuzzy-${m.station.stationId}`,
+      station: m.station,
+      subtitle: m.matchSubtitle,
+    }));
+  }, [corpus, excludeStationId, query]);
 
   const activeData = useMemo(() => {
     return query.trim().length > 0 ? searchRows : emptyStateRows;

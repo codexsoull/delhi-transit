@@ -10,6 +10,7 @@ import {
   type GeoCoordinates,
 } from '../location/nearbyStations';
 import type { StationGateRecord } from '../storage/types';
+import { normalizeFuzzyTokens, scoreFuzzyTextMatch } from './fuzzyMatcher';
 
 export interface GateRecommendation {
   readonly gate: StationGateRecord;
@@ -27,24 +28,8 @@ export interface RecommendExitGatesOptions {
   readonly onlyAccessible?: boolean;
 }
 
-function normalizeTokens(raw: string): {
-  readonly normalized: string;
-  readonly tokens: readonly string[];
-} {
-  const normalized = raw
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!normalized) {
-    return { normalized: '', tokens: [] };
-  }
-  const tokens = normalized.split(' ').filter((token) => token.length >= 2);
-  return { normalized, tokens };
-}
-
 /**
- * Deterministically ranks a station's exit gates by landmark query match,
+ * Deterministically ranks a station's exit gates by typo-tolerant landmark match,
  * straight-line Haversine proximity to target coordinates, and accessibility.
  */
 export function recommendExitGates(
@@ -56,40 +41,24 @@ export function recommendExitGates(
     ? gates.filter((g) => g.isAccessible === true)
     : [...gates];
 
-  const { normalized: queryNorm, tokens: queryTokens } = normalizeTokens(
-    options?.destinationQuery ?? '',
-  );
+  const rawQuery = options?.destinationQuery ?? '';
+  const { normalized: queryNorm, tokens: queryTokens } =
+    normalizeFuzzyTokens(rawQuery);
   const hasQuery = queryNorm.length > 0 && queryTokens.length > 0;
   const targetCoords = options?.targetCoords ?? null;
 
   const scored = filteredGates.map((gate) => {
     const landmarkRaw = gate.landmark ?? '';
-    const { normalized: landmarkNorm, tokens: landmarkTokens } = normalizeTokens(
-      `${gate.gateName} ${landmarkRaw}`,
-    );
+    const searchTarget = `${gate.gateName} ${landmarkRaw}`.trim();
 
     let textScore = 0;
     const matchReasons: string[] = [];
 
-    if (hasQuery && landmarkNorm.length > 0) {
-      if (landmarkNorm.includes(queryNorm)) {
-        textScore += 100;
-      }
-
-      let matchedTokenCount = 0;
-      for (const qToken of queryTokens) {
-        const matched = landmarkTokens.some(
-          (lToken) => lToken === qToken || lToken.startsWith(qToken),
-        );
-        if (matched) {
-          textScore += 40;
-          matchedTokenCount += 1;
-        }
-      }
-
+    if (hasQuery && searchTarget.length > 0) {
+      textScore = scoreFuzzyTextMatch(rawQuery, searchTarget);
       if (textScore > 0 && landmarkRaw.trim().length > 0) {
         matchReasons.push(`Matches "${landmarkRaw.trim()}"`);
-      } else if (matchedTokenCount > 0) {
+      } else if (textScore > 0) {
         matchReasons.push(`Matches ${gate.gateName}`);
       }
     }

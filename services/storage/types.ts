@@ -164,6 +164,11 @@ export interface LandmarkStationMatch {
   readonly landmark: string;
 }
 
+export interface StationAliasRecord {
+  readonly stationId: string;
+  readonly aliasName: string;
+}
+
 export interface TransitRepository {
   getMetadata(): Promise<SnapshotMetadata | null>;
   searchStations(query: string, limit?: number): Promise<OfflineStationRecord[]>;
@@ -173,6 +178,9 @@ export interface TransitRepository {
   ): Promise<LandmarkStationMatch[]>;
   listAllStations(): Promise<OfflineStationRecord[]>;
   listAllBoardingNodes(): Promise<BoardingNodeRecord[]>;
+  listAllStationAliases(): Promise<StationAliasRecord[]>;
+  listAllStationGates(): Promise<StationGateRecord[]>;
+  listAllStationFacilities(): Promise<StationFacilityRecord[]>;
   getStationById(stationId: string): Promise<OfflineStationRecord | null>;
   getBoardingNodesByStation(stationId: string): Promise<BoardingNodeRecord[]>;
   getStationGates(stationId: string): Promise<StationGateRecord[]>;

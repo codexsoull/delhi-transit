@@ -18,6 +18,10 @@ import {
   subscribeToSnapshotChanges,
 } from '@/services/storage/database';
 import {
+  getDefaultDevLanManifestUrl,
+  syncDevLanSnapshot,
+} from '@/services/storage/devLanSnapshot';
+import {
   downloadAndInstallSnapshotOnDevice,
   getOfficialSnapshotManifestUrl,
 } from '@/services/storage/expoSnapshotAdapter';
@@ -57,7 +61,9 @@ export function ProfileSettingsView() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [devManifestUrl, setDevManifestUrl] = useState('');
+  const [devManifestUrl, setDevManifestUrl] = useState(() =>
+    __DEV__ ? getDefaultDevLanManifestUrl() : '',
+  );
 
   const refreshSnapshotState = useCallback(async () => {
     const next = await getActiveSnapshotState();
@@ -151,6 +157,32 @@ export function ProfileSettingsView() {
         error instanceof Error
           ? error.message
           : 'Failed to download or verify the local dev snapshot.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQuickLanSync = async () => {
+    setErrorMessage(null);
+    setBusy(true);
+    setStatusMessage(DOWNLOAD_STATE_LABELS.fetching_manifest);
+    try {
+      const result = await syncDevLanSnapshot({
+        onStateChange: (state) => setStatusMessage(DOWNLOAD_STATE_LABELS[state]),
+      });
+      setStatusMessage(
+        result.status === 'up_to_date'
+          ? `Snapshot ${result.metadata.datasetVersionId} is already up to date.`
+          : `Synced ${result.metadata.datasetVersionId} (${result.metadata.schemaVersion}).`,
+      );
+      await refreshSnapshotState();
+    } catch (error) {
+      setStatusMessage(null);
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Failed to sync LAN dev snapshot from PC.',
       );
     } finally {
       setBusy(false);
@@ -297,14 +329,24 @@ export function ProfileSettingsView() {
           </View>
           <Card variant="subtle">
             <AppText variant="caption" tone="secondary">
-              Paste a local LAN manifest URL compiled with Milestone 10A to test
-              SHA-256 verification and atomic SQLite installation on-device.
+              One-tap sync downloads and SHA-256 verifies the latest local preview
+              snapshot (`v1.1.0` gates, facilities, aliases, 2025 fares & interchanges)
+              directly from your PC.
             </AppText>
+
+            <Button
+              label={busy ? 'Syncing...' : 'Sync Latest Dev Snapshot from PC'}
+              variant="primary"
+              fullWidth
+              disabled={busy}
+              onPress={handleQuickLanSync}
+              style={{ marginTop: theme.spacing.md }}
+            />
 
             <TextInput
               value={devManifestUrl}
               onChangeText={setDevManifestUrl}
-              placeholder="http://192.168.1.x:8080/preview.manifest.json"
+              placeholder="http://192.168.1.x:8787/dev_lan.manifest.json"
               placeholderTextColor={theme.colors.textTertiary}
               autoCapitalize="none"
               autoCorrect={false}
@@ -323,8 +365,8 @@ export function ProfileSettingsView() {
 
             <View style={styles.devActionRow}>
               <Button
-                label={busy ? 'Verifying...' : 'Download & Verify'}
-                variant="primary"
+                label={busy ? 'Verifying...' : 'Download Custom URL'}
+                variant="secondary"
                 disabled={busy}
                 onPress={handleDevDownload}
                 style={styles.devActionButton}

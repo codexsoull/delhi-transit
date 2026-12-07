@@ -29,7 +29,7 @@ export function RouteHeader({
   const resolvedBadgeLabel = badgeLabel ?? (showDevBadge ? 'DEV' : null);
 
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, __DEV__ ? styles.devRightClearance : undefined]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Back"
@@ -102,6 +102,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  devRightClearance: {
+    paddingRight: 48,
   },
   iconButton: {
     width: 40,

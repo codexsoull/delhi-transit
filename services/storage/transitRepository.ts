@@ -11,6 +11,7 @@ import {
   type OfflineStationRecord,
   type OfflineTransitGraph,
   type SnapshotMetadata,
+  type StationAliasRecord,
   type StationDetailsRecord,
   type StationFacilityRecord,
   type StationGateRecord,
@@ -317,6 +318,75 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
        ORDER BY operator_id ASC, line_code ASC, sequence_order ASC, node_id ASC;`,
     );
     return rows.map(mapBoardingNodeRow);
+  }
+
+  async listAllStationAliases(): Promise<StationAliasRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_aliases';",
+    );
+    if (!tableExists) {
+      return [];
+    }
+
+    const rows = await handle.db.getAllAsync<{
+      station_id: string;
+      alias_name: string;
+    }>(
+      `SELECT station_id, alias_name
+       FROM station_aliases
+       ORDER BY station_id ASC, normalized_alias ASC;`,
+    );
+    return rows.map((row) => ({
+      stationId: row.station_id,
+      aliasName: row.alias_name,
+    }));
+  }
+
+  async listAllStationGates(): Promise<StationGateRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_gates';",
+    );
+    if (!tableExists) {
+      return [];
+    }
+
+    const rows = await handle.db.getAllAsync<StationGateRow>(
+      `SELECT gate_id, station_id, gate_name, landmark, latitude, longitude, is_accessible
+       FROM station_gates
+       ORDER BY station_id ASC, gate_name ASC, gate_id ASC;`,
+    );
+    return rows.map(mapStationGateRow);
+  }
+
+  async listAllStationFacilities(): Promise<StationFacilityRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_facilities';",
+    );
+    if (!tableExists) {
+      return [];
+    }
+
+    const rows = await handle.db.getAllAsync<StationFacilityRow>(
+      `SELECT station_id, has_parking, parking_details, raw_attributes_json
+       FROM station_facilities
+       ORDER BY station_id ASC;`,
+    );
+    return rows.map(mapStationFacilityRow);
   }
 
   async getStationById(stationId: string): Promise<OfflineStationRecord | null> {

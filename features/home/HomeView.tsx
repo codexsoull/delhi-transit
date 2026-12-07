@@ -28,6 +28,7 @@ import {
   getActiveSnapshotState,
   subscribeToSnapshotChanges,
 } from '@/services/storage/database';
+import { syncDevLanSnapshot } from '@/services/storage/devLanSnapshot';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type {
   OfflineStationRecord,
@@ -62,6 +63,8 @@ export function HomeView() {
   );
   const [locating, setLocating] = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
+  const [devSyncing, setDevSyncing] = useState(false);
+  const [devSyncError, setDevSyncError] = useState<string | null>(null);
 
   const computeNearby = useCallback(async (loc: LocationLookupResult) => {
     setLocationResult(loc);
@@ -141,7 +144,28 @@ export function HomeView() {
     }
   };
 
+  const handleQuickLanSync = async () => {
+    setDevSyncing(true);
+    setDevSyncError(null);
+    try {
+      await syncDevLanSnapshot();
+      await refreshHomeState();
+    } catch (error) {
+      setDevSyncError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to sync v1.1 dev snapshot from PC.',
+      );
+    } finally {
+      setDevSyncing(false);
+    }
+  };
+
   const isSnapshotReady = snapshotState?.status === 'ready';
+  const showDevUpgradeBanner =
+    __DEV__ &&
+    snapshotState !== null &&
+    (!isSnapshotReady || snapshotState.metadata.schemaVersion === '1.0.0');
 
   const handleWhereToPress = () => {
     if (!isSnapshotReady) {
@@ -199,6 +223,33 @@ export function HomeView() {
         />
       }
     >
+      {showDevUpgradeBanner ? (
+        <Card
+          variant="subtle"
+          style={{ marginBottom: theme.spacing.md, gap: 8 }}
+        >
+          <AppText variant="label" tone="accent">
+            DEV SNAPSHOT UPDATE AVAILABLE
+          </AppText>
+          <AppText variant="caption" tone="secondary">
+            Sync the latest v1.1.0 dev snapshot (2025 fares, interchanges, 595 gates,
+            225 station facilities & landmark aliases) from your PC.
+          </AppText>
+          <Button
+            label={devSyncing ? 'Syncing Snapshot...' : 'Sync v1.1 Dev Snapshot from PC'}
+            variant="primary"
+            fullWidth
+            disabled={devSyncing}
+            onPress={handleQuickLanSync}
+          />
+          {devSyncError ? (
+            <AppText variant="caption" tone="secondary">
+              {`Error: ${devSyncError}`}
+            </AppText>
+          ) : null}
+        </Card>
+      ) : null}
+
       {/* Hero Commuter Search Card */}
       <Card
         style={{

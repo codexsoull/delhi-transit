@@ -232,7 +232,7 @@ export function StationDetailsView() {
         ]}
       >
         {/* Header */}
-        <View style={styles.headerRow}>
+        <View style={[styles.headerRow, __DEV__ ? styles.devRightClearance : undefined]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back"
@@ -733,6 +733,9 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingTop: 16,
     paddingBottom: 12,
+  },
+  devRightClearance: {
+    paddingRight: 48,
   },
   iconButton: {
     width: 40,

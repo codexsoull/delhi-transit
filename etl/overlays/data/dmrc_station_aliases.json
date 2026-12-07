@@ -80,6 +80,20 @@
     { "raw_alias": "OKBS", "canonical_station_id": "161", "source_reference": "DMRC_GATE_CODE_161" },
     { "raw_alias": "RG-3", "canonical_station_id": "103", "source_reference": "DMRC_GATE_CODE_103_L3" },
     { "raw_alias": "TKDS", "canonical_station_id": "137", "source_reference": "DMRC_GATE_CODE_137" },
-    { "raw_alias": "WC 1", "canonical_station_id": "5", "source_reference": "DMRC_GATE_CODE_5_L1" }
+    { "raw_alias": "WC 1", "canonical_station_id": "5", "source_reference": "DMRC_GATE_CODE_5_L1" },
+    { "raw_alias": "Connaught Place", "canonical_station_id": "50", "source_reference": "DELHI_LANDMARK_ALIAS_50_CP" },
+    { "raw_alias": "CP", "canonical_station_id": "50", "source_reference": "DELHI_LANDMARK_ALIAS_50_CP_SHORT" },
+    { "raw_alias": "Palika Bazaar", "canonical_station_id": "50", "source_reference": "DELHI_LANDMARK_ALIAS_50_PALIKA" },
+    { "raw_alias": "India Gate", "canonical_station_id": "52", "source_reference": "DELHI_LANDMARK_ALIAS_52_INDIA_GATE" },
+    { "raw_alias": "Red Fort", "canonical_station_id": "160", "source_reference": "DELHI_LANDMARK_ALIAS_160_RED_FORT" },
+    { "raw_alias": "Old Delhi Railway Station", "canonical_station_id": "47", "source_reference": "DELHI_LANDMARK_ALIAS_47_DLI" },
+    { "raw_alias": "New Delhi Railway Station", "canonical_station_id": "49", "source_reference": "DELHI_LANDMARK_ALIAS_49_NDLS" },
+    { "raw_alias": "NDLS", "canonical_station_id": "49", "source_reference": "DELHI_LANDMARK_ALIAS_49_NDLS_CODE" },
+    { "raw_alias": "ISBT Kashmere Gate", "canonical_station_id": "8", "source_reference": "DELHI_LANDMARK_ALIAS_8_ISBT" },
+    { "raw_alias": "Airport T3", "canonical_station_id": "154", "source_reference": "DELHI_LANDMARK_ALIAS_154_T3" },
+    { "raw_alias": "Terminal 3 Airport", "canonical_station_id": "154", "source_reference": "DELHI_LANDMARK_ALIAS_154_T3_FULL" },
+    { "raw_alias": "Airport T1", "canonical_station_id": "191", "source_reference": "DELHI_LANDMARK_ALIAS_191_T1" },
+    { "raw_alias": "NSP", "canonical_station_id": "16", "source_reference": "DELHI_LANDMARK_ALIAS_16_NSP" },
+    { "raw_alias": "INA Market", "canonical_station_id": "56", "source_reference": "DELHI_LANDMARK_ALIAS_56_INA" }
   ]
 }

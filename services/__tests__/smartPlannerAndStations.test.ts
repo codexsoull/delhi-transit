@@ -15,6 +15,10 @@ import {
 } from '../routing/recommendation';
 import { NoRouteFoundError } from '../routing/types';
 import { parseStructuredFacilities } from '../stations/facilityParser';
+import {
+  rankFuzzyStationSearch,
+  scoreFuzzyTextMatch,
+} from '../stations/fuzzyMatcher';
 import { recommendExitGates } from '../stations/gateRecommender';
 import {
   SNAPSHOT_SCHEMA_VERSION,
@@ -367,6 +371,88 @@ registerTest('parseStructuredFacilities extracts Elevated/Underground, washroom 
   });
   assertEqual(corrupt.structureType, null, 'malformed JSON yields null structureType');
   assertEqual(corrupt.hasWashroom, null, 'malformed JSON yields null hasWashroom');
+});
+
+registerTest('Fuzzy matcher handles typos ("Cannaught place", "Palika bazaar", "janakpuri") & gate recommendations', () => {
+  assert(
+    scoreFuzzyTextMatch('Cannaught place', 'Connaught Place') > 0,
+    'Cannaught place matches Connaught Place with edit distance 1',
+  );
+  assert(
+    scoreFuzzyTextMatch('Palika bazaar', 'Radial road-1, Palika bazar') > 0,
+    'Palika bazaar matches Palika bazar',
+  );
+  assert(
+    scoreFuzzyTextMatch('janakpuri', 'Janak Puri West') > 0,
+    'collapsed spaces match Janak Puri',
+  );
+  assertEqual(
+    scoreFuzzyTextMatch('xqzwvut', 'Connaught Place'),
+    0,
+    'unrelated gibberish returns 0',
+  );
+
+  const stations: OfflineStationRecord[] = [
+    {
+      stationId: 'SYNTH_RC',
+      stationName: 'Synth Central Square',
+      normalizedName: 'synth central square',
+      latitude: 28.63,
+      longitude: 77.22,
+      operatorId: 'SYNTH_OP',
+    },
+    {
+      stationId: 'SYNTH_JP',
+      stationName: 'Synth West Puri',
+      normalizedName: 'synth west puri',
+      latitude: 28.62,
+      longitude: 77.08,
+      operatorId: 'SYNTH_OP',
+    },
+  ];
+  const aliases = [
+    { stationId: 'SYNTH_RC', aliasName: 'Connaught Place' },
+  ];
+  const gates: StationGateRecord[] = [
+    {
+      gateId: 'G_ODEAN',
+      stationId: 'SYNTH_RC',
+      gateName: 'Gate No. 3',
+      landmark: 'Carnival(Odean), D block',
+      latitude: 28.63,
+      longitude: 77.22,
+      isAccessible: false,
+    },
+    {
+      gateId: 'G_PALIKA',
+      stationId: 'SYNTH_RC',
+      gateName: 'Gate No. 6',
+      landmark: 'Janpath road, Palika bazar',
+      latitude: 28.63,
+      longitude: 77.22,
+      isAccessible: true,
+    },
+  ];
+
+  const searchHits = rankFuzzyStationSearch('Cannaught place', {
+    stations,
+    aliases,
+    gates,
+  });
+  assertEqual(searchHits.length, 1, 'typo query resolves 1 matching station');
+  assertEqual(searchHits[0]!.station.stationId, 'SYNTH_RC', 'matches alias station');
+  assert(
+    searchHits[0]!.matchSubtitle?.includes('Connaught Place') === true,
+    'exposes alias match subtitle',
+  );
+
+  const gateTypoMatch = recommendExitGates(gates, { destinationQuery: 'Palika bazaar' });
+  assertEqual(gateTypoMatch[0]!.gate.gateId, 'G_PALIKA', 'Palika bazaar recommends Gate No. 6');
+  assertEqual(gateTypoMatch[0]!.isRecommended, true, 'marked recommended');
+
+  const odeonMatch = recommendExitGates(gates, { destinationQuery: 'Odeon' });
+  assertEqual(odeonMatch[0]!.gate.gateId, 'G_ODEAN', 'Odeon matches Odean');
+  assertEqual(odeonMatch[0]!.isRecommended, true, 'marked recommended');
 });
 
 let passed = 0;
