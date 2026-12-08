@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AppText } from '@/components/ui';
@@ -6,11 +6,13 @@ import {
   getMetroLineToken,
   type MetroLineTokenId,
 } from '@/constants/metroLines';
+import { TABULAR_NUMS_STYLE } from '@/constants/theme';
 import { useTheme } from '@/hooks/useTheme';
 
 export interface JourneySummaryProps {
   durationLabel: string;
   fareLabel: string;
+  farePillLabel?: string | null;
   stopsLabel: string;
   changesLabel: string;
   walkDistanceLabel?: string | null;
@@ -18,60 +20,115 @@ export interface JourneySummaryProps {
   isRecommended?: boolean;
   recommendationReason?: string | null;
   highlightTags?: readonly string[];
+  onPressFare?: () => void;
+  farePanelOpen?: boolean;
 }
 
+/**
+ * Borderless editorial hero row for Route Results.
+ */
 export function JourneySummary({
   durationLabel,
   fareLabel,
+  farePillLabel,
   stopsLabel,
   changesLabel,
   walkDistanceLabel,
   lineRibbonIds,
   isRecommended = false,
   recommendationReason,
-  highlightTags,
+  onPressFare,
+  farePanelOpen = false,
 }: JourneySummaryProps) {
   const { theme } = useTheme();
+  const displayFarePill = farePillLabel ?? fareLabel;
 
-  const nonRecommendedTags = (highlightTags ?? []).filter(
-    (tag) => tag !== 'Recommended',
-  );
+  const metaParts: string[] = [stopsLabel, changesLabel];
+  if (walkDistanceLabel) {
+    metaParts.push(walkDistanceLabel);
+  }
 
   return (
     <View
-      accessibilityLabel={`Primary route summary: ${durationLabel}, ${fareLabel}, ${stopsLabel}, ${changesLabel}`}
+      accessibilityLabel={`Primary route summary: ${durationLabel}, ${displayFarePill}, ${stopsLabel}, ${changesLabel}`}
       style={[
-        styles.card,
-        {
-          backgroundColor: theme.colors.surfaceElevated,
-          borderColor: isRecommended
-            ? theme.colors.accent
-            : theme.colors.border,
-          borderRadius: theme.radii.lg,
-        },
+        styles.heroWrap,
+        { borderBottomColor: theme.colors.hairline },
       ]}
     >
-      {isRecommended ? (
-        <View
-          style={[
-            styles.recommendBanner,
-            {
-              backgroundColor: theme.colors.accentSoft,
-              borderRadius: theme.radii.sm,
-            },
-          ]}
-        >
-          <Ionicons name="checkmark-circle-outline" size={14} color={theme.colors.accentText} />
-          <AppText
-            variant="label"
-            style={[styles.recommendText, { color: theme.colors.accentText }]}
+      <View style={styles.heroTopRow}>
+        {/* Left: big tabular duration + quiet subtext */}
+        <View style={styles.durationCol}>
+          <Text
+            style={[
+              styles.heroDuration,
+              TABULAR_NUMS_STYLE,
+              { color: theme.colors.textPrimary },
+            ]}
           >
-            {recommendationReason
-              ? `SMART RECOMMENDED · ${recommendationReason}`
-              : 'SMART RECOMMENDED'}
+            {durationLabel}
+          </Text>
+          <AppText variant="caption" tone="secondary" tabular>
+            {metaParts.join(' · ')}
           </AppText>
+          {isRecommended && recommendationReason ? (
+            <AppText variant="caption" tone="tertiary" style={{ marginTop: 2 }}>
+              {recommendationReason}
+            </AppText>
+          ) : null}
         </View>
-      ) : null}
+
+        {/* Right: visibly tappable inline fare pill */}
+        {onPressFare ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Change fare payment or day type. Currently ${displayFarePill}`}
+            accessibilityState={{ expanded: farePanelOpen }}
+            onPress={onPressFare}
+            style={({ pressed }) => [
+              styles.farePillButton,
+              {
+                backgroundColor: pressed || farePanelOpen
+                  ? theme.colors.surfacePressed
+                  : theme.colors.surfaceElevated,
+                borderColor: farePanelOpen
+                  ? theme.colors.borderStrong
+                  : theme.colors.hairline,
+                borderRadius: theme.radii.pill,
+              },
+            ]}
+          >
+            <AppText
+              variant="labelLg"
+              tone="primary"
+              tabular
+              numberOfLines={1}
+            >
+              {displayFarePill}
+            </AppText>
+            <Ionicons
+              name={farePanelOpen ? 'chevron-up' : 'chevron-down'}
+              size={14}
+              color={theme.colors.textSecondary}
+            />
+          </Pressable>
+        ) : (
+          <View
+            style={[
+              styles.farePillButton,
+              {
+                backgroundColor: theme.colors.surfaceElevated,
+                borderColor: theme.colors.hairline,
+                borderRadius: theme.radii.pill,
+              },
+            ]}
+          >
+            <AppText variant="labelLg" tone="primary" tabular>
+              {displayFarePill}
+            </AppText>
+          </View>
+        )}
+      </View>
 
       {lineRibbonIds && lineRibbonIds.length > 0 ? (
         <View style={styles.ribbonRow}>
@@ -82,7 +139,7 @@ export function JourneySummary({
                 {idx > 0 ? (
                   <Ionicons
                     name="arrow-forward"
-                    size={13}
+                    size={12}
                     color={theme.colors.textTertiary}
                     style={styles.ribbonArrow}
                   />
@@ -97,7 +154,7 @@ export function JourneySummary({
                   ]}
                 >
                   <Text style={[styles.ribbonText, { color: token.textOnColor }]}>
-                    {`${token.label} Line`}
+                    {token.label}
                   </Text>
                 </View>
               </View>
@@ -105,115 +162,40 @@ export function JourneySummary({
           })}
         </View>
       ) : null}
-
-      {/* Primary Hero Metrics */}
-      <View style={styles.metricsGrid}>
-        <View style={styles.metricCell}>
-          <AppText variant="label" tone="tertiary">
-            DURATION
-          </AppText>
-          <AppText variant="display" tone="primary" style={styles.tabular}>
-            {durationLabel}
-          </AppText>
-        </View>
-
-        <View
-          style={[styles.divider, { backgroundColor: theme.colors.border }]}
-        />
-
-        <View style={styles.metricCell}>
-          <AppText variant="label" tone="tertiary">
-            FARE
-          </AppText>
-          <AppText variant="title" tone="primary" style={styles.tabular}>
-            {fareLabel}
-          </AppText>
-        </View>
-
-        <View
-          style={[styles.divider, { backgroundColor: theme.colors.border }]}
-        />
-
-        <View style={styles.metricCell}>
-          <AppText variant="label" tone="tertiary">
-            STOPS / XFER
-          </AppText>
-          <AppText variant="labelLg" tone="secondary" style={styles.tabular}>
-            {`${stopsLabel} · ${changesLabel}`}
-          </AppText>
-        </View>
-      </View>
-
-      {walkDistanceLabel || nonRecommendedTags.length > 0 ? (
-        <View
-          style={[styles.footerRow, { borderTopColor: theme.colors.border }]}
-        >
-          {walkDistanceLabel ? (
-            <View style={styles.walkInfo}>
-              <Ionicons
-                name="walk-outline"
-                size={14}
-                color={theme.colors.textSecondary}
-              />
-              <AppText variant="caption" tone="secondary" style={styles.tabular}>
-                {walkDistanceLabel}
-              </AppText>
-            </View>
-          ) : (
-            <View style={styles.walkInfo}>
-              <Ionicons
-                name="checkmark-circle-outline"
-                size={14}
-                color={theme.colors.statusPositive}
-              />
-              <AppText variant="caption" tone="secondary">
-                No interchange walk
-              </AppText>
-            </View>
-          )}
-
-          {nonRecommendedTags.length > 0 ? (
-            <View style={styles.tagRow}>
-              {nonRecommendedTags.slice(0, 2).map((tag) => (
-                <View
-                  key={tag}
-                  style={[
-                    styles.tagChip,
-                    {
-                      backgroundColor: theme.colors.surfaceContainer,
-                      borderRadius: theme.radii.pill,
-                    },
-                  ]}
-                >
-                  <AppText variant="label" tone="secondary">
-                    {tag}
-                  </AppText>
-                </View>
-              ))}
-            </View>
-          ) : null}
-        </View>
-      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderWidth: 1,
-    padding: 16,
-    gap: 14,
+  heroWrap: {
+    paddingBottom: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 12,
   },
-  recommendBanner: {
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  durationCol: {
+    flex: 1,
+    gap: 2,
+  },
+  heroDuration: {
+    fontSize: 32,
+    lineHeight: 36,
+    fontWeight: '700',
+    letterSpacing: -0.7,
+  },
+  farePillButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
+    gap: 5,
+    paddingHorizontal: 12,
     paddingVertical: 7,
-  },
-  recommendText: {
-    flex: 1,
-    fontWeight: '600',
+    borderWidth: StyleSheet.hairlineWidth,
+    marginTop: 2,
   },
   ribbonRow: {
     flexDirection: 'row',
@@ -226,55 +208,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   ribbonArrow: {
-    marginRight: 6,
+    marginRight: 5,
   },
   ribbonPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   ribbonText: {
-    fontSize: 12,
-    lineHeight: 15,
+    fontSize: 11.5,
+    lineHeight: 14,
     fontWeight: '700',
-  },
-  metricsGrid: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  metricCell: {
-    gap: 2,
-    flexShrink: 1,
-  },
-  divider: {
-    width: 1,
-    height: 32,
-  },
-  tabular: {
-    fontVariant: ['tabular-nums'],
-  },
-  footerRow: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 10,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  walkInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  tagRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  tagChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
   },
 });

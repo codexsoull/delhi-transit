@@ -19,7 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 
-import { AppText, Badge, Button, Card, Screen } from '@/components/ui';
+import { AppText, Button, Card, Divider, Screen } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import {
   enhanceWithGemini,
@@ -52,12 +52,31 @@ interface ChatMessage {
 }
 
 const STARTER_PROMPTS: readonly string[] = [
-  'Route from Rajiv Chowk to Botanical Garden',
-  'Which gate at Rajiv Chowk for Palika Bazaar?',
+  'Uttam Nagar East to India Gate',
+  'Fewest changes: Kashmere Gate to Hauz Khas',
+  'Best exit at Rajiv Chowk for Palika Bazaar',
   'First and last metro at Kashmere Gate',
-  'Route from Rajiv Chowk to Hauz Khas avoiding Yellow line',
   'Nearest metro station near me',
 ];
+
+function summarizeFactsStrip(facts: AssistantResponse['facts']): string | null {
+  if (facts.length === 0) return null;
+  const preferredKeys = ['Est. Time', 'Changes', 'Fare (Mon–Sat)', 'Fare (Sun / Holiday)', 'Recommended Exit', 'Lines', 'Parking', 'Closest'];
+  const picked: string[] = [];
+  for (const key of preferredKeys) {
+    const match = facts.find((f) => f.label === key);
+    if (match) {
+      picked.push(match.value);
+    }
+    if (picked.length >= 3) break;
+  }
+  if (picked.length === 0) {
+    for (const f of facts.slice(0, 3)) {
+      picked.push(`${f.label}: ${f.value}`);
+    }
+  }
+  return picked.join(' · ');
+}
 
 function maskApiKey(key: string): string {
   const trimmed = key.trim();
@@ -304,20 +323,37 @@ export function AssistantView() {
 
   return (
     <Screen
-      title="Ask AI"
-      subtitle="Offline-first metro assistant"
+      title="Ask"
+      compactHeader
       scrollable={false}
       headerRight={
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Toggle AI mode and Gemini key settings"
           onPress={() => setShowSettings((prev) => !prev)}
-          style={styles.headerAction}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.modeHeaderBtn,
+            {
+              backgroundColor: pressed
+                ? theme.colors.surfacePressed
+                : 'transparent',
+            },
+          ]}
         >
-          <Badge
-            label={geminiEnabled ? 'GEMINI + OFFLINE' : 'OFFLINE AI'}
-            tone={geminiEnabled ? 'accent' : 'neutral'}
+          <View
+            style={[
+              styles.modeDot,
+              {
+                backgroundColor: geminiEnabled
+                  ? theme.colors.statusPositive
+                  : theme.colors.textTertiary,
+              },
+            ]}
           />
+          <AppText variant="caption" tone="secondary" style={{ fontWeight: '500' }}>
+            {geminiEnabled ? 'Gemini' : 'Offline'}
+          </AppText>
         </Pressable>
       }
       contentStyle={styles.screenContent}
@@ -333,12 +369,12 @@ export function AssistantView() {
             style={{ marginBottom: theme.spacing.md, gap: theme.spacing.sm }}
           >
             <View style={styles.settingsHeader}>
-              <View style={{ flex: 1 }}>
-                <AppText variant="bodyMedium">Optional Online Gemini Mode</AppText>
+              <View style={{ flex: 1, gap: 2 }}>
+                <AppText variant="bodyMedium">Optional Gemini mode</AppText>
                 <AppText variant="caption" tone="secondary">
                   {geminiEnabled && savedApiKey
-                    ? `Active (${maskApiKey(savedApiKey)}). Replies still verify all routes, fares & timings offline first.`
-                    : 'Currently 100% offline. Optionally add a personal Gemini API key to rephrase grounded answers more naturally online.'}
+                    ? `Active (${maskApiKey(savedApiKey)}). Routes, fares, and timings stay verified offline.`
+                    : 'Runs 100% offline. Add a personal Gemini key to rephrase replies when online.'}
                 </AppText>
               </View>
             </View>
@@ -347,7 +383,7 @@ export function AssistantView() {
               <TextInput
                 value={apiKeyDraft}
                 onChangeText={setApiKeyDraft}
-                placeholder="Paste Gemini API key (optional)"
+                placeholder="Paste Gemini API key"
                 placeholderTextColor={theme.colors.textTertiary}
                 secureTextEntry
                 autoCapitalize="none"
@@ -356,8 +392,8 @@ export function AssistantView() {
                   styles.keyInput,
                   {
                     color: theme.colors.textPrimary,
-                    backgroundColor: theme.colors.surfaceContainer,
-                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.hairline,
                     borderRadius: theme.radii.sm,
                   },
                 ]}
@@ -375,12 +411,8 @@ export function AssistantView() {
               </AppText>
               {geminiEnabled ? (
                 <Pressable onPress={handleClearApiKey} hitSlop={8}>
-                  <AppText
-                    variant="caption"
-                    tone="accent"
-                    style={{ fontWeight: '600' }}
-                  >
-                    Remove Key
+                  <AppText variant="caption" tone="primary" style={{ fontWeight: '600' }}>
+                    Remove key
                   </AppText>
                 </Pressable>
               ) : null}
@@ -390,7 +422,7 @@ export function AssistantView() {
 
         {!isSnapshotReady ? (
           <Card variant="subtle">
-            <AppText variant="section">Assistant Awaits Snapshot</AppText>
+            <AppText variant="section">Metro data required</AppText>
             <AppText
               variant="caption"
               tone="secondary"
@@ -400,7 +432,7 @@ export function AssistantView() {
               }}
             >
               {providerError ??
-                'Install or load offline metro data in Settings to look up routes, fares, exit gates, and schedules.'}
+                'Download offline metro data in Settings to ask about routes, fares, exits, and timings.'}
             </AppText>
             <Button
               label="Open Settings"
@@ -418,63 +450,52 @@ export function AssistantView() {
               showsVerticalScrollIndicator={false}
             >
               {messages.length === 0 ? (
-                <View style={{ gap: theme.spacing.md }}>
-                  <Card variant="subtle" style={{ gap: theme.spacing.xs }}>
-                    <AppText variant="bodyMedium">
-                      Grounded Offline Metro Assistant
-                    </AppText>
-                    <AppText variant="caption" tone="secondary">
-                      Every route, shortest-path fare, exit gate, timing, and parking
-                      detail is computed strictly from your active offline snapshot —
-                      never guessed. Works completely underground.
-                    </AppText>
-                  </Card>
+                <View style={{ gap: theme.spacing.md, paddingTop: 4 }}>
+                  <AppText variant="caption" tone="secondary">
+                    Ask about routes, fares, exit gates, schedules, or stations near you.
+                  </AppText>
 
-                  <View style={{ gap: theme.spacing.sm }}>
-                    <AppText variant="label" tone="tertiary">
-                      TRY ASKING
+                  <View>
+                    <AppText
+                      variant="label"
+                      tone="tertiary"
+                      style={{ marginBottom: 8 }}
+                    >
+                      EXAMPLES
                     </AppText>
+                    <Divider />
                     {STARTER_PROMPTS.map((prompt) => (
-                      <Pressable
-                        key={prompt}
-                        accessibilityRole="button"
-                        onPress={() => sendQuery(prompt)}
-                        style={({ pressed }) => [
-                          styles.starterChip,
-                          {
-                            backgroundColor: pressed
-                              ? theme.colors.surfaceContainerHigh
-                              : theme.colors.surfaceContainer,
-                            borderColor: theme.colors.border,
-                            borderRadius: theme.radii.md,
-                          },
-                        ]}
-                      >
-                        <Ionicons
-                          name="chatbubble-outline"
-                          size={15}
-                          color={theme.colors.textSecondary}
-                        />
-                        <AppText
-                          variant="caption"
-                          tone="primary"
-                          style={{ flex: 1 }}
+                      <View key={prompt}>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => sendQuery(prompt)}
+                          style={({ pressed }) => [
+                            styles.starterRow,
+                            {
+                              backgroundColor: pressed
+                                ? theme.colors.surfacePressed
+                                : 'transparent',
+                            },
+                          ]}
                         >
-                          {prompt}
-                        </AppText>
-                        <Ionicons
-                          name="arrow-forward"
-                          size={14}
-                          color={theme.colors.textTertiary}
-                        />
-                      </Pressable>
+                          <AppText variant="body" tone="primary" style={{ flex: 1 }}>
+                            {prompt}
+                          </AppText>
+                          <Ionicons
+                            name="arrow-forward"
+                            size={15}
+                            color={theme.colors.textTertiary}
+                          />
+                        </Pressable>
+                        <Divider />
+                      </View>
                     ))}
                   </View>
                 </View>
               ) : (
                 <>
                   <View style={styles.transcriptToolbar}>
-                    <AppText variant="caption" tone="tertiary">
+                    <AppText variant="caption" tone="tertiary" tabular>
                       {`${messages.length} message${messages.length === 1 ? '' : 's'}`}
                     </AppText>
                     <Pressable
@@ -482,12 +503,8 @@ export function AssistantView() {
                       onPress={() => setMessages([])}
                       hitSlop={8}
                     >
-                      <AppText
-                        variant="caption"
-                        tone="accent"
-                        style={{ fontWeight: '600' }}
-                      >
-                        Clear chat
+                      <AppText variant="caption" tone="secondary" style={{ fontWeight: '500' }}>
+                        Clear
                       </AppText>
                     </Pressable>
                   </View>
@@ -500,15 +517,12 @@ export function AssistantView() {
                           style={[
                             styles.userBubble,
                             {
-                              backgroundColor: theme.colors.primaryAction,
+                              backgroundColor: theme.colors.surfaceElevated,
                               borderRadius: theme.radii.lg,
                             },
                           ]}
                         >
-                          <AppText
-                            variant="body"
-                            style={{ color: theme.colors.onPrimaryAction }}
-                          >
+                          <AppText variant="body" tone="primary">
                             {msg.text}
                           </AppText>
                         </View>
@@ -516,58 +530,23 @@ export function AssistantView() {
                     }
 
                     const resp = msg.response;
+                    const stripText = resp ? summarizeFactsStrip(resp.facts) : null;
                     return (
-                      <Card
-                        key={msg.id}
-                        style={[
-                          styles.assistantCard,
-                          { gap: theme.spacing.sm },
-                        ]}
-                      >
-                        <View style={styles.bubbleHeader}>
-                          <Badge
-                            label={
-                              resp?.usedGemini
-                                ? 'OFFLINE + GEMINI'
-                                : 'OFFLINE SNAPSHOT'
-                            }
-                            tone={resp?.usedGemini ? 'accent' : 'neutral'}
-                          />
-                        </View>
-
+                      <View key={msg.id} style={styles.assistantTurn}>
                         <AppText variant="body" tone="primary">
                           {msg.text}
                         </AppText>
 
-                        {resp && resp.facts.length > 0 ? (
+                        {stripText ? (
                           <View
                             style={[
-                              styles.factsBox,
-                              {
-                                backgroundColor: theme.colors.surfaceContainer,
-                                borderColor: theme.colors.border,
-                                borderRadius: theme.radii.sm,
-                              },
+                              styles.summaryStrip,
+                              { borderColor: theme.colors.hairline },
                             ]}
                           >
-                            {resp.facts.map((fact) => (
-                              <View key={`${fact.label}:${fact.value}`} style={styles.factRow}>
-                                <AppText
-                                  variant="caption"
-                                  tone="tertiary"
-                                  style={styles.factLabel}
-                                >
-                                  {fact.label}
-                                </AppText>
-                                <AppText
-                                  variant="caption"
-                                  tone="primary"
-                                  style={styles.factValue}
-                                >
-                                  {fact.value}
-                                </AppText>
-                              </View>
-                            ))}
+                            <AppText variant="caption" tone="secondary" tabular>
+                              {stripText}
+                            </AppText>
                           </View>
                         ) : null}
 
@@ -579,42 +558,29 @@ export function AssistantView() {
                                 accessibilityRole="button"
                                 onPress={() => handleActionPress(action)}
                                 style={({ pressed }) => [
-                                  styles.actionChip,
-                                  {
-                                    backgroundColor: pressed
-                                      ? theme.colors.surfaceContainerHigh
-                                      : theme.colors.accentSoft,
-                                    borderColor: theme.colors.borderStrong,
-                                    borderRadius: theme.radii.pill,
-                                  },
+                                  styles.inlineAction,
+                                  { opacity: pressed ? 0.6 : 1 },
                                 ]}
                               >
                                 <AppText
                                   variant="caption"
-                                  tone="accent"
+                                  tone="primary"
                                   style={{ fontWeight: '600' }}
                                 >
-                                  {action.label}
+                                  {`${action.label} →`}
                                 </AppText>
-                                <Ionicons
-                                  name="arrow-forward"
-                                  size={12}
-                                  color={theme.colors.accent}
-                                />
                               </Pressable>
                             ))}
                           </View>
                         ) : null}
-                      </Card>
+                      </View>
                     );
                   })}
 
                   {thinking ? (
-                    <Card variant="subtle" style={{ alignSelf: 'flex-start' }}>
-                      <AppText variant="caption" tone="secondary">
-                        Checking offline snapshot...
-                      </AppText>
-                    </Card>
+                    <AppText variant="caption" tone="tertiary">
+                      Checking offline data...
+                    </AppText>
                   ) : null}
                 </>
               )}
@@ -624,8 +590,8 @@ export function AssistantView() {
               style={[
                 styles.composerBar,
                 {
-                  borderColor: theme.colors.border,
-                  backgroundColor: theme.colors.surfaceContainer,
+                  borderColor: theme.colors.hairline,
+                  backgroundColor: theme.colors.surfaceElevated,
                   borderRadius: theme.radii.lg,
                 },
               ]}
@@ -651,18 +617,18 @@ export function AssistantView() {
                       draft.trim().length === 0 || thinking
                         ? theme.colors.surfaceContainerHigh
                         : pressed
-                          ? theme.colors.primaryAction
-                          : theme.colors.accent,
+                          ? theme.colors.primaryActionPressed
+                          : theme.colors.primaryActionBg,
                   },
                 ]}
               >
                 <Ionicons
                   name="send"
-                  size={16}
+                  size={15}
                   color={
                     draft.trim().length === 0 || thinking
                       ? theme.colors.textTertiary
-                      : theme.colors.onPrimaryAction
+                      : theme.colors.primaryActionText
                   }
                 />
               </Pressable>
@@ -682,8 +648,18 @@ const styles = StyleSheet.create({
   flexContainer: {
     flex: 1,
   },
-  headerAction: {
-    alignSelf: 'flex-start',
+  modeHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  modeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   settingsHeader: {
     flexDirection: 'row',
@@ -697,7 +673,7 @@ const styles = StyleSheet.create({
   },
   keyInput: {
     flex: 1,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 10,
     paddingVertical: 8,
     fontSize: 13,
@@ -711,16 +687,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   chatContent: {
-    gap: 12,
+    gap: 16,
     paddingBottom: 16,
   },
-  starterChip: {
+  starterRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    borderWidth: 1,
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 2,
   },
   transcriptToolbar: {
     flexDirection: 'row',
@@ -730,54 +706,33 @@ const styles = StyleSheet.create({
   },
   userBubble: {
     alignSelf: 'flex-end',
-    maxWidth: '86%',
+    maxWidth: '84%',
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
-  assistantCard: {
+  assistantTurn: {
     alignSelf: 'stretch',
+    gap: 8,
+    paddingRight: 12,
   },
-  bubbleHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  factsBox: {
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 6,
-  },
-  factRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  factLabel: {
-    flexShrink: 0,
-  },
-  factValue: {
-    flex: 1,
-    textAlign: 'right',
-    fontWeight: '500',
+  summaryStrip: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 7,
   },
   actionsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 16,
     paddingTop: 2,
   },
-  actionChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderWidth: 1,
+  inlineAction: {
+    paddingVertical: 4,
   },
   composerBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingLeft: 14,
     paddingRight: 6,
     paddingVertical: 6,
@@ -790,9 +745,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   sendButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },

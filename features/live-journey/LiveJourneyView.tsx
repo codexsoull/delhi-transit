@@ -13,7 +13,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   AppText,
-  Badge,
   Button,
   Card,
   Divider,
@@ -253,47 +252,22 @@ export function LiveJourneyView() {
     [plan],
   );
 
-  const trackingBadge = useMemo(() => {
+  const provenanceSubtitle = useMemo(() => {
     if (!gpsEnabled) {
-      return {
-        label: 'MANUAL STEPPER',
-        tone: 'neutral' as const,
-        description:
-          gpsPermissionDenied
-            ? 'GPS permission denied — tap "Passed Next Stop" as you travel underground.'
-            : 'Manual mode active — tap "Passed Next Stop" to track stops and trigger alerts.',
-      };
+      return gpsPermissionDenied
+        ? 'Estimated progress · Schedule (location off)'
+        : 'Estimated progress · Schedule';
     }
     if (gpsState === 'WEAK_SIGNAL') {
-      return {
-        label: 'WEAK GPS / UNDERGROUND',
-        tone: 'neutral' as const,
-        description:
-          'Weak GPS accuracy (>250 m, typical underground). Tap "Passed Next Stop" manually.',
-      };
+      return 'Estimated progress · Underground';
     }
     if (gpsState === 'OFF_ROUTE') {
-      return {
-        label: 'OFF CORRIDOR · MANUAL',
-        tone: 'neutral' as const,
-        description:
-          'Your device GPS is >1.5 km from this metro corridor. Use manual step buttons to preview or follow offline.',
-      };
+      return 'Estimated progress · Schedule (away from corridor)';
     }
     if (gpsState === 'GPS_LOCKED' || gpsState === 'GPS_IN_TRANSIT') {
-      return {
-        label: 'GPS-ESTIMATED',
-        tone: 'accent' as const,
-        description:
-          'Estimated via on-device GPS proximity — not live DMRC train telemetry.',
-      };
+      return 'Estimated progress · GPS';
     }
-    return {
-      label: 'LOCATING CORRIDOR...',
-      tone: 'neutral' as const,
-      description:
-        'Acquiring on-device GPS estimate (manual stop stepping works anytime).',
-    };
+    return 'Estimated progress · Locating';
   }, [gpsEnabled, gpsPermissionDenied, gpsState]);
 
   const currentCp = plan?.checkpoints[currentIndex] ?? null;
@@ -342,9 +316,9 @@ export function LiveJourneyView() {
               styles.iconButton,
               {
                 backgroundColor: pressed
-                  ? theme.colors.surfaceContainerHigh
-                  : theme.colors.surfaceContainer,
-                borderColor: theme.colors.border,
+                  ? theme.colors.surfacePressed
+                  : theme.colors.surfaceElevated,
+                borderColor: theme.colors.hairline,
               },
             ]}
           >
@@ -352,27 +326,27 @@ export function LiveJourneyView() {
           </Pressable>
 
           <View style={styles.headerText}>
-            <AppText variant="label" tone="accent">
-              LIVE JOURNEY ASSISTANT
-            </AppText>
             <AppText variant="section" tone="primary" numberOfLines={1}>
               {plan
                 ? `${plan.originStationName} → ${plan.destinationStationName}`
                 : 'Loading journey...'}
             </AppText>
+            <AppText variant="caption" tone="secondary" numberOfLines={1}>
+              {provenanceSubtitle}
+            </AppText>
           </View>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="End live journey"
+            accessibilityLabel="End live guidance"
             onPress={handleEndJourney}
             style={({ pressed }) => [
               styles.endChip,
               {
                 backgroundColor: pressed
-                  ? theme.colors.surfaceContainerHigh
-                  : theme.colors.surfaceContainer,
-                borderColor: theme.colors.borderStrong,
+                  ? theme.colors.surfacePressed
+                  : theme.colors.surfaceElevated,
+                borderColor: theme.colors.hairline,
                 borderRadius: theme.radii.pill,
               },
             ]}
@@ -390,19 +364,19 @@ export function LiveJourneyView() {
         >
           {loading ? (
             <PlaceholderBanner
-              tag="LIVE JOURNEY"
-              title="Preparing Station Checkpoints"
-              description="Building ordered stops and interchange guidance from your offline snapshot..."
+              tag="LIVE GUIDANCE"
+              title="Preparing Stops"
+              description="Building ordered stations and transfer guidance..."
             />
           ) : error || !plan || !currentCp ? (
             <PlaceholderBanner
-              tag="LIVE JOURNEY UNAVAILABLE"
+              tag="UNAVAILABLE"
               title="Cannot Start Live Guidance"
-              description={error ?? 'No active route checkpoints available.'}
+              description={error ?? 'No route checkpoints available.'}
             />
           ) : (
             <>
-              {/* Active "Never Miss Your Stop" Alert Banner */}
+              {/* Active Stop Alert Banner (semantic colors reserved strictly for alerts) */}
               {activeAlert ? (
                 <View
                   style={[
@@ -426,7 +400,7 @@ export function LiveJourneyView() {
                         ? 'checkmark-circle'
                         : 'notifications'
                     }
-                    size={22}
+                    size={20}
                     color={
                       activeAlert.kind === 'ARRIVED_DESTINATION'
                         ? theme.colors.successText
@@ -464,23 +438,30 @@ export function LiveJourneyView() {
                 </View>
               ) : null}
 
-              {/* Tracking Honesty & Controls Card */}
-              <Card variant="subtle" style={styles.trackingCard}>
-                <View style={styles.trackingTopRow}>
-                  <Badge label={trackingBadge.label} tone={trackingBadge.tone} />
+              {/* Calm Tracking & Alert Controls Surface */}
+              <View
+                style={[
+                  styles.controlsSurface,
+                  {
+                    backgroundColor: theme.colors.surfaceElevated,
+                    borderRadius: theme.radii.md,
+                  },
+                ]}
+              >
+                <View style={styles.controlsChipsRow}>
                   <Pressable
                     accessibilityRole="switch"
                     accessibilityState={{ checked: gpsEnabled }}
                     onPress={() => setGpsEnabled((prev) => !prev)}
                     style={[
-                      styles.toggleChip,
+                      styles.settingChip,
                       {
                         backgroundColor: gpsEnabled
-                          ? theme.colors.accentSoft
-                          : theme.colors.surfaceContainer,
+                          ? theme.colors.primaryActionBg
+                          : theme.colors.surface,
                         borderColor: gpsEnabled
-                          ? theme.colors.accent
-                          : theme.colors.borderStrong,
+                          ? 'transparent'
+                          : theme.colors.hairline,
                         borderRadius: theme.radii.pill,
                       },
                     ]}
@@ -490,39 +471,23 @@ export function LiveJourneyView() {
                       size={13}
                       color={
                         gpsEnabled
-                          ? theme.colors.accentText
+                          ? theme.colors.primaryActionText
                           : theme.colors.textSecondary
                       }
                     />
                     <AppText
-                      variant="label"
+                      variant="caption"
                       style={{
                         color: gpsEnabled
-                          ? theme.colors.accentText
+                          ? theme.colors.primaryActionText
                           : theme.colors.textSecondary,
+                        fontWeight: '600',
                       }}
                     >
-                      {gpsEnabled ? 'GPS: ON' : 'GPS: OFF'}
+                      {gpsEnabled ? 'GPS on' : 'GPS off'}
                     </AppText>
                   </Pressable>
-                </View>
 
-                <AppText variant="caption" tone="secondary">
-                  {trackingBadge.description}
-                </AppText>
-                {nearestGpsHint ? (
-                  <AppText variant="caption" tone="tertiary">
-                    {nearestGpsHint}
-                  </AppText>
-                ) : null}
-
-                {/* "Never Miss Your Stop" Alert Settings */}
-                <View
-                  style={[
-                    styles.alertSettingsRow,
-                    { borderTopColor: theme.colors.border },
-                  ]}
-                >
                   <Pressable
                     accessibilityRole="switch"
                     accessibilityState={{ checked: vibrationEnabled }}
@@ -531,11 +496,11 @@ export function LiveJourneyView() {
                       styles.settingChip,
                       {
                         backgroundColor: vibrationEnabled
-                          ? theme.colors.surfaceContainerHigh
-                          : theme.colors.surfaceContainer,
+                          ? theme.colors.primaryActionBg
+                          : theme.colors.surface,
                         borderColor: vibrationEnabled
-                          ? theme.colors.primaryAction
-                          : theme.colors.border,
+                          ? 'transparent'
+                          : theme.colors.hairline,
                         borderRadius: theme.radii.pill,
                       },
                     ]}
@@ -547,68 +512,80 @@ export function LiveJourneyView() {
                           : 'notifications-off-outline'
                       }
                       size={13}
-                      color={theme.colors.textPrimary}
+                      color={
+                        vibrationEnabled
+                          ? theme.colors.primaryActionText
+                          : theme.colors.textSecondary
+                      }
                     />
-                    <AppText variant="label" tone="primary">
-                      {vibrationEnabled ? 'Vibrate Alert: ON' : 'Vibrate: OFF'}
+                    <AppText
+                      variant="caption"
+                      style={{
+                        color: vibrationEnabled
+                          ? theme.colors.primaryActionText
+                          : theme.colors.textSecondary,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {vibrationEnabled ? 'Vibrate on' : 'Vibrate off'}
                     </AppText>
                   </Pressable>
 
-                  <View style={styles.leadGroup}>
-                    {([1, 2] as const).map((stops) => {
-                      const active = alertLeadStops === stops;
-                      return (
-                        <Pressable
-                          key={stops}
-                          accessibilityRole="radio"
-                          accessibilityState={{ selected: active }}
-                          onPress={() => setAlertLeadStops(stops)}
-                          style={[
-                            styles.settingChip,
-                            {
-                              backgroundColor: active
-                                ? theme.colors.surfaceContainerHigh
-                                : theme.colors.surfaceContainer,
-                              borderColor: active
-                                ? theme.colors.primaryAction
-                                : theme.colors.border,
-                              borderRadius: theme.radii.pill,
-                            },
-                          ]}
+                  {([1, 2] as const).map((stops) => {
+                    const active = alertLeadStops === stops;
+                    return (
+                      <Pressable
+                        key={stops}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: active }}
+                        onPress={() => setAlertLeadStops(stops)}
+                        style={[
+                          styles.settingChip,
+                          {
+                            backgroundColor: active
+                              ? theme.colors.surface
+                              : 'transparent',
+                            borderColor: active
+                              ? theme.colors.borderStrong
+                              : theme.colors.hairline,
+                            borderRadius: theme.radii.pill,
+                          },
+                        ]}
+                      >
+                        <AppText
+                          variant="caption"
+                          tone={active ? 'primary' : 'secondary'}
+                          tabular
                         >
-                          <AppText
-                            variant="label"
-                            tone={active ? 'primary' : 'secondary'}
-                          >
-                            {stops === 1 ? '1 stop before' : '2 stops before'}
-                          </AppText>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
+                          {stops === 1 ? '1 stop alert' : '2 stops alert'}
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
                 </View>
-              </Card>
+
+                {nearestGpsHint ? (
+                  <AppText variant="caption" tone="tertiary" tabular>
+                    {nearestGpsHint}
+                  </AppText>
+                ) : null}
+              </View>
 
               {/* Hero Current Progress Card */}
-              <Card
-                style={[
-                  styles.heroCard,
-                  { backgroundColor: theme.colors.surfaceElevated },
-                ]}
-              >
+              <Card style={styles.heroCard}>
                 <View style={styles.progressHeader}>
-                  <AppText variant="label" tone="tertiary" style={styles.tabular}>
-                    {`STOP ${currentIndex + 1} OF ${totalCheckpoints} · ${stopsRemaining} REMAINING`}
+                  <AppText variant="caption" tone="secondary" tabular>
+                    {`Stop ${currentIndex + 1} of ${totalCheckpoints} · ${stopsRemaining} remaining`}
                   </AppText>
-                  <AppText variant="label" tone="accent" style={styles.tabular}>
-                    {stopsRemaining === 0 ? 'Arrived' : `~${remainingMinutes} min left`}
+                  <AppText variant="labelLg" tone="primary" tabular>
+                    {stopsRemaining === 0 ? 'Arrived' : `~${remainingMinutes} min`}
                   </AppText>
                 </View>
 
                 <View
                   style={[
                     styles.progressTrack,
-                    { backgroundColor: theme.colors.surfaceContainerHigh },
+                    { backgroundColor: theme.colors.surfaceElevated },
                   ]}
                 >
                   <View
@@ -648,63 +625,57 @@ export function LiveJourneyView() {
                 <Divider />
 
                 <View style={styles.nextStationRow}>
-                  <AppText variant="caption" tone="tertiary">
-                    {nextCp ? 'NEXT UPCOMING STOP' : 'FINAL DESTINATION REACHED'}
+                  <AppText variant="label" tone="tertiary">
+                    {nextCp ? 'NEXT STOP' : 'DESTINATION REACHED'}
                   </AppText>
                   <AppText variant="bodyMedium" tone="primary">
                     {nextCp ? nextCp.stationName : currentCp.stationName}
                   </AppText>
                 </View>
 
-                {/* Manual Stop Stepper Buttons (Essential Underground) */}
+                {/* Manual Underground Resync Stepper */}
                 <View style={styles.stepperRow}>
                   <Button
-                    label="← Prev Stop"
+                    label="Prev"
                     variant="secondary"
                     disabled={currentIndex === 0}
                     onPress={() => handleStep(-1)}
-                    style={styles.stepperBtn}
+                    style={styles.prevBtn}
                   />
                   <Button
-                    label={
-                      currentIndex >= totalCheckpoints - 1
-                        ? 'At Destination'
-                        : 'Passed Next Stop →'
-                    }
+                    label={nextCp ? `I'm at ${nextCp.stationName}` : 'At destination'}
                     variant="primary"
                     disabled={currentIndex >= totalCheckpoints - 1}
                     onPress={() => handleStep(1)}
-                    style={styles.stepperBtn}
+                    style={styles.nextBtn}
                   />
                 </View>
               </Card>
 
-              {/* Highlighted Interchange Direction Card */}
+              {/* Single-Surface Upcoming Interchange Notice */}
               {upcomingInterchange && upcomingInterchange.transfer ? (
-                <Card
+                <View
                   style={[
-                    styles.interchangeCard,
+                    styles.interchangeNotice,
                     {
-                      borderColor: theme.colors.accent,
-                      backgroundColor: theme.colors.accentSoft,
+                      backgroundColor: theme.colors.surfaceElevated,
+                      borderColor: theme.colors.hairline,
+                      borderRadius: theme.radii.md,
                     },
                   ]}
                 >
                   <View style={styles.interchangeHeader}>
                     <Ionicons
                       name="swap-horizontal"
-                      size={18}
-                      color={theme.colors.accentText}
+                      size={17}
+                      color={theme.colors.textPrimary}
                     />
-                    <AppText
-                      variant="labelLg"
-                      style={{ color: theme.colors.accentText, flex: 1 }}
-                    >
+                    <AppText variant="labelLg" tone="primary" style={{ flex: 1 }}>
                       {upcomingInterchange.index === currentIndex
-                        ? `Change Line Now at ${upcomingInterchange.stationName}`
-                        : `Upcoming Interchange · ${upcomingInterchange.stationName} (${
+                        ? `Change line now at ${upcomingInterchange.stationName}`
+                        : `Interchange at ${upcomingInterchange.stationName} · ${
                             upcomingInterchange.index - currentIndex
-                          } stop${upcomingInterchange.index - currentIndex === 1 ? '' : 's'})`}
+                          } stop${upcomingInterchange.index - currentIndex === 1 ? '' : 's'}`}
                     </AppText>
                   </View>
 
@@ -714,7 +685,7 @@ export function LiveJourneyView() {
                       lineCodes={[upcomingInterchange.transfer.toLineCode]}
                       compact
                     />
-                    <AppText variant="caption" tone="primary" style={{ flex: 1 }}>
+                    <AppText variant="caption" tone="secondary" tabular style={{ flex: 1 }}>
                       {`${upcomingInterchange.transfer.toDirectionLabel} · ~${Math.max(
                         1,
                         Math.round(upcomingInterchange.transfer.walkDurationSec / 60),
@@ -723,17 +694,17 @@ export function LiveJourneyView() {
                   </View>
 
                   {upcomingInterchange.transfer.requiresNewTicket ? (
-                    <AppText variant="caption" tone="primary" style={{ fontWeight: '600' }}>
-                      Separate ticket / unpaid AFC gate transfer required here.
+                    <AppText variant="caption" tone="warning">
+                      Separate ticket required at transfer gate.
                     </AppText>
                   ) : null}
-                </Card>
+                </View>
               ) : null}
 
-              {/* Exit Gate Handoff CTA when near or at destination */}
+              {/* Exit Gate CTA near destination */}
               {destinationStationId && stopsRemaining <= 2 ? (
                 <Button
-                  label={`Which Gate Should I Exit From at ${plan.destinationStationName}?`}
+                  label={`Exit gates at ${plan.destinationStationName}`}
                   variant="secondary"
                   fullWidth
                   onPress={() =>
@@ -748,40 +719,38 @@ export function LiveJourneyView() {
                 />
               ) : null}
 
-              {/* Ordered Journey Spine */}
+              {/* Flat Hairline Ordered Journey Stops */}
               <View>
                 <AppText
                   variant="label"
                   tone="tertiary"
                   style={{ marginBottom: 8 }}
                 >
-                  {`JOURNEY CHECKPOINTS (${totalCheckpoints})`}
+                  ROUTE STOPS
                 </AppText>
-                <Card padding="none">
-                  {plan.checkpoints.map((cp, idx) => {
-                    const isPassed = cp.index < currentIndex;
-                    const isCurrent = cp.index === currentIndex;
-                    const lineColor = getMetroLineToken(
-                      resolveMetroLineTokenId(cp.lineCode, cp.lineId),
-                    ).color;
+                <Divider />
+                {plan.checkpoints.map((cp) => {
+                  const isPassed = cp.index < currentIndex;
+                  const isCurrent = cp.index === currentIndex;
+                  const lineColor = getMetroLineToken(
+                    resolveMetroLineTokenId(cp.lineCode, cp.lineId),
+                  ).color;
 
-                    return (
+                  return (
+                    <View key={`${cp.stationId}-${cp.index}`}>
                       <Pressable
-                        key={`${cp.stationId}-${cp.index}`}
                         accessibilityRole="button"
-                        accessibilityLabel={`Jump to checkpoint ${cp.stationName}`}
+                        accessibilityLabel={`Jump to ${cp.stationName}`}
                         onPress={() => setCurrentIndex(cp.index)}
                         style={({ pressed }) => [
                           styles.cpRow,
                           {
-                            borderTopWidth: idx > 0 ? StyleSheet.hairlineWidth : 0,
-                            borderTopColor: theme.colors.border,
                             backgroundColor: isCurrent
-                              ? theme.colors.accentSoft
+                              ? theme.colors.surfaceElevated
                               : pressed
                                 ? theme.colors.surfacePressed
                                 : 'transparent',
-                            opacity: isPassed ? 0.58 : 1,
+                            opacity: isPassed ? 0.52 : 1,
                           },
                         ]}
                       >
@@ -790,43 +759,43 @@ export function LiveJourneyView() {
                             styles.cpDot,
                             {
                               borderColor: lineColor,
-                              backgroundColor: isCurrent
+                              backgroundColor: isCurrent || isPassed
                                 ? lineColor
-                                : isPassed
-                                  ? lineColor
-                                  : theme.colors.surface,
+                                : theme.colors.background,
                             },
                           ]}
                         />
                         <View style={styles.cpBody}>
                           <AppText
                             variant="bodyMedium"
-                            tone={isCurrent ? 'accent' : 'primary'}
+                            tone="primary"
+                            style={{ fontWeight: isCurrent ? '600' : '500' }}
                             numberOfLines={1}
                           >
                             {cp.stationName}
                           </AppText>
                           {cp.role === 'INTERCHANGE' && cp.transfer ? (
-                            <AppText variant="caption" tone="accent">
-                              {`Transfer to ${cp.transfer.toLineCode} Line`}
+                            <AppText variant="caption" tone="secondary">
+                              {`Transfer to ${cp.transfer.toLineCode}`}
                             </AppText>
                           ) : cp.role === 'ORIGIN' ? (
                             <AppText variant="caption" tone="tertiary">
-                              Board here
+                              Origin
                             </AppText>
                           ) : cp.role === 'DESTINATION' ? (
                             <AppText variant="caption" tone="tertiary">
-                              Final destination
+                              Destination
                             </AppText>
                           ) : null}
                         </View>
-                        <AppText variant="caption" tone="tertiary" style={styles.tabular}>
+                        <AppText variant="caption" tone="tertiary" tabular>
                           {`+${Math.round(cp.cumulativeDurationSec / 60)}m`}
                         </AppText>
                       </Pressable>
-                    );
-                  })}
-                </Card>
+                      <Divider />
+                    </View>
+                  );
+                })}
               </View>
             </>
           )}
@@ -850,35 +819,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingTop: 16,
-    paddingBottom: 12,
+    paddingTop: 12,
+    paddingBottom: 10,
   },
   devRightClearance: {
     paddingRight: 48,
   },
   iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 1,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   headerText: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
   endChip: {
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderWidth: 1,
+    paddingVertical: 7,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    paddingTop: 6,
+    paddingTop: 4,
     paddingBottom: 32,
     gap: 16,
   },
@@ -886,55 +855,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
-    borderWidth: 1.5,
+    borderWidth: 1,
     padding: 14,
   },
   alertBody: {
     flex: 1,
     gap: 3,
   },
-  trackingCard: {
+  controlsSurface: {
+    padding: 10,
     gap: 8,
   },
-  trackingTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  toggleChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderWidth: 1,
-  },
-  alertSettingsRow: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 10,
-    marginTop: 2,
+  controlsChipsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
   },
   settingChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderWidth: 1,
-  },
-  leadGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   heroCard: {
-    gap: 14,
+    gap: 12,
   },
   progressHeader: {
     flexDirection: 'row',
@@ -962,17 +909,22 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   nextStationRow: {
-    gap: 3,
+    gap: 2,
   },
   stepperRow: {
     flexDirection: 'row',
     gap: 10,
+    marginTop: 2,
   },
-  stepperBtn: {
+  prevBtn: {
+    minWidth: 88,
+  },
+  nextBtn: {
     flex: 1,
   },
-  interchangeCard: {
-    borderWidth: 1.5,
+  interchangeNotice: {
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 14,
     gap: 8,
   },
   interchangeHeader: {
@@ -983,21 +935,18 @@ const styles = StyleSheet.create({
   cpRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: 6,
     paddingVertical: 11,
     gap: 12,
   },
   cpDot: {
-    width: 11,
-    height: 11,
-    borderRadius: 5.5,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
     borderWidth: 2.5,
   },
   cpBody: {
     flex: 1,
     gap: 2,
-  },
-  tabular: {
-    fontVariant: ['tabular-nums'],
   },
 });

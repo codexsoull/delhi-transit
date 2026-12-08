@@ -12,7 +12,7 @@ import {
   RouteTimeline,
   StartJourneyButton,
 } from '@/components/journey';
-import { AppText, Badge, Button, Card, Divider, PlaceholderBanner } from '@/components/ui';
+import { AppText, Button, Divider, PlaceholderBanner } from '@/components/ui';
 import {
   DEV_PREFERENCE_DEFAULT_ROUTE_ID,
   DEV_SAMPLE_ROUTES,
@@ -121,6 +121,7 @@ export function RouteResultsView() {
   const [dayType, setDayType] = useState<DayType>(
     () => getTodayIsoAndDayType().dayType,
   );
+  const [farePanelOpen, setFarePanelOpen] = useState(false);
   const [journeyStarted, setJourneyStarted] = useState(false);
   const [isBookmarked, setIsBookmarked] = useState(false);
 
@@ -451,7 +452,7 @@ export function RouteResultsView() {
               }
               onBack={handleBack}
               showDevBadge={activeRoute?.isDevelopmentSample ?? isDevPreviewMode}
-              badgeLabel={activeRoute?.verificationBadgeLabel}
+              badgeLabel={undefined}
               showBookmark={canBookmarkRoute}
               isBookmarked={isBookmarked}
               onToggleBookmark={handleToggleBookmark}
@@ -462,101 +463,13 @@ export function RouteResultsView() {
               selectedId={selectedPreference}
               onSelect={handleSelectPreference}
             />
-
-            {!isDevPreviewMode && snapshotData !== null ? (
-              <View style={styles.fareControlsRow}>
-                <View style={styles.farePillGroup} accessibilityRole="radiogroup">
-                  {PAYMENT_OPTIONS.map((option) => {
-                    const isSelected = paymentMethod === option.id;
-                    return (
-                      <Pressable
-                        key={option.id}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: isSelected }}
-                        onPress={() => setPaymentMethod(option.id)}
-                        style={({ pressed }) => [
-                          styles.farePill,
-                          {
-                            borderRadius: theme.radii.pill,
-                            backgroundColor: isSelected
-                              ? theme.colors.surfaceContainerHigh
-                              : pressed
-                                ? theme.colors.surfaceContainerHigh
-                                : theme.colors.surfaceContainer,
-                            borderColor: isSelected
-                              ? theme.colors.primaryAction
-                              : theme.colors.border,
-                          },
-                        ]}
-                      >
-                        <AppText
-                          variant="caption"
-                          style={{
-                            color: isSelected
-                              ? theme.colors.textPrimary
-                              : theme.colors.textSecondary,
-                            fontWeight: isSelected ? '600' : '500',
-                          }}
-                        >
-                          {option.label}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <View style={styles.farePillGroup} accessibilityRole="radiogroup">
-                  {DAY_TYPE_OPTIONS.map((option) => {
-                    const isSelected = dayType === option.id;
-                    return (
-                      <Pressable
-                        key={option.id}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: isSelected }}
-                        onPress={() => setDayType(option.id)}
-                        style={({ pressed }) => [
-                          styles.farePill,
-                          {
-                            borderRadius: theme.radii.pill,
-                            backgroundColor: isSelected
-                              ? theme.colors.surfaceContainerHigh
-                              : pressed
-                                ? theme.colors.surfaceContainerHigh
-                                : theme.colors.surfaceContainer,
-                            borderColor: isSelected
-                              ? theme.colors.primaryAction
-                              : theme.colors.border,
-                          },
-                        ]}
-                      >
-                        <AppText
-                          variant="caption"
-                          style={{
-                            color: isSelected
-                              ? theme.colors.textPrimary
-                              : theme.colors.textSecondary,
-                            fontWeight: isSelected ? '600' : '500',
-                          }}
-                        >
-                          {option.label}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                <AppText variant="caption" tone="tertiary" style={{ width: '100%' }}>
-                  Fare is charged on the shortest route between your stations, so it
-                  stays the same whichever route you ride.
-                </AppText>
-              </View>
-            ) : null}
           </View>
 
           {offlineLoading ? (
             <PlaceholderBanner
               tag="OFFLINE ROUTING"
-              title="Calculating Offline Route"
-              description="Evaluating routes and fares from the local SQLite snapshot..."
+              title="Calculating Route"
+              description="Finding routes and fares from offline metro data..."
             />
           ) : effectiveError || !activeRoute ? (
             <View style={{ gap: 12 }}>
@@ -565,21 +478,29 @@ export function RouteResultsView() {
                 title="No Route Available"
                 description={
                   effectiveError ??
-                  'No offline route could be calculated for the selected stations.'
+                  'No offline route could be found for these stations.'
                 }
               />
               {__DEV__ &&
               effectiveError &&
               effectiveError.toLowerCase().includes('unpopulated interchange') ? (
-                <Card variant="subtle" style={{ gap: 10 }}>
+                <View
+                  style={[
+                    styles.devSyncBox,
+                    {
+                      backgroundColor: theme.colors.surfaceElevated,
+                      borderRadius: theme.radii.md,
+                    },
+                  ]}
+                >
                   <AppText variant="caption" tone="secondary">
-                    Your device holds an older snapshot without populated cross-line
-                    interchanges. Sync the latest v1.1.0 dev snapshot from your PC:
+                    Your device holds older data without cross-line transfers.
+                    Sync the latest dev bundle from your PC:
                   </AppText>
                   <Button
                     label={
                       syncingSnapshot
-                        ? 'Syncing Latest Snapshot...'
+                        ? 'Syncing Snapshot...'
                         : 'Sync Latest Dev Snapshot from PC'
                     }
                     variant="primary"
@@ -592,55 +513,165 @@ export function RouteResultsView() {
                       {`Error: ${syncError}`}
                     </AppText>
                   ) : null}
-                </Card>
+                </View>
               ) : null}
             </View>
           ) : (
             <View style={styles.mainContent}>
-              <JourneySummary
-                durationLabel={activeRoute.durationLabel}
-                fareLabel={activeRoute.fareLabel}
-                stopsLabel={activeRoute.stopsLabel}
-                changesLabel={activeRoute.changesLabel}
-                walkDistanceLabel={activeRoute.walkDistanceLabel}
-                lineRibbonIds={activeRoute.lineRibbonIds}
-                isRecommended={activeRoute.isRecommended}
-                recommendationReason={activeRoute.recommendationReason}
-                highlightTags={activeRoute.highlightTags}
-              />
+              <View>
+                <JourneySummary
+                  durationLabel={activeRoute.durationLabel}
+                  fareLabel={activeRoute.fareLabel}
+                  farePillLabel={
+                    activeRoute.fareLabel.startsWith('₹')
+                      ? `${activeRoute.fareLabel} · ${paymentMethod === 'SMART_CARD' ? 'Card' : 'Token'}`
+                      : activeRoute.fareLabel
+                  }
+                  stopsLabel={activeRoute.stopsLabel}
+                  changesLabel={activeRoute.changesLabel}
+                  walkDistanceLabel={activeRoute.walkDistanceLabel}
+                  lineRibbonIds={activeRoute.lineRibbonIds}
+                  isRecommended={activeRoute.isRecommended}
+                  recommendationReason={activeRoute.recommendationReason}
+                  highlightTags={activeRoute.highlightTags}
+                  farePanelOpen={farePanelOpen}
+                  onPressFare={
+                    !isDevPreviewMode && snapshotData !== null
+                      ? () => setFarePanelOpen((prev) => !prev)
+                      : undefined
+                  }
+                />
+
+                {farePanelOpen && !isDevPreviewMode && snapshotData !== null ? (
+                  <View
+                    style={[
+                      styles.fareDrawer,
+                      {
+                        backgroundColor: theme.colors.surfaceElevated,
+                        borderColor: theme.colors.hairline,
+                        borderRadius: theme.radii.md,
+                      },
+                    ]}
+                  >
+                    <View style={styles.fareDrawerRow}>
+                      <AppText variant="label" tone="tertiary">
+                        TICKET
+                      </AppText>
+                      <View style={styles.farePillGroup} accessibilityRole="radiogroup">
+                        {PAYMENT_OPTIONS.map((option) => {
+                          const isSelected = paymentMethod === option.id;
+                          return (
+                            <Pressable
+                              key={option.id}
+                              accessibilityRole="radio"
+                              accessibilityState={{ selected: isSelected }}
+                              onPress={() => setPaymentMethod(option.id)}
+                              style={[
+                                styles.farePill,
+                                {
+                                  borderRadius: theme.radii.pill,
+                                  backgroundColor: isSelected
+                                    ? theme.colors.primaryActionBg
+                                    : theme.colors.surface,
+                                  borderColor: isSelected
+                                    ? 'transparent'
+                                    : theme.colors.hairline,
+                                },
+                              ]}
+                            >
+                              <AppText
+                                variant="caption"
+                                style={{
+                                  color: isSelected
+                                    ? theme.colors.primaryActionText
+                                    : theme.colors.textSecondary,
+                                  fontWeight: isSelected ? '600' : '500',
+                                }}
+                              >
+                                {option.label}
+                              </AppText>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    <View style={styles.fareDrawerRow}>
+                      <AppText variant="label" tone="tertiary">
+                        DAY
+                      </AppText>
+                      <View style={styles.farePillGroup} accessibilityRole="radiogroup">
+                        {DAY_TYPE_OPTIONS.map((option) => {
+                          const isSelected = dayType === option.id;
+                          return (
+                            <Pressable
+                              key={option.id}
+                              accessibilityRole="radio"
+                              accessibilityState={{ selected: isSelected }}
+                              onPress={() => setDayType(option.id)}
+                              style={[
+                                styles.farePill,
+                                {
+                                  borderRadius: theme.radii.pill,
+                                  backgroundColor: isSelected
+                                    ? theme.colors.primaryActionBg
+                                    : theme.colors.surface,
+                                  borderColor: isSelected
+                                    ? 'transparent'
+                                    : theme.colors.hairline,
+                                },
+                              ]}
+                            >
+                              <AppText
+                                variant="caption"
+                                style={{
+                                  color: isSelected
+                                    ? theme.colors.primaryActionText
+                                    : theme.colors.textSecondary,
+                                  fontWeight: isSelected ? '600' : '500',
+                                }}
+                              >
+                                {option.label}
+                              </AppText>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    <AppText variant="caption" tone="tertiary">
+                      Calculated on shortest route between these stations.
+                    </AppText>
+                  </View>
+                ) : null}
+              </View>
 
               <RouteTimeline steps={activeRoute.steps} />
 
-              {/* Destination Exit Gates Quick Card */}
+              {/* Destination Exit Gates — Hairline Section */}
               {!isDevPreviewMode && destinationStationId && destinationGates.length > 0 ? (
-                <Card variant="subtle">
-                  <View style={styles.gatesHeader}>
-                    <View style={styles.gatesTitleRow}>
-                      <Ionicons
-                        name="exit-outline"
-                        size={16}
-                        color={theme.colors.accent}
-                      />
-                      <AppText variant="labelLg" tone="primary">
-                        {`Exit Gates · ${activeRoute.destinationLabel}`}
-                      </AppText>
-                    </View>
-                    <Badge label={`${destinationGates.length} GATES`} tone="neutral" />
-                  </View>
-
-                  <View style={styles.gatesPreviewList}>
-                    {destinationGates.slice(0, 2).map((gate, idx) => (
-                      <View key={gate.gateId}>
-                        {idx > 0 ? <Divider style={{ marginVertical: 8 }} /> : null}
+                <View style={styles.sectionBlock}>
+                  <AppText
+                    variant="label"
+                    tone="tertiary"
+                    style={styles.sectionEyebrow}
+                  >
+                    {`EXIT GATES · ${activeRoute.destinationLabel.toUpperCase()}`}
+                  </AppText>
+                  <Divider />
+                  {destinationGates.slice(0, 2).map((gate) => (
+                    <View key={gate.gateId}>
+                      <View style={styles.gateLineRow}>
                         <AppText variant="bodyMedium" tone="primary">
                           {gate.gateName}
                         </AppText>
                         <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                          {gate.landmark ?? 'No landmark recorded'}
+                          {gate.landmark ?? 'Landmark unavailable'}
                         </AppText>
                       </View>
-                    ))}
-                  </View>
+                      <Divider />
+                    </View>
+                  ))}
 
                   <Pressable
                     accessibilityRole="button"
@@ -655,70 +686,46 @@ export function RouteResultsView() {
                       })
                     }
                     style={({ pressed }) => [
-                      styles.gateRecommenderCta,
-                      {
-                        backgroundColor: pressed
-                          ? theme.colors.surfaceContainerHigh
-                          : theme.colors.accentSoft,
-                        borderRadius: theme.radii.md,
-                      },
+                      styles.gateFinderRow,
+                      { opacity: pressed ? 0.65 : 1 },
                     ]}
                   >
-                    <Ionicons
-                      name="compass-outline"
-                      size={16}
-                      color={theme.colors.accentText}
-                    />
-                    <AppText
-                      variant="caption"
-                      style={{
-                        color: theme.colors.accentText,
-                        fontWeight: '600',
-                        flex: 1,
-                      }}
-                    >
-                      Which Gate Should I Exit From?
+                    <AppText variant="bodyMedium" tone="primary" style={{ flex: 1 }}>
+                      Which gate should I exit from?
                     </AppText>
                     <Ionicons
                       name="chevron-forward"
                       size={16}
-                      color={theme.colors.accentText}
+                      color={theme.colors.textTertiary}
                     />
                   </Pressable>
-                </Card>
+                  <Divider />
+                </View>
               ) : null}
 
               {alternativeRoutes.length > 0 ? (
-                <View
-                  style={[
-                    styles.alternativesSection,
-                    { borderTopColor: theme.colors.border },
-                  ]}
-                >
+                <View style={styles.sectionBlock}>
                   <AppText
                     variant="label"
-                    tone="secondary"
-                    style={styles.alternativesTitle}
+                    tone="tertiary"
+                    style={styles.sectionEyebrow}
                   >
-                    OTHER ROUTES ({alternativeRoutes.length})
+                    OTHER ROUTES
                   </AppText>
-
-                  <Card padding="none">
-                    <View style={styles.alternativesCardInner}>
-                      {alternativeRoutes.map((route, index) => (
-                        <AlternativeRouteCard
-                          key={route.id}
-                          durationLabel={route.durationLabel}
-                          fareLabel={route.fareLabel}
-                          descriptor={route.alternativeSummaryDescriptor}
-                          lineRibbonIds={route.lineRibbonIds}
-                          highlightTags={route.highlightTags}
-                          showTopDivider={index > 0}
-                          onPress={() => handleSelectAlternative(route.id)}
-                        />
-                      ))}
-                    </View>
-                  </Card>
+                  <Divider />
+                  {alternativeRoutes.map((route, index) => (
+                    <AlternativeRouteCard
+                      key={route.id}
+                      durationLabel={route.durationLabel}
+                      fareLabel={route.fareLabel}
+                      descriptor={route.alternativeSummaryDescriptor}
+                      lineRibbonIds={route.lineRibbonIds}
+                      highlightTags={route.highlightTags}
+                      showTopDivider={index > 0}
+                      onPress={() => handleSelectAlternative(route.id)}
+                    />
+                  ))}
+                  <Divider />
                 </View>
               ) : null}
 
@@ -727,18 +734,29 @@ export function RouteResultsView() {
                   style={[
                     styles.journeyFeedback,
                     {
-                      backgroundColor: theme.colors.surfaceContainer,
-                      borderColor: theme.colors.border,
+                      backgroundColor: theme.colors.surfaceElevated,
+                      borderColor: theme.colors.hairline,
                       borderRadius: theme.radii.md,
                     },
                   ]}
                 >
                   <AppText variant="caption" tone="secondary">
                     {activeRoute.isDevelopmentSample
-                      ? 'Development preview: offline static journey guidance will follow the active SQLite snapshot once installed.'
-                      : 'Offline step-by-step guidance active (static schedule & interchange estimates; live train tracking is not claimed).'}
+                      ? 'Development preview: offline static journey guidance follows installed metro data.'
+                      : 'Offline step-by-step guidance active (static schedule & transfer estimates).'}
                   </AppText>
                 </View>
+              ) : null}
+
+              {snapshotData &&
+              snapshotData.graph.metadata.verificationStatus !== 'verified' ? (
+                <AppText
+                  variant="caption"
+                  tone="tertiary"
+                  style={styles.provenanceFootnote}
+                >
+                  Preview transfer estimates — subject to station verification.
+                </AppText>
               ) : null}
             </View>
           )}
@@ -751,7 +769,7 @@ export function RouteResultsView() {
                 ? journeyStarted
                   ? 'End Preview'
                   : 'Start Preview'
-                : 'Start Live Journey'
+                : 'Start Live Guidance'
             }
             onPress={handleStartJourney}
           />
@@ -775,19 +793,28 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingTop: 16,
+    paddingTop: 12,
     paddingBottom: 16,
-    gap: 24,
+    gap: 18,
   },
   headerBlock: {
-    gap: 12,
+    gap: 8,
   },
-  fareControlsRow: {
+  devSyncBox: {
+    padding: 14,
+    gap: 10,
+  },
+  fareDrawer: {
+    marginTop: 12,
+    padding: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+  },
+  fareDrawerRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
   },
   farePillGroup: {
     flexDirection: 'row',
@@ -798,49 +825,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     minHeight: 28,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
   mainContent: {
-    gap: 24,
+    gap: 22,
   },
-  gatesHeader: {
+  sectionBlock: {
+    paddingTop: 4,
+  },
+  sectionEyebrow: {
+    marginBottom: 8,
+  },
+  gateLineRow: {
+    paddingVertical: 11,
+    gap: 2,
+  },
+  gateFinderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    marginBottom: 10,
-  },
-  gatesTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flex: 1,
-  },
-  gatesPreviewList: {
-    marginBottom: 12,
-  },
-  gateRecommenderCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  alternativesSection: {
-    borderTopWidth: 1,
-    paddingTop: 16,
-  },
-  alternativesTitle: {
-    marginBottom: 10,
-  },
-  alternativesCardInner: {
-    paddingHorizontal: 14,
+    paddingVertical: 13,
+    gap: 12,
   },
   journeyFeedback: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
     paddingVertical: 12,
+  },
+  provenanceFootnote: {
+    paddingTop: 4,
   },
 });

@@ -14,10 +14,10 @@ import type {
  */
 
 export const ROUTE_PREFERENCE_OPTIONS: readonly RoutePreferenceOption[] = [
-  { id: 'smart', label: 'Smart' },
+  { id: 'smart', label: 'Best' },
   { id: 'fastest', label: 'Fastest' },
-  { id: 'fewest_changes', label: 'Min Changes' },
-  { id: 'least_walk', label: 'Least Walk' },
+  { id: 'fewest_changes', label: 'Fewest transfers' },
+  { id: 'least_walk', label: 'Least walk' },
 ] as const;
 
 export const DEV_SAMPLE_ROUTES: readonly RouteOptionViewModel[] = [

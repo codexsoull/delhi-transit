@@ -148,7 +148,7 @@ export function StationPickerModal({
                 kind: 'station',
                 key: `nearby-${item.station.stationId}`,
                 station: item.station,
-                subtitle: `${item.formattedDistance} away (GPS)`,
+                subtitle: `${item.formattedDistance} away`,
               });
             }
           }

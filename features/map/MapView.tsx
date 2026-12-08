@@ -9,7 +9,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 
-import { AppText, Badge, Button, Card, Screen } from '@/components/ui';
+import { AppText, Button, Card, Divider, Screen } from '@/components/ui';
 import { getMetroLineColor } from '@/constants/metroLines';
 import { NetworkMapCanvas } from '@/features/map/NetworkMapCanvas';
 import { PlaceExitFinder } from '@/features/map/PlaceExitFinder';
@@ -126,18 +126,12 @@ export function MapView() {
   return (
     <Screen
       title="Map"
-      subtitle="Offline network map, lines & exit finder"
+      compactHeader
       scrollable={!isMapCanvasMode}
       contentStyle={
         isMapCanvasMode
           ? { flex: 1, paddingBottom: theme.spacing.md }
           : undefined
-      }
-      headerRight={
-        <Badge
-          label={isSnapshotReady ? `${lines.length} LINES` : 'NO SNAPSHOT'}
-          tone={isSnapshotReady ? 'accent' : 'neutral'}
-        />
       }
     >
       {!isSnapshotReady ? (
@@ -360,110 +354,115 @@ export function MapView() {
                 ]}
               />
 
-              <Card padding="none">
-                {filteredStations.length === 0 ? (
-                  <View style={styles.emptyFilter}>
-                    <AppText variant="caption" tone="tertiary">
-                      No stations on this line match &quot;{filterQuery}&quot;.
-                    </AppText>
-                  </View>
-                ) : (
-                  filteredStations.map((stn, idx) => {
+              {filteredStations.length === 0 ? (
+                <View style={styles.emptyFilter}>
+                  <AppText variant="caption" tone="tertiary">
+                    No stations on this line match &quot;{filterQuery}&quot;.
+                  </AppText>
+                </View>
+              ) : (
+                <View>
+                  <Divider />
+                  {filteredStations.map((stn, idx) => {
                     const isFirst = idx === 0;
                     const isLast = idx === filteredStations.length - 1;
                     return (
-                      <Pressable
-                        key={stn.stationId}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Inspect ${stn.stationName} station details`}
-                        onPress={() =>
-                          router.push({
-                            pathname: '/station-details',
-                            params: { stationId: stn.stationId },
-                          })
-                        }
-                        style={({ pressed }) => [
-                          styles.stationRow,
-                          {
-                            backgroundColor: pressed
-                              ? theme.colors.surfacePressed
-                              : 'transparent',
-                          },
-                        ]}
-                      >
-                        {/* Vertical Metro-Line Spine */}
-                        <View style={styles.spineColumn}>
-                          <View
-                            style={[
-                              styles.spineLine,
-                              {
-                                backgroundColor: isFirst
-                                  ? 'transparent'
-                                  : activeLineColor,
-                              },
-                            ]}
-                          />
-                          <View
-                            style={[
-                              styles.spineNode,
-                              {
-                                borderColor: activeLineColor,
-                                backgroundColor: stn.isInterchange
-                                  ? theme.colors.textPrimary
-                                  : theme.colors.surface,
-                              },
-                            ]}
-                          />
-                          <View
-                            style={[
-                              styles.spineLine,
-                              {
-                                backgroundColor: isLast
-                                  ? 'transparent'
-                                  : activeLineColor,
-                              },
-                            ]}
-                          />
-                        </View>
+                      <View key={stn.stationId}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Inspect ${stn.stationName} station details`}
+                          onPress={() =>
+                            router.push({
+                              pathname: '/station-details',
+                              params: { stationId: stn.stationId },
+                            })
+                          }
+                          style={({ pressed }) => [
+                            styles.stationRow,
+                            {
+                              backgroundColor: pressed
+                                ? theme.colors.surfacePressed
+                                : 'transparent',
+                            },
+                          ]}
+                        >
+                          {/* Vertical Metro-Line Spine */}
+                          <View style={styles.spineColumn}>
+                            <View
+                              style={[
+                                styles.spineLine,
+                                {
+                                  backgroundColor: isFirst
+                                    ? 'transparent'
+                                    : activeLineColor,
+                                },
+                              ]}
+                            />
+                            <View
+                              style={[
+                                styles.spineNode,
+                                {
+                                  borderColor: activeLineColor,
+                                  backgroundColor: stn.isInterchange
+                                    ? theme.colors.textPrimary
+                                    : theme.colors.background,
+                                },
+                              ]}
+                            />
+                            <View
+                              style={[
+                                styles.spineLine,
+                                {
+                                  backgroundColor: isLast
+                                    ? 'transparent'
+                                    : activeLineColor,
+                                },
+                              ]}
+                            />
+                          </View>
 
-                        <View style={styles.stationInfo}>
-                          <AppText
-                            variant="bodyMedium"
-                            tone="primary"
-                            numberOfLines={1}
-                          >
-                            {stn.stationName}
-                          </AppText>
-                          {stn.isInterchange ? (
-                            <View style={styles.interchangeRow}>
-                              <Badge label="INTERCHANGE" tone="neutral" />
-                              {stn.otherLineIds.map((otherId) => (
-                                <View
-                                  key={otherId}
-                                  style={[
-                                    styles.otherLineDot,
-                                    {
-                                      backgroundColor: getMetroLineColor(
-                                        resolveMetroLineToken(null, otherId),
-                                      ),
-                                    },
-                                  ]}
-                                />
-                              ))}
-                            </View>
-                          ) : null}
-                        </View>
+                          <View style={styles.stationInfo}>
+                            <AppText
+                              variant="bodyMedium"
+                              tone="primary"
+                              numberOfLines={1}
+                            >
+                              {stn.stationName}
+                            </AppText>
+                            {stn.isInterchange ? (
+                              <View style={styles.interchangeRow}>
+                                <AppText variant="caption" tone="secondary">
+                                  Interchange
+                                </AppText>
+                                {stn.otherLineIds.map((otherId) => (
+                                  <View
+                                    key={otherId}
+                                    style={[
+                                      styles.otherLineDot,
+                                      {
+                                        backgroundColor: getMetroLineColor(
+                                          resolveMetroLineToken(null, otherId),
+                                        ),
+                                      },
+                                    ]}
+                                  />
+                                ))}
+                              </View>
+                            ) : null}
+                          </View>
 
-                        <Ionicons
-                          name="chevron-forward"
-                          size={16}
-                          color={theme.colors.textTertiary}
-                        />
-                      </Pressable>
+                          <Ionicons
+                            name="chevron-forward"
+                            size={16}
+                            color={theme.colors.textTertiary}
+                          />
+                        </Pressable>
+                        <Divider />
+                      </View>
                     );
-                  })
-                )}
-              </Card>
+                  })}
+                </View>
+              )}
             </>
           ) : null}
           </>

@@ -5,13 +5,16 @@ import { router } from 'expo-router';
 
 import {
   AppText,
-  Badge,
   Button,
   Card,
   Divider,
   Screen,
   StationLineBadges,
 } from '@/components/ui';
+import {
+  getMetroLineColor,
+  resolveMetroLineTokenId,
+} from '@/constants/metroLines';
 import { useTheme } from '@/hooks/useTheme';
 import type { RoutePreference } from '@/services/routing/types';
 import {
@@ -136,11 +139,6 @@ export function SavedView() {
     <Screen
       title="Saved"
       compactHeader
-      headerRight={
-        snapshotState !== null && !isSnapshotReady ? (
-          <Badge label="Data needed" tone="neutral" />
-        ) : undefined
-      }
     >
       {notice ? (
         <Card variant="subtle" style={{ marginBottom: theme.spacing.md }}>
@@ -194,18 +192,26 @@ export function SavedView() {
       ) : null}
 
       {savedJourneys.length > 0 ? (
-        <View style={{ marginBottom: theme.spacing.lg }}>
+        <View style={{ marginBottom: theme.spacing.xl }}>
           <View style={styles.sectionHeader}>
             <AppText variant="label" tone="tertiary">
-              SAVED JOURNEYS
+              PINNED ROUTES
             </AppText>
-            <Badge label={String(savedJourneys.length)} tone="neutral" />
           </View>
 
-          <Card padding="none">
-            {savedJourneys.map((journey, index) => (
+          <Divider />
+          {savedJourneys.map((journey) => {
+            const originDots =
+              stationLineMap.get(journey.originStationId)?.lineIds.slice(0, 2) ??
+              [];
+            const destDots =
+              stationLineMap
+                .get(journey.destinationStationId)
+                ?.lineIds.slice(0, 2) ?? [];
+            const dotIds = [...new Set([...originDots, ...destDots])].slice(0, 4);
+
+            return (
               <View key={journey.id}>
-                {index > 0 ? <Divider /> : null}
                 <View style={styles.itemRow}>
                   <Pressable
                     accessibilityRole="button"
@@ -228,15 +234,28 @@ export function SavedView() {
                       {`${journey.originStationName} → ${journey.destinationStationName}`}
                     </AppText>
                     <View style={styles.itemMetaRow}>
-                      <Badge
-                        label={PREFERENCE_LABELS[journey.preference]}
-                        tone="accent"
-                      />
-                      {journey.label ? (
-                        <AppText variant="caption" tone="tertiary">
-                          {journey.label}
-                        </AppText>
+                      {dotIds.length > 0 ? (
+                        <View style={styles.dotsRow}>
+                          {dotIds.map((lineId) => (
+                            <View
+                              key={lineId}
+                              style={[
+                                styles.tinyDot,
+                                {
+                                  backgroundColor: getMetroLineColor(
+                                    resolveMetroLineTokenId(null, lineId),
+                                  ),
+                                },
+                              ]}
+                            />
+                          ))}
+                        </View>
                       ) : null}
+                      <AppText variant="caption" tone="secondary">
+                        {journey.label
+                          ? `${PREFERENCE_LABELS[journey.preference]} · ${journey.label}`
+                          : PREFERENCE_LABELS[journey.preference]}
+                      </AppText>
                     </View>
                   </Pressable>
 
@@ -249,14 +268,15 @@ export function SavedView() {
                   >
                     <Ionicons
                       name="trash-outline"
-                      size={18}
+                      size={17}
                       color={theme.colors.textTertiary}
                     />
                   </Pressable>
                 </View>
+                <Divider />
               </View>
-            ))}
-          </Card>
+            );
+          })}
         </View>
       ) : null}
 
@@ -266,75 +286,73 @@ export function SavedView() {
             <AppText variant="label" tone="tertiary">
               FAVORITE STATIONS
             </AppText>
-            <Badge label={String(favoriteStations.length)} tone="neutral" />
           </View>
 
-          <Card padding="none">
-            {favoriteStations.map((station, index) => (
-              <View key={station.stationId}>
-                {index > 0 ? <Divider /> : null}
-                <View style={styles.itemRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Inspect ${station.stationName} details`}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/station-details',
-                        params: { stationId: station.stationId },
-                      })
+          <Divider />
+          {favoriteStations.map((station) => (
+            <View key={station.stationId}>
+              <View style={styles.itemRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Inspect ${station.stationName} details`}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/station-details',
+                      params: { stationId: station.stationId },
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.itemMain,
+                    {
+                      backgroundColor: pressed
+                        ? theme.colors.surfacePressed
+                        : 'transparent',
+                    },
+                  ]}
+                >
+                  <AppText
+                    variant="bodyMedium"
+                    tone="primary"
+                    numberOfLines={1}
+                  >
+                    {station.stationName}
+                  </AppText>
+                  {(() => {
+                    const lineInfo = stationLineMap.get(station.stationId);
+                    if (lineInfo && lineInfo.lineIds.length > 0) {
+                      return (
+                        <StationLineBadges
+                          lineIds={lineInfo.lineIds}
+                          lineCodes={lineInfo.lineCodes}
+                          compact
+                        />
+                      );
                     }
-                    style={({ pressed }) => [
-                      styles.itemMain,
-                      {
-                        backgroundColor: pressed
-                          ? theme.colors.surfacePressed
-                          : 'transparent',
-                      },
-                    ]}
-                  >
-                    <AppText
-                      variant="bodyMedium"
-                      tone="primary"
-                      numberOfLines={1}
-                    >
-                      {station.stationName}
-                    </AppText>
-                    {(() => {
-                      const lineInfo = stationLineMap.get(station.stationId);
-                      if (lineInfo && lineInfo.lineIds.length > 0) {
-                        return (
-                          <StationLineBadges
-                            lineIds={lineInfo.lineIds}
-                            lineCodes={lineInfo.lineCodes}
-                            compact
-                          />
-                        );
-                      }
-                      return station.operatorId ? (
-                        <AppText variant="caption" tone="tertiary">
-                          {station.operatorId}
-                        </AppText>
-                      ) : null;
-                    })()}
-                  </Pressable>
+                    return station.operatorId ? (
+                      <AppText variant="caption" tone="tertiary">
+                        {station.operatorId}
+                      </AppText>
+                    ) : null;
+                  })()}
+                </Pressable>
 
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove favorite station ${station.stationName}`}
-                    onPress={() => handleRemoveFavorite(station)}
-                    hitSlop={8}
-                    style={styles.removeButton}
-                  >
-                    <Ionicons
-                      name="close-circle-outline"
-                      size={18}
-                      color={theme.colors.textTertiary}
-                    />
-                  </Pressable>
-                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove favorite station ${station.stationName}`}
+                  onPress={() => handleRemoveFavorite(station)}
+                  hitSlop={8}
+                  style={styles.removeButton}
+                >
+                  <Ionicons
+                    name="close-circle-outline"
+                    size={18}
+                    color={theme.colors.textTertiary}
+                  />
+                </Pressable>
               </View>
-            ))}
-          </Card>
+              <Divider />
+            </View>
+          ))}
         </View>
       ) : null}
     </Screen>
@@ -365,17 +383,28 @@ const styles = StyleSheet.create({
   },
   itemMain: {
     flex: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    gap: 6,
+    paddingHorizontal: 2,
+    paddingVertical: 13,
+    gap: 5,
   },
   itemMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
+  dotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  tinyDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
   removeButton: {
-    paddingHorizontal: 14,
+    paddingLeft: 12,
+    paddingRight: 2,
     paddingVertical: 14,
     alignItems: 'center',
     justifyContent: 'center',

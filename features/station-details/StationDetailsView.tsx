@@ -4,6 +4,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Text,
   TextInput,
   View,
 } from 'react-native';
@@ -15,7 +16,6 @@ import {
   AppText,
   Badge,
   Button,
-  Card,
   Divider,
   PlaceholderBanner,
   StationLineBadges,
@@ -27,6 +27,7 @@ import {
   buildDirectionsUrl,
   type ExternalTravelMode,
 } from '@/services/stations/lastMile';
+import { formatScheduleTimeHHMM } from '@/services/stations/timeFormatter';
 import { subscribeToSnapshotChanges } from '@/services/storage/database';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type {
@@ -46,6 +47,14 @@ interface StationTransferSummary {
   readonly requiresNewTicket: boolean;
 }
 
+type StationTabId = 'exits' | 'timings' | 'info';
+
+const STATION_TABS: readonly { readonly id: StationTabId; readonly label: string }[] = [
+  { id: 'exits', label: 'Exits' },
+  { id: 'timings', label: 'Timings' },
+  { id: 'info', label: 'Info' },
+];
+
 export function StationDetailsView() {
   const { theme } = useTheme();
   const params = useLocalSearchParams<{
@@ -64,6 +73,7 @@ export function StationDetailsView() {
   const [error, setError] = useState<string | null>(null);
   const [isFavorite, setIsFavorite] = useState(false);
 
+  const [activeTab, setActiveTab] = useState<StationTabId>('exits');
   const [gateQuery, setGateQuery] = useState(() =>
     typeof params.exitQuery === 'string' ? params.exitQuery : '',
   );
@@ -99,10 +109,9 @@ export function StationDetailsView() {
       if (!stationDetails) {
         setTransfers([]);
         setError(
-          'This station is not present in the currently active offline transit snapshot.',
+          'This station is not present in your installed offline metro data.',
         );
       } else if (stationDetails.boardingNodes.length > 1) {
-        // Load intra-station interchange walk metrics if populated in active graph
         offlineTransitRepository
           .loadGraphSnapshot()
           .then((graph) => {
@@ -147,7 +156,7 @@ export function StationDetailsView() {
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to load station details from the active offline snapshot.',
+          : 'Unable to load station details.',
       );
     } finally {
       setLoading(false);
@@ -189,6 +198,18 @@ export function StationDetailsView() {
       (t) => t.dayType === selectedTimingDay || t.dayType === ('ALL' as TimingDayType),
     );
   }, [details?.timings, selectedTimingDay]);
+
+  const verifiedMetaSummary = useMemo(() => {
+    if (!details) return null;
+    const parts: string[] = [];
+    if (details.boardingNodes.length > 1) parts.push('Interchange');
+    if (structuredFacilities.structureType) {
+      parts.push(structuredFacilities.structureType);
+    }
+    if (structuredFacilities.hasWashroom === true) parts.push('Washroom');
+    if (details.facility?.hasParking === true) parts.push('Parking');
+    return parts.length > 0 ? parts.join(' · ') : null;
+  }, [details, structuredFacilities]);
 
   const hasGateQuery = gateQuery.trim().length > 0;
   const hasDirectGateMatch = recommendedGates.some((r) => r.isRecommended);
@@ -240,8 +261,6 @@ export function StationDetailsView() {
   ) => {
     const gateCoords = { latitude: lat, longitude: lon };
     const place = gateQuery.trim();
-    // With a destination typed: directions from this gate to the place
-    // (Maps resolves the place). Without one: directions to the gate itself.
     const url = place
       ? buildDirectionsUrl(place, mode, gateCoords)
       : buildDirectionsUrl(gateCoords, mode);
@@ -252,8 +271,8 @@ export function StationDetailsView() {
     details?.facility?.hasParking === true
       ? 'Available'
       : details?.facility?.hasParking === false
-        ? 'Not Available'
-        : 'Unknown';
+        ? 'Not available'
+        : 'Not available';
 
   return (
     <SafeAreaView
@@ -266,20 +285,20 @@ export function StationDetailsView() {
           { maxWidth: theme.layout.routeResultsMaxWidth },
         ]}
       >
-        {/* Header */}
-        <View style={[styles.headerRow, __DEV__ ? styles.devRightClearance : undefined]}>
+        {/* Minimal Top Navigation Bar */}
+        <View style={[styles.topBar, __DEV__ ? styles.devRightClearance : undefined]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back"
             onPress={handleBack}
-            hitSlop={6}
+            hitSlop={8}
             style={({ pressed }) => [
               styles.iconButton,
               {
                 backgroundColor: pressed
-                  ? theme.colors.surfaceContainerHigh
-                  : theme.colors.surfaceContainer,
-                borderColor: theme.colors.border,
+                  ? theme.colors.surfacePressed
+                  : theme.colors.surfaceElevated,
+                borderColor: theme.colors.hairline,
               },
             ]}
           >
@@ -290,23 +309,7 @@ export function StationDetailsView() {
             />
           </Pressable>
 
-          <View style={styles.headerTitleBlock}>
-            <AppText
-              variant="section"
-              tone="primary"
-              numberOfLines={1}
-              ellipsizeMode="tail"
-            >
-              {details?.station.stationName ?? stationId ?? 'Station Details'}
-            </AppText>
-            {details ? (
-              <AppText variant="caption" tone="tertiary">
-                {structuredFacilities.structureType
-                  ? `${details.station.operatorId} · ${structuredFacilities.structureType}`
-                  : details.station.operatorId}
-              </AppText>
-            ) : null}
-          </View>
+          <View style={{ flex: 1 }} />
 
           {details ? (
             <Pressable
@@ -315,16 +318,16 @@ export function StationDetailsView() {
                 isFavorite ? 'Remove favorite station' : 'Favorite station'
               }
               onPress={handleToggleFavorite}
-              hitSlop={6}
+              hitSlop={8}
               style={({ pressed }) => [
                 styles.iconButton,
                 {
                   backgroundColor: pressed
-                    ? theme.colors.surfaceContainerHigh
-                    : theme.colors.surfaceContainer,
+                    ? theme.colors.surfacePressed
+                    : theme.colors.surfaceElevated,
                   borderColor: isFavorite
-                    ? theme.colors.accent
-                    : theme.colors.border,
+                    ? theme.colors.textPrimary
+                    : theme.colors.hairline,
                 },
               ]}
             >
@@ -332,7 +335,9 @@ export function StationDetailsView() {
                 name={isFavorite ? 'star' : 'star-outline'}
                 size={18}
                 color={
-                  isFavorite ? theme.colors.accent : theme.colors.textSecondary
+                  isFavorite
+                    ? theme.colors.textPrimary
+                    : theme.colors.textSecondary
                 }
               />
             </Pressable>
@@ -347,9 +352,9 @@ export function StationDetailsView() {
         >
           {loading ? (
             <PlaceholderBanner
-              tag="STATION DETAILS"
+              tag="STATION"
               title="Loading Station Info"
-              description="Reading lines, exit gates, and facilities from the active offline SQLite snapshot..."
+              description="Reading lines, exit gates, and schedules..."
             />
           ) : error || !details ? (
             <PlaceholderBanner
@@ -359,234 +364,114 @@ export function StationDetailsView() {
             />
           ) : (
             <>
-              {/* Dual Commuter Quick Actions */}
-              <View style={styles.quickActionRow}>
-                <Button
-                  label="Depart from here"
-                  variant="primary"
-                  onPress={handlePlanFromStation}
-                  style={styles.quickActionBtn}
-                />
-                <Button
-                  label="Go here"
-                  variant="secondary"
-                  onPress={handlePlanToStation}
-                  style={styles.quickActionBtn}
-                />
-              </View>
+              {/* Clean Editorial Station Header */}
+              <View style={styles.stationHero}>
+                <Text
+                  style={[
+                    styles.stationTitle,
+                    { color: theme.colors.textPrimary },
+                  ]}
+                >
+                  {details.station.stationName}
+                </Text>
 
-              {/* Serving Lines & Interchange Summary */}
-              <View>
-                <View style={styles.sectionHeader}>
-                  <AppText variant="label" tone="tertiary">
-                    SERVING LINES & INTERCHANGES
+                {details.boardingNodes.length > 0 ? (
+                  <StationLineBadges
+                    lineIds={details.boardingNodes.map((n) => n.lineId)}
+                    lineCodes={details.boardingNodes.map((n) => n.lineCode)}
+                    maxVisible={6}
+                  />
+                ) : null}
+
+                {verifiedMetaSummary ? (
+                  <AppText variant="caption" tone="secondary">
+                    {verifiedMetaSummary}
                   </AppText>
-                  <Badge
-                    label={`${details.boardingNodes.length} LINES`}
-                    tone="neutral"
+                ) : null}
+
+                <View style={styles.quickActionRow}>
+                  <Button
+                    label="From here"
+                    variant="primary"
+                    onPress={handlePlanFromStation}
+                    style={styles.quickActionBtn}
+                  />
+                  <Button
+                    label="To here"
+                    variant="secondary"
+                    onPress={handlePlanToStation}
+                    style={styles.quickActionBtn}
                   />
                 </View>
-                <Card style={{ backgroundColor: theme.colors.surfaceElevated }}>
-                  {details.boardingNodes.length === 0 ? (
-                    <AppText variant="caption" tone="secondary">
-                      No line memberships recorded for this station.
-                    </AppText>
-                  ) : (
-                    <StationLineBadges
-                      lineIds={details.boardingNodes.map((n) => n.lineId)}
-                      lineCodes={details.boardingNodes.map((n) => n.lineCode)}
-                      maxVisible={6}
-                    />
-                  )}
+              </View>
 
-                  {transfers.length > 0 ? (
-                    <View
+              {/* 3-Tab Underline Switcher */}
+              <View
+                accessibilityRole="tablist"
+                style={[styles.tabBar, { borderBottomColor: theme.colors.hairline }]}
+              >
+                {STATION_TABS.map((tab) => {
+                  const selected = activeTab === tab.id;
+                  return (
+                    <Pressable
+                      key={tab.id}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected }}
+                      onPress={() => setActiveTab(tab.id)}
                       style={[
-                        styles.transferBox,
-                        { borderTopColor: theme.colors.border },
+                        styles.tabItem,
+                        {
+                          borderBottomColor: selected
+                            ? theme.colors.textPrimary
+                            : 'transparent',
+                        },
                       ]}
                     >
                       <AppText
-                        variant="label"
-                        tone="tertiary"
-                        style={{ marginBottom: 6 }}
+                        variant="labelLg"
+                        style={{
+                          color: selected
+                            ? theme.colors.textPrimary
+                            : theme.colors.textSecondary,
+                          fontWeight: selected ? '600' : '500',
+                        }}
                       >
-                        INTERCHANGE WALK ESTIMATES
+                        {tab.label}
                       </AppText>
-                      {transfers.map((xfer, idx) => (
-                        <View
-                          key={`${xfer.fromLineCode}-${xfer.toLineCode}-${idx}`}
-                          style={styles.transferItemRow}
-                        >
-                          <Ionicons
-                            name="walk-outline"
-                            size={14}
-                            color={theme.colors.textSecondary}
-                          />
-                          <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
-                            {`${xfer.fromLineCode} ↔ ${xfer.toLineCode} · ~${Math.max(1, Math.round(xfer.durationSec / 60))} min${
-                              xfer.walkDistanceM !== null
-                                ? ` (${Math.round(xfer.walkDistanceM)} m)`
-                                : ''
-                            }${xfer.requiresNewTicket ? ' • Separate ticket' : ''}`}
-                          </AppText>
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
-                </Card>
+                    </Pressable>
+                  );
+                })}
               </View>
 
-              {/* First & Last Metro Timings */}
-              <View>
-                <View style={styles.sectionHeader}>
-                  <AppText variant="label" tone="tertiary">
-                    FIRST & LAST METRO TIMINGS
-                  </AppText>
-                  <Badge
-                    label={`${filteredTimings.length} DIRECTIONS`}
-                    tone="neutral"
-                  />
-                </View>
-
-                <View style={styles.timingDayRow}>
-                  {(
-                    [
-                      { id: 'WEEKDAY', label: 'Mon–Fri' },
-                      { id: 'SATURDAY', label: 'Saturday' },
-                      { id: 'SUNDAY', label: 'Sunday' },
-                    ] as const
-                  ).map((dayOpt) => {
-                    const active = selectedTimingDay === dayOpt.id;
-                    return (
-                      <Pressable
-                        key={dayOpt.id}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: active }}
-                        onPress={() => setSelectedTimingDay(dayOpt.id)}
-                        style={[
-                          styles.timingDayChip,
-                          {
-                            backgroundColor: active
-                              ? theme.colors.primaryAction
-                              : theme.colors.surfaceContainer,
-                            borderColor: active
-                              ? 'transparent'
-                              : theme.colors.borderStrong,
-                            borderRadius: theme.radii.pill,
-                          },
-                        ]}
-                      >
-                        <AppText
-                          variant="caption"
-                          style={{
-                            color: active
-                              ? theme.colors.onPrimaryAction
-                              : theme.colors.textSecondary,
-                            fontWeight: active ? '600' : '500',
-                          }}
-                        >
-                          {dayOpt.label}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                {filteredTimings.length === 0 ? (
-                  <Card variant="subtle">
+              {/* Tab 1: Exits */}
+              {activeTab === 'exits' ? (
+                <View style={styles.tabBody}>
+                  {details.gates.length === 0 ? (
                     <AppText variant="caption" tone="secondary">
-                      Scheduled first/last train timings unavailable in active snapshot.
+                      No exit gate records for this station.
                     </AppText>
-                  </Card>
-                ) : (
-                  <Card padding="none">
-                    {filteredTimings.map((tm, idx) => (
-                      <View
-                        key={tm.timingId}
-                        style={[
-                          styles.timingRow,
-                          {
-                            borderTopWidth: idx > 0 ? StyleSheet.hairlineWidth : 0,
-                            borderTopColor: theme.colors.border,
-                          },
-                        ]}
-                      >
-                        <View style={styles.timingLeft}>
-                          <StationLineBadges
-                            lineIds={[tm.lineId]}
-                            lineCodes={[tm.lineCode]}
-                            compact
-                          />
-                          <AppText variant="bodyMedium" tone="primary" numberOfLines={1}>
-                            {`Towards ${tm.directionHeadsign}`}
-                          </AppText>
-                        </View>
-                        <View style={styles.timingRight}>
-                          <AppText variant="caption" tone="primary" style={styles.tabular}>
-                            {`First ${tm.firstTrainTime}`}
-                          </AppText>
-                          <AppText variant="caption" tone="secondary" style={styles.tabular}>
-                            {`Last ${tm.lastTrainTime}`}
-                          </AppText>
-                        </View>
-                      </View>
-                    ))}
-                    <View
-                      style={[
-                        styles.timingFooter,
-                        { borderTopColor: theme.colors.border },
-                      ]}
-                    >
-                      <AppText variant="caption" tone="tertiary">
-                        Static GTFS schedule (subject to operational changes).
-                      </AppText>
-                    </View>
-                  </Card>
-                )}
-              </View>
-
-              {/* Which Gate Should I Exit From? */}
-              <View>
-                <View style={styles.sectionHeader}>
-                  <AppText variant="label" tone="tertiary">
-                    WHICH GATE SHOULD I EXIT FROM?
-                  </AppText>
-                  <Badge label={`${details.gates.length} GATES`} tone="neutral" />
-                </View>
-
-                {details.gates.length === 0 ? (
-                  <Card variant="subtle">
-                    <AppText variant="caption" tone="secondary">
-                      No exit gate information available for this station yet.
-                    </AppText>
-                  </Card>
-                ) : (
-                  <View style={styles.gateExplorerWrap}>
-                    <Card
-                      variant="subtle"
-                      style={styles.gateFilterCard}
-                    >
+                  ) : (
+                    <>
                       <View
                         style={[
                           styles.gateSearchBox,
                           {
-                            backgroundColor: theme.colors.surface,
-                            borderColor: theme.colors.borderStrong,
+                            backgroundColor: theme.colors.surfaceElevated,
+                            borderColor: theme.colors.hairline,
                             borderRadius: theme.radii.md,
                           },
                         ]}
                       >
                         <Ionicons
-                          name="compass-outline"
-                          size={17}
-                          color={theme.colors.accent}
+                          name="search"
+                          size={16}
+                          color={theme.colors.textTertiary}
                         />
                         <TextInput
                           value={gateQuery}
                           onChangeText={setGateQuery}
                           autoFocus={params.focusGate === '1'}
-                          placeholder="Where are you visiting? (e.g. Connaught Place, Market)"
+                          placeholder="Going to… e.g. Palika Bazaar"
                           placeholderTextColor={theme.colors.textTertiary}
                           style={[
                             styles.gateSearchInput,
@@ -596,13 +481,13 @@ export function StationDetailsView() {
                         {gateQuery.length > 0 ? (
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel="Clear destination landmark filter"
+                            accessibilityLabel="Clear gate filter"
                             onPress={() => setGateQuery('')}
                             hitSlop={6}
                           >
                             <Ionicons
                               name="close-circle"
-                              size={17}
+                              size={16}
                               color={theme.colors.textTertiary}
                             />
                           </Pressable>
@@ -613,27 +498,25 @@ export function StationDetailsView() {
                         accessibilityRole="checkbox"
                         accessibilityState={{ checked: onlyAccessible }}
                         onPress={() => setOnlyAccessible((prev) => !prev)}
-                        style={({ pressed }) => [
+                        style={[
                           styles.accessChip,
                           {
                             backgroundColor: onlyAccessible
-                              ? theme.colors.accentSoft
-                              : pressed
-                                ? theme.colors.surfaceContainerHigh
-                                : theme.colors.surface,
+                              ? theme.colors.primaryActionBg
+                              : theme.colors.surfaceElevated,
                             borderColor: onlyAccessible
-                              ? theme.colors.accent
-                              : theme.colors.borderStrong,
+                              ? 'transparent'
+                              : theme.colors.hairline,
                             borderRadius: theme.radii.pill,
                           },
                         ]}
                       >
                         <Ionicons
                           name="accessibility-outline"
-                          size={14}
+                          size={13}
                           color={
                             onlyAccessible
-                              ? theme.colors.accentText
+                              ? theme.colors.primaryActionText
                               : theme.colors.textSecondary
                           }
                         />
@@ -641,195 +524,308 @@ export function StationDetailsView() {
                           variant="caption"
                           style={{
                             color: onlyAccessible
-                              ? theme.colors.accentText
+                              ? theme.colors.primaryActionText
                               : theme.colors.textSecondary,
                             fontWeight: onlyAccessible ? '600' : '500',
                           }}
                         >
-                          Accessible / Step-Free Only
+                          Step-free only
                         </AppText>
                       </Pressable>
 
                       {hasGateQuery && !hasDirectGateMatch ? (
                         <AppText variant="caption" tone="secondary">
-                          {`No gate landmark directly mentions "${gateQuery.trim()}" — showing all recorded gates below.`}
+                          {`No exit mentions "${gateQuery.trim()}" — showing all gates.`}
                         </AppText>
                       ) : null}
-                    </Card>
 
-                    {recommendedGates.length === 0 ? (
-                      <Card variant="subtle">
+                      {recommendedGates.length === 0 ? (
                         <AppText variant="caption" tone="secondary">
-                          No gates match the selected accessibility filter.
+                          No gates match the step-free filter.
                         </AppText>
-                      </Card>
-                    ) : (
-                      <Card padding="none">
-                        {recommendedGates.map((rec, index) => {
-                          const { gate } = rec;
-                          const hasCoords =
-                            gate.latitude !== null && gate.longitude !== null;
-                          return (
-                            <View key={gate.gateId}>
-                              {index > 0 ? <Divider /> : null}
-                              <View
-                                style={[
-                                  styles.gateRow,
-                                  rec.isRecommended
-                                    ? {
-                                        backgroundColor: theme.colors.accentSoft,
-                                      }
-                                    : undefined,
-                                ]}
-                              >
-                                <View style={styles.gateHeader}>
-                                  <View style={styles.gateNameRow}>
-                                    <AppText variant="bodyMedium" tone="primary">
-                                      {gate.gateName}
-                                    </AppText>
-                                    {rec.isRecommended ? (
-                                      <Badge
-                                        label="RECOMMENDED EXIT"
-                                        tone="accent"
-                                      />
+                      ) : (
+                        <View>
+                          <Divider />
+                          {recommendedGates.map((rec) => {
+                            const { gate } = rec;
+                            const hasCoords =
+                              gate.latitude !== null && gate.longitude !== null;
+                            return (
+                              <View key={gate.gateId}>
+                                <View
+                                  style={[
+                                    styles.gateRow,
+                                    rec.isRecommended
+                                      ? { backgroundColor: theme.colors.accentSoft }
+                                      : undefined,
+                                  ]}
+                                >
+                                  <View style={styles.gateHeader}>
+                                    <View style={styles.gateNameRow}>
+                                      <AppText variant="bodyMedium" tone="primary">
+                                        {gate.gateName}
+                                      </AppText>
+                                      {rec.isRecommended ? (
+                                        <Badge label="Recommended" tone="accent" />
+                                      ) : null}
+                                      {gate.isAccessible === true ? (
+                                        <Badge label="Step-free" tone="neutral" />
+                                      ) : null}
+                                    </View>
+
+                                    {hasCoords ? (
+                                      <View style={styles.inlineDirRow}>
+                                        <Pressable
+                                          accessibilityRole="button"
+                                          accessibilityLabel={`Walk via ${gate.gateName}`}
+                                          onPress={() =>
+                                            handleOpenGateDirections(
+                                              gate.latitude!,
+                                              gate.longitude!,
+                                              'walking',
+                                            )
+                                          }
+                                          style={({ pressed }) => [
+                                            styles.dirChip,
+                                            {
+                                              backgroundColor: pressed
+                                                ? theme.colors.surfacePressed
+                                                : theme.colors.surfaceElevated,
+                                              borderColor: theme.colors.hairline,
+                                            },
+                                          ]}
+                                        >
+                                          <Ionicons
+                                            name="walk-outline"
+                                            size={13}
+                                            color={theme.colors.textPrimary}
+                                          />
+                                          <AppText variant="caption" tone="primary">
+                                            Walk
+                                          </AppText>
+                                        </Pressable>
+                                        <Pressable
+                                          accessibilityRole="button"
+                                          accessibilityLabel={`Cab to or from ${gate.gateName}`}
+                                          onPress={() =>
+                                            handleOpenGateDirections(
+                                              gate.latitude!,
+                                              gate.longitude!,
+                                              'driving',
+                                            )
+                                          }
+                                          style={({ pressed }) => [
+                                            styles.dirChip,
+                                            {
+                                              backgroundColor: pressed
+                                                ? theme.colors.surfacePressed
+                                                : theme.colors.surfaceElevated,
+                                              borderColor: theme.colors.hairline,
+                                            },
+                                          ]}
+                                        >
+                                          <Ionicons
+                                            name="car-outline"
+                                            size={13}
+                                            color={theme.colors.textPrimary}
+                                          />
+                                          <AppText variant="caption" tone="primary">
+                                            Cab
+                                          </AppText>
+                                        </Pressable>
+                                      </View>
                                     ) : null}
                                   </View>
 
-                                  {gate.isAccessible === true ? (
-                                    <Badge label="ACCESSIBLE" tone="accent" />
-                                  ) : null}
-                                </View>
-
-                                <AppText variant="caption" tone="secondary">
-                                  {gate.landmark ?? 'No landmark recorded'}
-                                </AppText>
-
-                                {rec.matchReasons.length > 0 ? (
-                                  <AppText variant="caption" tone="accent">
-                                    {rec.matchReasons.join(' · ')}
+                                  <AppText variant="caption" tone="secondary">
+                                    {gate.landmark ?? 'No landmark recorded'}
                                   </AppText>
-                                ) : null}
-
-                                {hasCoords ? (
-                                  <View style={styles.lastMileRow}>
-                                    {(
-                                      [
-                                        {
-                                          mode: 'walking',
-                                          icon: 'walk-outline',
-                                          label: hasGateQuery
-                                            ? `Walk to ${gateQuery.trim()}`
-                                            : 'Walk to gate',
-                                        },
-                                        {
-                                          mode: 'driving',
-                                          icon: 'car-outline',
-                                          label: hasGateQuery ? 'Cab / Auto' : 'Drive to gate',
-                                        },
-                                      ] as const
-                                    ).map((action) => (
-                                      <Pressable
-                                        key={action.mode}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={`${action.label} from ${gate.gateName} in Maps`}
-                                        onPress={() =>
-                                          handleOpenGateDirections(
-                                            gate.latitude!,
-                                            gate.longitude!,
-                                            action.mode,
-                                          )
-                                        }
-                                        style={({ pressed }) => [
-                                          styles.mapsLinkBtn,
-                                          {
-                                            backgroundColor: pressed
-                                              ? theme.colors.surfaceContainerHigh
-                                              : theme.colors.surfaceContainer,
-                                            borderColor: theme.colors.borderStrong,
-                                            borderRadius: theme.radii.sm,
-                                          },
-                                        ]}
-                                      >
-                                        <Ionicons
-                                          name={action.icon}
-                                          size={14}
-                                          color={theme.colors.accent}
-                                        />
-                                        <AppText
-                                          variant="caption"
-                                          tone="accent"
-                                          numberOfLines={1}
-                                          style={{ fontWeight: '600', maxWidth: 170 }}
-                                        >
-                                          {action.label}
-                                        </AppText>
-                                      </Pressable>
-                                    ))}
-                                  </View>
-                                ) : null}
+                                </View>
+                                <Divider />
                               </View>
-                            </View>
-                          );
-                        })}
-                      </Card>
-                    )}
-                  </View>
-                )}
-              </View>
-
-              {/* Structured Facilities & Parking Section */}
-              <View>
-                <View style={styles.sectionHeader}>
-                  <AppText variant="label" tone="tertiary">
-                    FACILITIES & PARKING
-                  </AppText>
-                  {details.facility ? (
-                    <Badge
-                      label={parkingStatusLabel.toUpperCase()}
-                      tone={
-                        details.facility.hasParking === true
-                          ? 'accent'
-                          : 'neutral'
-                      }
-                    />
-                  ) : null}
+                            );
+                          })}
+                        </View>
+                      )}
+                    </>
+                  )}
                 </View>
-                {!details.facility ? (
-                  <Card variant="subtle">
-                    <AppText variant="caption" tone="secondary">
-                      No facility or parking details available for this station yet.
-                    </AppText>
-                  </Card>
-                ) : (
-                  <Card style={styles.facilityCard}>
-                    {structuredFacilities.structureType ? (
-                      <View style={styles.facilityRow}>
-                        <AppText variant="bodyMedium" tone="primary">
-                          Station Type
-                        </AppText>
-                        <AppText variant="caption" tone="secondary">
-                          {structuredFacilities.structureType}
-                        </AppText>
-                      </View>
-                    ) : null}
+              ) : null}
 
-                    {structuredFacilities.washroomLabel ? (
-                      <View style={styles.facilityRow}>
-                        <AppText variant="bodyMedium" tone="primary">
-                          Washrooms
-                        </AppText>
-                        <AppText
-                          variant="caption"
-                          tone={
-                            structuredFacilities.hasWashroom ? 'accent' : 'secondary'
-                          }
+              {/* Tab 2: Timings */}
+              {activeTab === 'timings' ? (
+                <View style={styles.tabBody}>
+                  <View
+                    style={[
+                      styles.daySegmentTrack,
+                      {
+                        backgroundColor: theme.colors.surfaceElevated,
+                        borderRadius: theme.radii.md,
+                      },
+                    ]}
+                  >
+                    {(
+                      [
+                        { id: 'WEEKDAY', label: 'Weekday' },
+                        { id: 'SATURDAY', label: 'Sat' },
+                        { id: 'SUNDAY', label: 'Sun' },
+                      ] as const
+                    ).map((dayOpt) => {
+                      const active = selectedTimingDay === dayOpt.id;
+                      return (
+                        <Pressable
+                          key={dayOpt.id}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: active }}
+                          onPress={() => setSelectedTimingDay(dayOpt.id)}
+                          style={[
+                            styles.daySegmentBtn,
+                            {
+                              backgroundColor: active
+                                ? theme.colors.surface
+                                : 'transparent',
+                              borderColor: active
+                                ? theme.colors.hairline
+                                : 'transparent',
+                              borderWidth: active ? StyleSheet.hairlineWidth : 0,
+                              borderRadius: theme.radii.sm,
+                            },
+                          ]}
                         >
-                          {structuredFacilities.washroomLabel}
-                        </AppText>
-                      </View>
+                          <AppText
+                            variant="caption"
+                            style={{
+                              color: active
+                                ? theme.colors.textPrimary
+                                : theme.colors.textSecondary,
+                              fontWeight: active ? '600' : '500',
+                            }}
+                          >
+                            {dayOpt.label}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  {filteredTimings.length === 0 ? (
+                    <AppText variant="caption" tone="secondary">
+                      Scheduled first and last train times are unavailable in the
+                      active data.
+                    </AppText>
+                  ) : (
+                    <View>
+                      <Divider />
+                      {filteredTimings.map((tm) => (
+                        <View key={tm.timingId}>
+                          <View style={styles.timingRow}>
+                            <View style={styles.timingLeft}>
+                              <StationLineBadges
+                                lineIds={[tm.lineId]}
+                                lineCodes={[tm.lineCode]}
+                                compact
+                              />
+                              <AppText
+                                variant="bodyMedium"
+                                tone="primary"
+                                numberOfLines={1}
+                              >
+                                {`Towards ${tm.directionHeadsign}`}
+                              </AppText>
+                            </View>
+                            <View style={styles.timingRight}>
+                              <AppText variant="caption" tone="primary" tabular>
+                                {`First ${formatScheduleTimeHHMM(tm.firstTrainTime)}`}
+                              </AppText>
+                              <AppText variant="caption" tone="secondary" tabular>
+                                {`Last ${formatScheduleTimeHHMM(tm.lastTrainTime)}`}
+                              </AppText>
+                            </View>
+                          </View>
+                          <Divider />
+                        </View>
+                      ))}
+                      <AppText
+                        variant="caption"
+                        tone="tertiary"
+                        style={{ marginTop: 10 }}
+                      >
+                        Scheduled times
+                      </AppText>
+                    </View>
+                  )}
+                </View>
+              ) : null}
+
+              {/* Tab 3: Info */}
+              {activeTab === 'info' ? (
+                <View style={styles.tabBody}>
+                  {transfers.length > 0 ? (
+                    <View style={{ marginBottom: 8 }}>
+                      <AppText
+                        variant="label"
+                        tone="tertiary"
+                        style={styles.infoEyebrow}
+                      >
+                        INTERCHANGE TRANSFERS
+                      </AppText>
+                      <Divider />
+                      {transfers.map((xfer, idx) => (
+                        <View
+                          key={`${xfer.fromLineCode}-${xfer.toLineCode}-${idx}`}
+                        >
+                          <View style={styles.kvRow}>
+                            <AppText variant="bodyMedium" tone="primary">
+                              {`${xfer.fromLineCode} ↔ ${xfer.toLineCode}`}
+                            </AppText>
+                            <AppText variant="caption" tone="secondary" tabular>
+                              {`~${Math.max(1, Math.round(xfer.durationSec / 60))} min${
+                                xfer.walkDistanceM !== null
+                                  ? ` · ${Math.round(xfer.walkDistanceM)} m`
+                                  : ''
+                              }${xfer.requiresNewTicket ? ' · New ticket' : ''}`}
+                            </AppText>
+                          </View>
+                          <Divider />
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+
+                  <View>
+                    <AppText
+                      variant="label"
+                      tone="tertiary"
+                      style={styles.infoEyebrow}
+                    >
+                      FACILITIES & PARKING
+                    </AppText>
+                    <Divider />
+                    {structuredFacilities.structureType ? (
+                      <>
+                        <View style={styles.kvRow}>
+                          <AppText variant="bodyMedium" tone="primary">
+                            Station type
+                          </AppText>
+                          <AppText variant="caption" tone="secondary">
+                            {structuredFacilities.structureType}
+                          </AppText>
+                        </View>
+                        <Divider />
+                      </>
                     ) : null}
 
-                    <View style={styles.facilityRow}>
+                    <View style={styles.kvRow}>
+                      <AppText variant="bodyMedium" tone="primary">
+                        Washrooms
+                      </AppText>
+                      <AppText variant="caption" tone="secondary">
+                        {structuredFacilities.washroomLabel ?? 'Not available'}
+                      </AppText>
+                    </View>
+                    <Divider />
+
+                    <View style={styles.kvRow}>
                       <AppText variant="bodyMedium" tone="primary">
                         Parking
                       </AppText>
@@ -837,44 +833,60 @@ export function StationDetailsView() {
                         {parkingStatusLabel}
                       </AppText>
                     </View>
+                    <Divider />
 
-                    {structuredFacilities.parkingCapacities.car !== null ||
-                    structuredFacilities.parkingCapacities.motorcycle !== null ||
-                    structuredFacilities.parkingCapacities.cycle !== null ? (
-                      <View style={styles.capacityPillsRow}>
-                        {structuredFacilities.parkingCapacities.car !== null ? (
-                          <Badge
-                            label={`CAR: ${structuredFacilities.parkingCapacities.car}`}
-                            tone="neutral"
-                          />
-                        ) : null}
-                        {structuredFacilities.parkingCapacities.motorcycle !== null ? (
-                          <Badge
-                            label={`TWO-WHEELER: ${structuredFacilities.parkingCapacities.motorcycle}`}
-                            tone="neutral"
-                          />
-                        ) : null}
-                        {structuredFacilities.parkingCapacities.cycle !== null ? (
-                          <Badge
-                            label={`CYCLE: ${structuredFacilities.parkingCapacities.cycle}`}
-                            tone="neutral"
-                          />
-                        ) : null}
-                      </View>
-                    ) : null}
+                    <View style={styles.kvRow}>
+                      <AppText variant="bodyMedium" tone="primary">
+                        Car spaces
+                      </AppText>
+                      <AppText variant="caption" tone="secondary" tabular>
+                        {structuredFacilities.parkingCapacities.car !== null
+                          ? String(structuredFacilities.parkingCapacities.car)
+                          : 'Not available'}
+                      </AppText>
+                    </View>
+                    <Divider />
+
+                    <View style={styles.kvRow}>
+                      <AppText variant="bodyMedium" tone="primary">
+                        Two-wheeler spaces
+                      </AppText>
+                      <AppText variant="caption" tone="secondary" tabular>
+                        {structuredFacilities.parkingCapacities.motorcycle !== null
+                          ? String(structuredFacilities.parkingCapacities.motorcycle)
+                          : 'Not available'}
+                      </AppText>
+                    </View>
+                    <Divider />
+
+                    <View style={styles.kvRow}>
+                      <AppText variant="bodyMedium" tone="primary">
+                        Cycle spaces
+                      </AppText>
+                      <AppText variant="caption" tone="secondary" tabular>
+                        {structuredFacilities.parkingCapacities.cycle !== null
+                          ? String(structuredFacilities.parkingCapacities.cycle)
+                          : 'Not available'}
+                      </AppText>
+                    </View>
+                    <Divider />
 
                     {structuredFacilities.parkingGateLocation ? (
-                      <AppText variant="caption" tone="secondary">
-                        {`Parking Entrance: ${structuredFacilities.parkingGateLocation}`}
-                      </AppText>
-                    ) : details.facility.parkingDetails ? (
-                      <AppText variant="caption" tone="secondary">
-                        {details.facility.parkingDetails}
-                      </AppText>
+                      <>
+                        <View style={styles.kvRow}>
+                          <AppText variant="bodyMedium" tone="primary">
+                            Parking entrance
+                          </AppText>
+                          <AppText variant="caption" tone="secondary">
+                            {structuredFacilities.parkingGateLocation}
+                          </AppText>
+                        </View>
+                        <Divider />
+                      </>
                     ) : null}
-                  </Card>
-                )}
-              </View>
+                  </View>
+                </View>
+              ) : null}
             </>
           )}
         </ScrollView>
@@ -893,93 +905,86 @@ const styles = StyleSheet.create({
     width: '100%',
     paddingHorizontal: 20,
   },
-  headerRow: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingTop: 16,
-    paddingBottom: 12,
+    paddingTop: 12,
+    paddingBottom: 8,
   },
   devRightClearance: {
     paddingRight: 48,
   },
   iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 1,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 0,
-  },
-  headerTitleBlock: {
-    flex: 1,
-    gap: 2,
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    paddingTop: 8,
+    paddingTop: 4,
     paddingBottom: 32,
-    gap: 24,
+    gap: 18,
+  },
+  stationHero: {
+    gap: 10,
+  },
+  stationTitle: {
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   quickActionRow: {
     flexDirection: 'row',
     gap: 10,
+    marginTop: 4,
   },
   quickActionBtn: {
     flex: 1,
   },
-  sectionHeader: {
+  tabBar: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 24,
   },
-  transferBox: {
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
+  tabItem: {
+    paddingVertical: 10,
+    borderBottomWidth: 2,
   },
-  transferItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-  },
-  gateExplorerWrap: {
-    gap: 10,
-  },
-  gateFilterCard: {
-    gap: 10,
+  tabBody: {
+    gap: 12,
   },
   gateSearchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 10,
-    minHeight: 42,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    minHeight: 44,
   },
   gateSearchInput: {
     flex: 1,
     fontSize: 14,
-    paddingVertical: 6,
+    paddingVertical: 8,
   },
   accessChip: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 6,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   gateRow: {
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    gap: 6,
+    paddingVertical: 13,
+    paddingHorizontal: 4,
+    gap: 4,
   },
   gateHeader: {
     flexDirection: 'row',
@@ -989,56 +994,40 @@ const styles = StyleSheet.create({
   },
   gateNameRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
     flex: 1,
   },
-  mapsLinkBtn: {
-    alignSelf: 'flex-start',
+  inlineDirRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderWidth: 1,
-    marginTop: 2,
   },
-  lastMileRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  facilityCard: {
-    gap: 10,
-  },
-  facilityRow: {
+  dirChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  capacityPillsRow: {
+  daySegmentTrack: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+    padding: 4,
+    gap: 4,
   },
-  timingDayRow: {
-    flexDirection: 'row',
+  daySegmentBtn: {
+    flex: 1,
+    minHeight: 34,
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 10,
-  },
-  timingDayChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderWidth: 1,
+    justifyContent: 'center',
   },
   timingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
     paddingVertical: 12,
     gap: 12,
   },
@@ -1050,12 +1039,14 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: 2,
   },
-  timingFooter: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+  infoEyebrow: {
+    marginBottom: 8,
   },
-  tabular: {
-    fontVariant: ['tabular-nums'],
+  kvRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    gap: 12,
   },
 });

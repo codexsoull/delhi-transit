@@ -13,6 +13,7 @@ import {
   evaluateStopAlerts,
 } from '../journey/liveJourneyTracker';
 import { findRoute } from '../routing/engine';
+import { formatScheduleTimeHHMM } from '../stations/timeFormatter';
 import {
   evaluateSnapshotUpdate,
   parseSnapshotManifest,
@@ -227,6 +228,17 @@ registerTest('evaluateSnapshotUpdate detects 1.1.0 -> 1.2.0 schema upgrade even 
     'UPDATE_AVAILABLE',
     '1.1.0 -> 1.2.0 schema bump triggers UPDATE_AVAILABLE',
   );
+});
+
+registerTest('formatScheduleTimeHHMM trims seconds, wraps post-midnight GTFS hours, and handles blanks safely', () => {
+  assertEqual(formatScheduleTimeHHMM('05:45:00'), '05:45', 'standard morning');
+  assertEqual(formatScheduleTimeHHMM('23:15:00'), '23:15', 'late night');
+  assertEqual(formatScheduleTimeHHMM('24:15:00'), '00:15', '24:xx wraps to 00:15');
+  assertEqual(formatScheduleTimeHHMM('25:05:00'), '01:05', '25:xx wraps to 01:05');
+  assertEqual(formatScheduleTimeHHMM('6:05'), '06:05', 'HH:MM without seconds');
+  assertEqual(formatScheduleTimeHHMM(null), '—', 'null safe fallback');
+  assertEqual(formatScheduleTimeHHMM('  '), '—', 'empty string safe fallback');
+  assertEqual(formatScheduleTimeHHMM('invalid'), '—', 'malformed fallback');
 });
 
 let passed = 0;
