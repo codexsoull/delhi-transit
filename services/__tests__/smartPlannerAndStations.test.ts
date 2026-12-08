@@ -283,6 +283,10 @@ registerTest('evaluateSmartRoutes & sortEvaluatedRoutes compute tags, fares, and
   assertEqual(smartSorted[0]!.isSmartRecommended, true, 'top SMART route is marked recommended');
   assertEqual(smartSorted[0]!.route.legs[0]!.lineId, 'SYNTH_DIRECT', 'SMART picks direct route over +400m walk transfer');
   assert(smartSorted[0]!.tags.includes('Fewest Changes'), 'direct route tagged Fewest Changes');
+  assert(
+    !(smartSorted[0]!.recommendationReason ?? '').includes('lowest-fare'),
+    'recommendation reason avoids lowest-fare wording when all fares match',
+  );
 
   // Shortest-path fare policy: a single-operator ticket is charged on the
   // shortest track distance (3000m → ₹20) whichever corridor is ridden.

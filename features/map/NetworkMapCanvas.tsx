@@ -166,21 +166,21 @@ export function NetworkMapCanvas({
               }}
             />
             {showLabel ? (
-              <AppText
-                variant="caption"
-                numberOfLines={1}
-                style={[
-                  styles.stationLabel,
-                  {
-                    left: size + 3,
-                    top: -4,
-                    color: theme.colors.textSecondary,
-                    fontWeight: stn.isInterchange ? '600' : '400',
-                  },
-                ]}
-              >
-                {stn.stationName}
-              </AppText>
+              <View pointerEvents="none" style={[styles.stationLabelWrap, { left: size + 3, top: -4 }]}>
+                <AppText
+                  variant="caption"
+                  numberOfLines={1}
+                  style={[
+                    styles.stationLabel,
+                    {
+                      color: theme.colors.textSecondary,
+                      fontWeight: stn.isInterchange ? '600' : '400',
+                    },
+                  ]}
+                >
+                  {stn.stationName}
+                </AppText>
+              </View>
             ) : null}
           </Pressable>
         );
@@ -219,6 +219,8 @@ export function NetworkMapCanvas({
             style={{
               width: Math.max(canvasWidth, viewportWidth),
               height: Math.max(canvasHeight, viewportHeight),
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
             <View style={{ width: canvasWidth, height: canvasHeight }}>
@@ -230,6 +232,26 @@ export function NetworkMapCanvas({
       </ScrollView>
 
       <View style={styles.zoomControls}>
+        {zoomIndex > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Reset zoom from ${zoom}x to 1x`}
+            onPress={() => changeZoom(0)}
+            style={({ pressed }) => [
+              styles.zoomBtn,
+              {
+                backgroundColor: pressed
+                  ? theme.colors.surfaceContainerHigh
+                  : theme.colors.surfaceElevated,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <AppText variant="caption" style={{ fontSize: 10, fontWeight: '600' }}>
+              {`${zoom}×`}
+            </AppText>
+          </Pressable>
+        ) : null}
         {(
           [
             { icon: 'add', delta: 1, label: 'Zoom in' },
@@ -274,8 +296,11 @@ const styles = StyleSheet.create({
   stationHit: {
     position: 'absolute',
   },
-  stationLabel: {
+  stationLabelWrap: {
     position: 'absolute',
+    width: 140,
+  },
+  stationLabel: {
     width: 140,
     fontSize: 10,
     lineHeight: 13,

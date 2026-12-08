@@ -172,6 +172,7 @@ function buildRecommendationReason(
   fastestKey: string,
   cheapestKey: string,
   fewestChangesKey: string,
+  hasFareDifference: boolean,
 ): string {
   const winnerKey = corridorSignature(winner);
   const transfers = totalTransfers(winner);
@@ -185,7 +186,7 @@ function buildRecommendationReason(
   if (winnerKey === fastestKey && winnerKey === fewestChangesKey) {
     return 'Fastest route with fewest transfers';
   }
-  if (winnerKey === fastestKey && winnerKey === cheapestKey) {
+  if (hasFareDifference && winnerKey === fastestKey && winnerKey === cheapestKey) {
     return 'Fastest & lowest-fare option';
   }
 
@@ -368,6 +369,8 @@ export function evaluateSmartRoutes(
     }
   }
 
+  const showCheapestTag = faresDiffer(withFares);
+
   const reason = buildRecommendationReason(
     smartWinner.route,
     smartWinner.fare,
@@ -375,9 +378,8 @@ export function evaluateSmartRoutes(
     fastestWinner.corridorKey,
     cheapestWinner.corridorKey,
     fewestChangesWinner.corridorKey,
+    showCheapestTag,
   );
-
-  const showCheapestTag = faresDiffer(withFares);
 
   return scored.map((item) => {
     const isSmartRecommended = item.corridorKey === smartWinner.corridorKey;
