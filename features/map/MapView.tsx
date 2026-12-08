@@ -11,6 +11,8 @@ import { router } from 'expo-router';
 
 import { AppText, Badge, Button, Card, Screen } from '@/components/ui';
 import { getMetroLineColor } from '@/constants/metroLines';
+import { NetworkMapCanvas } from '@/features/map/NetworkMapCanvas';
+import { PlaceExitFinder } from '@/features/map/PlaceExitFinder';
 import { resolveMetroLineToken } from '@/features/route-results/routeMapper';
 import { useTheme } from '@/hooks/useTheme';
 import {
@@ -18,11 +20,31 @@ import {
   type NetworkLineSummary,
 } from '@/services/network/lineExplorer';
 import {
+  buildSchematicLayout,
+  type SchematicLayout,
+} from '@/services/network/schematicLayout';
+import {
   getActiveSnapshotState,
   subscribeToSnapshotChanges,
 } from '@/services/storage/database';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type { SnapshotState } from '@/services/storage/types';
+
+type MapMode = 'map' | 'lines' | 'places';
+
+const MODE_OPTIONS: readonly {
+  readonly id: MapMode;
+  readonly label: string;
+  readonly icon: 'map-outline' | 'git-commit-outline' | 'exit-outline';
+}[] = [
+  { id: 'map', label: 'Network', icon: 'map-outline' },
+  { id: 'lines', label: 'Lines', icon: 'git-commit-outline' },
+  { id: 'places', label: 'Exit Finder', icon: 'exit-outline' },
+];
+
+function openStation(stationId: string) {
+  router.push({ pathname: '/station-details', params: { stationId } });
+}
 
 export function MapView() {
   const { theme } = useTheme();
@@ -30,15 +52,28 @@ export function MapView() {
   const [lines, setLines] = useState<NetworkLineSummary[]>([]);
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const [filterQuery, setFilterQuery] = useState('');
+  const [mode, setMode] = useState<MapMode>('map');
+  const [mapHighlightLineId, setMapHighlightLineId] = useState<string | null>(null);
+  const [schematic, setSchematic] = useState<SchematicLayout | null>(null);
+  const [schematicError, setSchematicError] = useState<string | null>(null);
 
   const loadDirectory = useCallback(async () => {
     const state = await getActiveSnapshotState();
     setSnapshotState(state);
+    setSchematic(null);
+    setSchematicError(null);
     if (state.status !== 'ready') {
       setLines([]);
       setSelectedLineId(null);
       return;
     }
+
+    offlineTransitRepository
+      .loadGraphSnapshot()
+      .then((graph) => setSchematic(buildSchematicLayout(graph)))
+      .catch(() =>
+        setSchematicError('Unable to read the network graph from the offline snapshot.'),
+      );
 
     try {
       const [stations, boardingNodes] = await Promise.all([
@@ -89,7 +124,7 @@ export function MapView() {
   return (
     <Screen
       title="Map"
-      subtitle="Offline network & line explorer"
+      subtitle="Offline network map, lines & exit finder"
       headerRight={
         <Badge
           label={isSnapshotReady ? `${lines.length} LINES` : 'NO SNAPSHOT'}
@@ -125,6 +160,58 @@ export function MapView() {
         </Card>
       ) : (
         <>
+          {/* View mode switch */}
+          <View
+            accessibilityRole="tablist"
+            style={[
+              styles.modeSwitch,
+              {
+                backgroundColor: theme.colors.surfaceContainer,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radii.pill,
+                marginBottom: theme.spacing.md,
+              },
+            ]}
+          >
+            {MODE_OPTIONS.map((option) => {
+              const selected = mode === option.id;
+              return (
+                <Pressable
+                  key={option.id}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  onPress={() => setMode(option.id)}
+                  style={[
+                    styles.modeBtn,
+                    {
+                      borderRadius: theme.radii.pill,
+                      backgroundColor: selected
+                        ? theme.colors.surfaceContainerHigh
+                        : 'transparent',
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={option.icon}
+                    size={14}
+                    color={selected ? theme.colors.textPrimary : theme.colors.textTertiary}
+                  />
+                  <AppText
+                    variant="caption"
+                    tone={selected ? 'primary' : 'secondary'}
+                    style={{ fontWeight: selected ? '600' : '500' }}
+                  >
+                    {option.label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {mode === 'places' ? (
+            <PlaceExitFinder />
+          ) : (
+          <>
           {/* Horizontal Line Selector Strip */}
           <ScrollView
             horizontal
@@ -132,8 +219,39 @@ export function MapView() {
             contentContainerStyle={styles.lineStripContent}
             style={{ marginBottom: theme.spacing.md }}
           >
+            {mode === 'map' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: mapHighlightLineId === null }}
+                onPress={() => setMapHighlightLineId(null)}
+                style={[
+                  styles.lineChip,
+                  {
+                    backgroundColor:
+                      mapHighlightLineId === null
+                        ? theme.colors.surfaceContainerHigh
+                        : theme.colors.surfaceContainer,
+                    borderColor:
+                      mapHighlightLineId === null
+                        ? theme.colors.textPrimary
+                        : theme.colors.border,
+                  },
+                ]}
+              >
+                <AppText
+                  variant="caption"
+                  tone={mapHighlightLineId === null ? 'primary' : 'secondary'}
+                  style={{ fontWeight: mapHighlightLineId === null ? '600' : '500' }}
+                >
+                  All lines
+                </AppText>
+              </Pressable>
+            ) : null}
             {lines.map((line) => {
-              const selected = line.lineId === activeLine?.lineId;
+              const selected =
+                mode === 'map'
+                  ? line.lineId === mapHighlightLineId
+                  : line.lineId === activeLine?.lineId;
               const swatchColor = getMetroLineColor(
                 resolveMetroLineToken(line.lineCode, line.lineId),
               );
@@ -143,6 +261,12 @@ export function MapView() {
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   onPress={() => {
+                    if (mode === 'map') {
+                      setMapHighlightLineId((prev) =>
+                        prev === line.lineId ? null : line.lineId,
+                      );
+                      return;
+                    }
                     setSelectedLineId(line.lineId);
                     setFilterQuery('');
                   }}
@@ -174,7 +298,37 @@ export function MapView() {
             })}
           </ScrollView>
 
-          {activeLine ? (
+          {mode === 'map' ? (
+            schematic === null ? (
+              <Card variant="subtle">
+                <AppText variant="caption" tone="secondary">
+                  {schematicError ?? 'Drawing the offline network map...'}
+                </AppText>
+              </Card>
+            ) : schematic.stations.length === 0 ? (
+              <Card variant="subtle">
+                <AppText variant="caption" tone="secondary">
+                  No station in the active snapshot has coordinates, so the map
+                  can&apos;t be drawn. Use the Lines view instead.
+                </AppText>
+              </Card>
+            ) : (
+              <View style={{ gap: theme.spacing.sm }}>
+                <NetworkMapCanvas
+                  layout={schematic}
+                  highlightLineId={mapHighlightLineId}
+                  onSelectStation={openStation}
+                />
+                <AppText variant="caption" tone="tertiary">
+                  {`Drawn from station coordinates and track links in your offline snapshot. Tap a station for details; use + / − to zoom.${
+                    schematic.unplacedStationCount > 0
+                      ? ` ${schematic.unplacedStationCount} station(s) without coordinates are not shown.`
+                      : ''
+                  }`}
+                </AppText>
+              </View>
+            )
+          ) : activeLine ? (
             <>
               <View style={styles.lineMetaRow}>
                 <AppText variant="label" tone="tertiary">
@@ -304,6 +458,8 @@ export function MapView() {
               </Card>
             </>
           ) : null}
+          </>
+          )}
         </>
       )}
     </Screen>
@@ -311,6 +467,20 @@ export function MapView() {
 }
 
 const styles = StyleSheet.create({
+  modeSwitch: {
+    flexDirection: 'row',
+    padding: 4,
+    borderWidth: 1,
+    gap: 4,
+  },
+  modeBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+  },
   lineStripContent: {
     gap: 8,
     paddingVertical: 2,

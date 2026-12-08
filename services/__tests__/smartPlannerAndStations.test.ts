@@ -281,16 +281,19 @@ registerTest('evaluateSmartRoutes & sortEvaluatedRoutes compute tags, fares, and
 
   const smartSorted = sortEvaluatedRoutes(evaluated, 'SMART');
   assertEqual(smartSorted[0]!.isSmartRecommended, true, 'top SMART route is marked recommended');
-  assertEqual(smartSorted[0]!.route.legs[0]!.lineId, 'SYNTH_DIRECT', 'SMART picks direct lower-fare route over +400m walk transfer');
-  assert(smartSorted[0]!.tags.includes('Cheapest'), 'direct route tagged Cheapest');
+  assertEqual(smartSorted[0]!.route.legs[0]!.lineId, 'SYNTH_DIRECT', 'SMART picks direct route over +400m walk transfer');
   assert(smartSorted[0]!.tags.includes('Fewest Changes'), 'direct route tagged Fewest Changes');
+
+  // Shortest-path fare policy: a single-operator ticket is charged on the
+  // shortest track distance (3000m → ₹20) whichever corridor is ridden.
+  for (const item of evaluated) {
+    assertEqual(item.fare.totalFarePaise, 2000n, 'every single-ticket corridor charged shortest-path fare');
+    assert(!item.tags.includes('Cheapest'), 'no Cheapest tag when all fares are identical');
+  }
 
   const fastestSorted = sortEvaluatedRoutes(evaluated, 'FASTEST');
   assertEqual(fastestSorted[0]!.route.totalDurationSec, 500, 'FASTEST sort puts 500s route first');
   assert(fastestSorted[0]!.tags.includes('Fastest'), '500s route tagged Fastest');
-
-  const cheapestSorted = sortEvaluatedRoutes(evaluated, 'CHEAPEST');
-  assertEqual(cheapestSorted[0]!.fare.totalFarePaise, 2000n, 'CHEAPEST sort puts ₹20 route first');
 });
 
 registerTest('recommendExitGates ranks landmark matches, accessible filter, and avoids false recommendations', () => {

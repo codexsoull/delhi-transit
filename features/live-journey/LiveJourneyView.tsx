@@ -41,7 +41,8 @@ import type { RoutePreferenceId } from '@/types/transit';
 function parsePreferenceParam(raw?: string): RoutePreferenceId {
   const upper = (raw ?? '').toUpperCase();
   if (upper === 'FASTEST') return 'fastest';
-  if (upper === 'CHEAPEST') return 'cheapest';
+  // Legacy 'CHEAPEST' links fall back to Smart: DMRC charges the same
+  // shortest-path fare whichever route is ridden.
   if (upper === 'FEWEST_CHANGES') return 'fewest_changes';
   if (upper === 'LEAST_WALK') return 'least_walk';
   return 'smart';

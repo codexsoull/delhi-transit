@@ -23,6 +23,10 @@ import {
 import { useTheme } from '@/hooks/useTheme';
 import { parseStructuredFacilities } from '@/services/stations/facilityParser';
 import { recommendExitGates } from '@/services/stations/gateRecommender';
+import {
+  buildDirectionsUrl,
+  type ExternalTravelMode,
+} from '@/services/stations/lastMile';
 import { subscribeToSnapshotChanges } from '@/services/storage/database';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type {
@@ -47,6 +51,7 @@ export function StationDetailsView() {
   const params = useLocalSearchParams<{
     stationId?: string;
     focusGate?: string;
+    exitQuery?: string;
   }>();
   const stationId =
     typeof params.stationId === 'string' && params.stationId.trim().length > 0
@@ -59,7 +64,9 @@ export function StationDetailsView() {
   const [error, setError] = useState<string | null>(null);
   const [isFavorite, setIsFavorite] = useState(false);
 
-  const [gateQuery, setGateQuery] = useState('');
+  const [gateQuery, setGateQuery] = useState(() =>
+    typeof params.exitQuery === 'string' ? params.exitQuery : '',
+  );
   const [onlyAccessible, setOnlyAccessible] = useState(false);
   const [selectedTimingDay, setSelectedTimingDay] = useState<
     'WEEKDAY' | 'SATURDAY' | 'SUNDAY'
@@ -226,8 +233,18 @@ export function StationDetailsView() {
     });
   };
 
-  const handleOpenGateInMaps = (lat: number, lon: number) => {
-    const url = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+  const handleOpenGateDirections = (
+    lat: number,
+    lon: number,
+    mode: ExternalTravelMode,
+  ) => {
+    const gateCoords = { latitude: lat, longitude: lon };
+    const place = gateQuery.trim();
+    // With a destination typed: directions from this gate to the place
+    // (Maps resolves the place). Without one: directions to the gate itself.
+    const url = place
+      ? buildDirectionsUrl(place, mode, gateCoords)
+      : buildDirectionsUrl(gateCoords, mode);
     Linking.openURL(url).catch(() => undefined);
   };
 
@@ -694,39 +711,61 @@ export function StationDetailsView() {
                                 ) : null}
 
                                 {hasCoords ? (
-                                  <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`Open ${gate.gateName} in Maps`}
-                                    onPress={() =>
-                                      handleOpenGateInMaps(
-                                        gate.latitude!,
-                                        gate.longitude!,
-                                      )
-                                    }
-                                    style={({ pressed }) => [
-                                      styles.mapsLinkBtn,
-                                      {
-                                        backgroundColor: pressed
-                                          ? theme.colors.surfaceContainerHigh
-                                          : theme.colors.surfaceContainer,
-                                        borderColor: theme.colors.borderStrong,
-                                        borderRadius: theme.radii.sm,
-                                      },
-                                    ]}
-                                  >
-                                    <Ionicons
-                                      name="navigate-outline"
-                                      size={14}
-                                      color={theme.colors.accent}
-                                    />
-                                    <AppText
-                                      variant="caption"
-                                      tone="accent"
-                                      style={{ fontWeight: '600' }}
-                                    >
-                                      Open Gate in Maps
-                                    </AppText>
-                                  </Pressable>
+                                  <View style={styles.lastMileRow}>
+                                    {(
+                                      [
+                                        {
+                                          mode: 'walking',
+                                          icon: 'walk-outline',
+                                          label: hasGateQuery
+                                            ? `Walk to ${gateQuery.trim()}`
+                                            : 'Walk to gate',
+                                        },
+                                        {
+                                          mode: 'driving',
+                                          icon: 'car-outline',
+                                          label: hasGateQuery ? 'Cab / Auto' : 'Drive to gate',
+                                        },
+                                      ] as const
+                                    ).map((action) => (
+                                      <Pressable
+                                        key={action.mode}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`${action.label} from ${gate.gateName} in Maps`}
+                                        onPress={() =>
+                                          handleOpenGateDirections(
+                                            gate.latitude!,
+                                            gate.longitude!,
+                                            action.mode,
+                                          )
+                                        }
+                                        style={({ pressed }) => [
+                                          styles.mapsLinkBtn,
+                                          {
+                                            backgroundColor: pressed
+                                              ? theme.colors.surfaceContainerHigh
+                                              : theme.colors.surfaceContainer,
+                                            borderColor: theme.colors.borderStrong,
+                                            borderRadius: theme.radii.sm,
+                                          },
+                                        ]}
+                                      >
+                                        <Ionicons
+                                          name={action.icon}
+                                          size={14}
+                                          color={theme.colors.accent}
+                                        />
+                                        <AppText
+                                          variant="caption"
+                                          tone="accent"
+                                          numberOfLines={1}
+                                          style={{ fontWeight: '600', maxWidth: 170 }}
+                                        >
+                                          {action.label}
+                                        </AppText>
+                                      </Pressable>
+                                    ))}
+                                  </View>
                                 ) : null}
                               </View>
                             </View>
@@ -964,6 +1003,11 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderWidth: 1,
     marginTop: 2,
+  },
+  lastMileRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   facilityCard: {
     gap: 10,

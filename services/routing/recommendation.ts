@@ -101,6 +101,44 @@ function totalTransfers(route: RouteResult): number {
   return route.interchangeCount + route.walkingTransferCount;
 }
 
+/**
+ * Returns the single operator id when the whole journey is one standard
+ * ticket (no separate-ticket corridor such as Airport Express, every TRACK
+ * leg on the same operator); otherwise `null`.
+ */
+export function singleTicketOperatorId(route: RouteResult): string | null {
+  if (route.separateTicketCount > 0) return null;
+  let operatorId: string | null = null;
+  for (const leg of route.legs) {
+    if (leg.legType !== 'TRACK') continue;
+    if (!leg.operatorId) return null;
+    if (operatorId === null) {
+      operatorId = leg.operatorId;
+    } else if (operatorId !== leg.operatorId) {
+      return null;
+    }
+  }
+  return operatorId;
+}
+
+/** True when at least two calculated fares in the pool differ. */
+function faresDiffer(
+  pool: readonly { readonly fare: FareCalculationResult }[],
+): boolean {
+  let seen: bigint | null = null;
+  for (const item of pool) {
+    if (item.fare.status !== 'CALCULATED' || item.fare.totalFarePaise === null) {
+      continue;
+    }
+    if (seen === null) {
+      seen = item.fare.totalFarePaise;
+    } else if (seen !== item.fare.totalFarePaise) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function compareCheapestPair(
   a: { readonly route: RouteResult; readonly fare: FareCalculationResult },
   b: { readonly route: RouteResult; readonly fare: FareCalculationResult },
@@ -201,6 +239,11 @@ export function evaluateSmartRoutes(
     addRoute(alt);
   }
 
+  // The CHEAPEST probe (fewest separate tickets, then shortest track distance)
+  // doubles as the official fare-basis path: DMRC charges a single-ticket
+  // journey by the shortest route between origin and destination, regardless
+  // of the corridor the commuter actually rides.
+  let fareBasisRoute: RouteResult | null = null;
   const extraProbes: readonly RoutePreference[] = [
     'CHEAPEST',
     'FEWEST_CHANGES',
@@ -215,6 +258,9 @@ export function evaluateSmartRoutes(
         excludeLineIds: options.excludeLineIds,
       });
       addRoute(probed);
+      if (pref === 'CHEAPEST') {
+        fareBasisRoute = probed;
+      }
     } catch (error: unknown) {
       if (!(error instanceof RoutingError)) {
         throw error;
@@ -222,13 +268,28 @@ export function evaluateSmartRoutes(
     }
   }
 
+  const fareRequestFor = (route: RouteResult) => ({
+    route,
+    travelDateIso: options.travelDateIso,
+    dayType: options.dayType,
+    paymentMethod: options.paymentMethod,
+  });
+
+  const basisOperatorId = fareBasisRoute
+    ? singleTicketOperatorId(fareBasisRoute)
+    : null;
+  const basisFare =
+    fareBasisRoute && basisOperatorId !== null
+      ? calculateRouteFare(fareRules, fareRequestFor(fareBasisRoute))
+      : null;
+
   const withFares = [...poolMap.entries()].map(([corridorKey, route]) => {
-    const fare = calculateRouteFare(fareRules, {
-      route,
-      travelDateIso: options.travelDateIso,
-      dayType: options.dayType,
-      paymentMethod: options.paymentMethod,
-    });
+    const fare =
+      basisFare !== null &&
+      basisFare.status === 'CALCULATED' &&
+      singleTicketOperatorId(route) === basisOperatorId
+        ? basisFare
+        : calculateRouteFare(fareRules, fareRequestFor(route));
     return { corridorKey, route, fare };
   });
 
@@ -316,12 +377,16 @@ export function evaluateSmartRoutes(
     fewestChangesWinner.corridorKey,
   );
 
+  const showCheapestTag = faresDiffer(withFares);
+
   return scored.map((item) => {
     const isSmartRecommended = item.corridorKey === smartWinner.corridorKey;
     const tags: RouteHighlightTag[] = [];
     if (isSmartRecommended) tags.push('Recommended');
     if (item.corridorKey === fastestWinner.corridorKey) tags.push('Fastest');
-    if (item.corridorKey === cheapestWinner.corridorKey) tags.push('Cheapest');
+    if (showCheapestTag && item.corridorKey === cheapestWinner.corridorKey) {
+      tags.push('Cheapest');
+    }
     if (item.corridorKey === fewestChangesWinner.corridorKey) {
       tags.push('Fewest Changes');
     }

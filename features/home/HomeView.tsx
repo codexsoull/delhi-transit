@@ -43,7 +43,7 @@ import type { SavedJourneyRecord } from '@/services/storage/userDataTypes';
 
 const PREFERENCE_LABELS: Record<RoutePreference, string> = {
   FASTEST: 'Fastest',
-  CHEAPEST: 'Cheapest',
+  CHEAPEST: 'Smart',
   FEWEST_CHANGES: 'Fewest Changes',
   LEAST_WALK: 'Least Walk',
 };

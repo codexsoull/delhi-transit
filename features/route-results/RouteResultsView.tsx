@@ -67,7 +67,8 @@ const DAY_TYPE_OPTIONS: readonly { readonly id: DayType; readonly label: string 
 function parsePreferenceParam(raw?: string): RoutePreferenceId {
   const upper = (raw ?? '').toUpperCase();
   if (upper === 'FASTEST') return 'fastest';
-  if (upper === 'CHEAPEST') return 'cheapest';
+  // Legacy 'CHEAPEST' links fall back to Smart: DMRC charges the same
+  // shortest-path fare whichever route is ridden.
   if (upper === 'FEWEST_CHANGES') return 'fewest_changes';
   if (upper === 'LEAST_WALK') return 'least_walk';
   return 'smart';
@@ -543,6 +544,10 @@ export function RouteResultsView() {
                     );
                   })}
                 </View>
+                <AppText variant="caption" tone="tertiary" style={{ width: '100%' }}>
+                  Fare is charged on the shortest route between your stations, so it
+                  stays the same whichever route you ride.
+                </AppText>
               </View>
             ) : null}
           </View>

@@ -21,6 +21,7 @@
     "services/storage/userDataTypes.ts",
     "services/location/nearbyStations.ts",
     "services/network/lineExplorer.ts",
+    "services/network/schematicLayout.ts",
     "services/stations/**/*.ts",
     "services/journey/**/*.ts",
     "services/routing/**/*.ts",
