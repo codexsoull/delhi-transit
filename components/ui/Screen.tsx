@@ -15,6 +15,7 @@ import { useTheme } from '@/hooks/useTheme';
 export interface ScreenProps {
   title: string;
   subtitle?: string;
+  compactHeader?: boolean;
   headerRight?: React.ReactNode;
   scrollable?: boolean;
   children: React.ReactNode;
@@ -24,6 +25,7 @@ export interface ScreenProps {
 export function Screen({
   title,
   subtitle,
+  compactHeader = false,
   headerRight,
   scrollable = true,
   children,
@@ -38,17 +40,22 @@ export function Screen({
         styles.inner,
         {
           paddingHorizontal: layout.horizontalPadding,
-          paddingTop: theme.spacing.lg,
+          paddingTop: compactHeader ? theme.spacing.md : theme.spacing.lg,
           paddingBottom: theme.spacing.xxxl,
           maxWidth: layout.maxContentWidth,
         },
         contentStyle,
       ]}
     >
-      <View style={[styles.header, { marginBottom: theme.spacing.xl }]}>
+      <View
+        style={[
+          compactHeader ? styles.compactHeaderRow : styles.header,
+          { marginBottom: compactHeader ? theme.spacing.md : theme.spacing.lg },
+        ]}
+      >
         <View style={styles.headerText}>
-          <AppText variant="display">{title}</AppText>
-          {subtitle ? (
+          <AppText variant={compactHeader ? 'title' : 'display'}>{title}</AppText>
+          {subtitle && !compactHeader ? (
             <AppText
               variant="body"
               tone="secondary"
@@ -109,6 +116,13 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 12,
+  },
+  compactHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    minHeight: 40,
   },
   headerText: {
     flex: 1,

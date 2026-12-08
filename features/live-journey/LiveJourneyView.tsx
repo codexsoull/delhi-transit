@@ -239,7 +239,7 @@ export function LiveJourneyView() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/(tabs)/plan');
+      router.replace('/');
     }
   }, []);
 

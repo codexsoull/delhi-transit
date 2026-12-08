@@ -29,13 +29,13 @@ export function Badge({
       ? backgroundColor
       : tone === 'accent'
         ? theme.colors.accentSoft
-        : theme.colors.surfaceSubtle;
+        : theme.colors.surfaceElevated;
 
   const resolvedText =
     tone === 'custom' && textColor
       ? textColor
       : tone === 'accent'
-        ? theme.colors.accentText
+        ? theme.colors.textPrimary
         : theme.colors.textSecondary;
 
   return (
@@ -44,9 +44,10 @@ export function Badge({
         styles.badge,
         {
           backgroundColor: resolvedBg,
+          borderColor: tone === 'custom' ? 'transparent' : theme.colors.hairline,
           borderRadius: theme.radii.pill,
-          paddingHorizontal: theme.spacing.sm + 2,
-          paddingVertical: theme.spacing.xs,
+          paddingHorizontal: theme.spacing.sm + 1,
+          paddingVertical: 3,
         },
         style,
       ]}
@@ -54,7 +55,10 @@ export function Badge({
       {dotColor ? (
         <View style={[styles.dot, { backgroundColor: dotColor }]} />
       ) : null}
-      <AppText variant="label" style={{ color: resolvedText }}>
+      <AppText
+        variant="label"
+        style={{ color: resolvedText, letterSpacing: 0.25 }}
+      >
         {label}
       </AppText>
     </View>
@@ -66,11 +70,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 5,
   },
   dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
 });

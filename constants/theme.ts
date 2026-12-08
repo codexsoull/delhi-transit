@@ -11,12 +11,16 @@ export interface ColorPalette {
   surfacePressed: string;
   border: string;
   borderStrong: string;
+  hairline: string;
   outline: string;
   textPrimary: string;
   textSecondary: string;
   textTertiary: string;
+  textMuted: string;
   textOnAccent: string;
   primaryAction: string;
+  primaryActionBg: string;
+  primaryActionText: string;
   onPrimaryAction: string;
   primaryActionPressed: string;
   accent: string;
@@ -26,6 +30,8 @@ export interface ColorPalette {
   successText: string;
   warningSoft: string;
   warningText: string;
+  danger: string;
+  dangerSoft: string;
   tabBarBackground: string;
   tabBarBorder: string;
   tabActive: string;
@@ -39,80 +45,100 @@ export interface ColorPalette {
   statusNeutral: string;
 }
 
+/**
+ * Warm Paper light palette — neutral architectural ink so only metro lines
+ * and semantic status alerts carry saturation.
+ */
 export const LIGHT_COLORS: ColorPalette = {
-  background: '#F6F7F9',
+  background: '#FAF9F6',
   surface: '#FFFFFF',
-  surfaceElevated: '#FFFFFF',
-  surfaceContainer: '#EEF1F5',
-  surfaceContainerHigh: '#E2E7EE',
-  surfaceSubtle: '#EEF1F5',
-  surfacePressed: '#E6EAF0',
-  border: '#E2E7EE',
-  borderStrong: '#CBD4E1',
-  outline: '#94A3B8',
-  textPrimary: '#0F1115',
-  textSecondary: '#475569',
-  textTertiary: '#64748B',
-  textOnAccent: '#FFFFFF',
-  primaryAction: '#0F1115',
-  onPrimaryAction: '#F8FAFC',
-  primaryActionPressed: '#1E222B',
-  accent: '#1254D8',
-  accentSoft: '#EBF2FF',
-  accentText: '#0F44B0',
-  successSoft: '#DCFCE7',
+  surfaceElevated: '#F2F0EC',
+  surfaceContainer: '#F2F0EC',
+  surfaceContainerHigh: '#E7E4DE',
+  surfaceSubtle: '#F2F0EC',
+  surfacePressed: '#E7E4DE',
+  border: 'rgba(17, 17, 19, 0.08)',
+  borderStrong: 'rgba(17, 17, 19, 0.16)',
+  hairline: 'rgba(17, 17, 19, 0.08)',
+  outline: '#A1A1AA',
+  textPrimary: '#111113',
+  textSecondary: '#52525B',
+  textTertiary: '#71717A',
+  textMuted: '#71717A',
+  textOnAccent: '#FAF9F6',
+  primaryAction: '#111113',
+  primaryActionBg: '#111113',
+  primaryActionText: '#FAF9F6',
+  onPrimaryAction: '#FAF9F6',
+  primaryActionPressed: '#27272A',
+  accent: '#111113',
+  accentSoft: 'rgba(17, 17, 19, 0.06)',
+  accentText: '#111113',
+  successSoft: 'rgba(22, 163, 74, 0.10)',
   successText: '#15803D',
-  warningSoft: '#FEF3C7',
+  warningSoft: 'rgba(180, 83, 9, 0.10)',
   warningText: '#B45309',
-  tabBarBackground: '#FFFFFF',
-  tabBarBorder: '#E2E7EE',
-  tabActive: '#1254D8',
-  tabInactive: '#64748B',
-  tabIndicator: '#EBF2FF',
-  placeholderBackground: '#F8FAFC',
-  placeholderBorder: '#CBD5E1',
-  placeholderText: '#475569',
+  danger: '#DC2626',
+  dangerSoft: 'rgba(220, 38, 38, 0.10)',
+  tabBarBackground: '#FAF9F6',
+  tabBarBorder: 'rgba(17, 17, 19, 0.08)',
+  tabActive: '#111113',
+  tabInactive: '#71717A',
+  tabIndicator: 'rgba(17, 17, 19, 0.07)',
+  placeholderBackground: '#F2F0EC',
+  placeholderBorder: 'rgba(17, 17, 19, 0.10)',
+  placeholderText: '#52525B',
   statusPositive: '#16A34A',
   statusWarning: '#B45309',
-  statusNeutral: '#475569',
+  statusNeutral: '#71717A',
 };
 
+/**
+ * Architectural Graphite dark palette — outdoor-legible OLED dark surfaces with
+ * monochrome high-contrast controls so DMRC line colors stay unmistakable.
+ */
 export const DARK_COLORS: ColorPalette = {
-  background: '#0F1115',
-  surface: '#12151B',
-  surfaceElevated: '#181C24',
-  surfaceContainer: '#161920',
-  surfaceContainerHigh: '#1E222B',
-  surfaceSubtle: '#161920',
-  surfacePressed: '#1E222B',
-  border: '#242934',
-  borderStrong: '#334155',
-  outline: '#64748B',
-  textPrimary: '#F8FAFC',
-  textSecondary: '#94A3B8',
-  textTertiary: '#64748B',
-  textOnAccent: '#FFFFFF',
-  primaryAction: '#F8FAFC',
-  onPrimaryAction: '#0F1115',
-  primaryActionPressed: '#E2E8F0',
-  accent: '#4C8DFF',
-  accentSoft: '#162744',
-  accentText: '#8AB4FF',
-  successSoft: '#112A1E',
+  background: '#0A0A0B',
+  surface: '#141416',
+  surfaceElevated: '#1C1C20',
+  surfaceContainer: '#1C1C20',
+  surfaceContainerHigh: '#27272C',
+  surfaceSubtle: '#1C1C20',
+  surfacePressed: '#27272C',
+  border: 'rgba(255, 255, 255, 0.08)',
+  borderStrong: 'rgba(255, 255, 255, 0.16)',
+  hairline: 'rgba(255, 255, 255, 0.08)',
+  outline: '#52525B',
+  textPrimary: '#F5F5F7',
+  textSecondary: '#A1A1AA',
+  textTertiary: '#71717A',
+  textMuted: '#71717A',
+  textOnAccent: '#0A0A0B',
+  primaryAction: '#F4F4F5',
+  primaryActionBg: '#F4F4F5',
+  primaryActionText: '#0A0A0B',
+  onPrimaryAction: '#0A0A0B',
+  primaryActionPressed: '#D4D4D8',
+  accent: '#F4F4F5',
+  accentSoft: 'rgba(255, 255, 255, 0.09)',
+  accentText: '#F5F5F7',
+  successSoft: 'rgba(34, 197, 94, 0.14)',
   successText: '#4ADE80',
-  warningSoft: '#2D230E',
+  warningSoft: 'rgba(245, 158, 11, 0.14)',
   warningText: '#FBBF24',
-  tabBarBackground: '#0B0D10',
-  tabBarBorder: '#242934',
-  tabActive: '#F8FAFC',
-  tabInactive: '#64748B',
-  tabIndicator: '#1E222B',
-  placeholderBackground: '#12151B',
-  placeholderBorder: '#242934',
-  placeholderText: '#94A3B8',
-  statusPositive: '#16A34A',
-  statusWarning: '#FACC15',
-  statusNeutral: '#94A3B8',
+  danger: '#EF4444',
+  dangerSoft: 'rgba(239, 68, 68, 0.14)',
+  tabBarBackground: '#0A0A0B',
+  tabBarBorder: 'rgba(255, 255, 255, 0.08)',
+  tabActive: '#F5F5F7',
+  tabInactive: '#71717A',
+  tabIndicator: 'rgba(255, 255, 255, 0.09)',
+  placeholderBackground: '#141416',
+  placeholderBorder: 'rgba(255, 255, 255, 0.08)',
+  placeholderText: '#A1A1AA',
+  statusPositive: '#22C55E',
+  statusWarning: '#FBBF24',
+  statusNeutral: '#71717A',
 };
 
 export const SPACING = {
@@ -127,37 +153,41 @@ export const SPACING = {
 } as const;
 
 export const RADII = {
-  sm: 6,
+  sm: 8,
   md: 12,
-  lg: 16,
-  xl: 20,
+  lg: 14,
+  xl: 18,
   pill: 999,
 } as const;
+
+export const TABULAR_NUMS_STYLE = {
+  fontVariant: ['tabular-nums'] as ('tabular-nums')[],
+};
 
 export const TYPOGRAPHY = {
   display: {
     fontSize: 28,
     lineHeight: 34,
     fontWeight: '700' as const,
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
   },
   title: {
     fontSize: 22,
     lineHeight: 28,
     fontWeight: '700' as const,
-    letterSpacing: -0.3,
+    letterSpacing: -0.4,
   },
   headlineMd: {
     fontSize: 18,
     lineHeight: 24,
     fontWeight: '600' as const,
-    letterSpacing: -0.2,
+    letterSpacing: -0.25,
   },
   section: {
     fontSize: 16,
     lineHeight: 22,
     fontWeight: '600' as const,
-    letterSpacing: -0.1,
+    letterSpacing: -0.15,
   },
   body: {
     fontSize: 15,
@@ -173,7 +203,7 @@ export const TYPOGRAPHY = {
     fontSize: 14,
     lineHeight: 20,
     fontWeight: '600' as const,
-    letterSpacing: 0,
+    letterSpacing: -0.1,
   },
   caption: {
     fontSize: 13,
@@ -181,17 +211,17 @@ export const TYPOGRAPHY = {
     fontWeight: '400' as const,
   },
   label: {
-    fontSize: 12,
+    fontSize: 11.5,
     lineHeight: 16,
-    fontWeight: '500' as const,
-    letterSpacing: 0.2,
+    fontWeight: '600' as const,
+    letterSpacing: 0.4,
   },
 } as const;
 
 export const LAYOUT = {
   maxContentWidth: 640,
   routeResultsMaxWidth: 640,
-  tabBarHeight: 64,
+  tabBarHeight: 62,
   minTouchTarget: 48,
 } as const;
 

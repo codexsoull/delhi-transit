@@ -22,13 +22,13 @@ export function Card({
 
   const backgroundColor =
     variant === 'subtle'
-      ? theme.colors.surfaceSubtle
+      ? theme.colors.surfaceElevated
       : variant === 'outlined'
         ? 'transparent'
         : theme.colors.surface;
 
   const borderColor =
-    variant === 'subtle' ? 'transparent' : theme.colors.border;
+    variant === 'subtle' ? 'transparent' : theme.colors.hairline;
 
   const paddingValue =
     padding === 'none'

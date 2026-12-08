@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
+import { router } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   AppText,
@@ -8,9 +17,9 @@ import {
   Button,
   Card,
   Divider,
-  Screen,
 } from '@/components/ui';
 import type { ThemePreference } from '@/constants/theme';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useTheme } from '@/hooks/useTheme';
 import {
   getActiveSnapshotState,
@@ -38,29 +47,31 @@ const APPEARANCE_OPTIONS: readonly {
 ];
 
 const DOWNLOAD_STATE_LABELS: Record<SnapshotDownloadState, string> = {
-  fetching_manifest: 'Fetching manifest...',
-  validating_manifest: 'Validating manifest schema...',
-  downloading: 'Downloading SQLite bundle...',
-  verifying_checksum: 'Verifying byte size & SHA-256...',
-  installing: 'Validating & installing atomically...',
-  completed: 'Snapshot installed and verified.',
-  up_to_date: 'Active snapshot is already up to date.',
-  failed: 'Snapshot sync failed.',
+  fetching_manifest: 'Checking for updates...',
+  validating_manifest: 'Validating metro package...',
+  downloading: 'Downloading metro data...',
+  verifying_checksum: 'Verifying data integrity...',
+  installing: 'Installing offline data...',
+  completed: 'Offline metro data is up to date.',
+  up_to_date: 'Already on the latest offline data.',
+  failed: 'Update failed.',
 };
 
 function truncateHash(hash: string): string {
   if (hash.length <= 16) return hash;
-  return `${hash.slice(0, 12)}…${hash.slice(-6)}`;
+  return `${hash.slice(0, 10)}…${hash.slice(-6)}`;
 }
 
 export function ProfileSettingsView() {
   const { theme, preference, setPreference } = useTheme();
-  const appVersion = Constants.expoConfig?.version ?? '0.1.0';
+  const layout = useResponsiveLayout();
+  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
 
   const [snapshotState, setSnapshotState] = useState<SnapshotState | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showDataDetails, setShowDataDetails] = useState(false);
   const [devManifestUrl, setDevManifestUrl] = useState(() =>
     __DEV__ ? getDefaultDevLanManifestUrl() : '',
   );
@@ -77,6 +88,14 @@ export function ProfileSettingsView() {
     });
   }, [refreshSnapshotState]);
 
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  };
+
   const handleCheckOfficialUpdates = async () => {
     setErrorMessage(null);
     let officialManifestUrl: string | null;
@@ -87,14 +106,14 @@ export function ProfileSettingsView() {
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : 'Configured official snapshot feed URL is invalid.',
+          : 'Configured release feed URL is invalid.',
       );
       return;
     }
 
     if (!officialManifestUrl) {
       setStatusMessage(
-        'No official release feed configured yet. Verified public snapshots will appear here once published.',
+        'No public release feed configured on this build yet.',
       );
       return;
     }
@@ -111,8 +130,8 @@ export function ProfileSettingsView() {
       );
       setStatusMessage(
         result.status === 'up_to_date'
-          ? 'Offline transit snapshot is already up to date.'
-          : `Installed dataset ${result.metadata.datasetVersionId}.`,
+          ? 'Offline metro data is already up to date.'
+          : `Installed metro dataset ${result.metadata.datasetVersionId}.`,
       );
       await refreshSnapshotState();
     } catch (error) {
@@ -120,7 +139,7 @@ export function ProfileSettingsView() {
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : 'Unable to download and verify the offline snapshot.',
+          : 'Unable to download offline metro data.',
       );
     } finally {
       setBusy(false);
@@ -132,7 +151,7 @@ export function ProfileSettingsView() {
     const trimmed = devManifestUrl.trim();
     if (trimmed.length === 0) {
       setErrorMessage(
-        'Enter a local LAN manifest URL (e.g. http://192.168.1.x:8080/preview.manifest.json).',
+        'Enter a local LAN manifest URL (e.g. http://192.168.1.x:8787/dev_lan.manifest.json).',
       );
       return;
     }
@@ -147,8 +166,8 @@ export function ProfileSettingsView() {
       });
       setStatusMessage(
         result.status === 'up_to_date'
-          ? `Snapshot ${result.metadata.datasetVersionId} is already active.`
-          : `Installed dev preview ${result.metadata.datasetVersionId} (${result.metadata.verificationStatus}).`,
+          ? `Dataset ${result.metadata.datasetVersionId} is already active.`
+          : `Installed preview ${result.metadata.datasetVersionId} (${result.metadata.verificationStatus}).`,
       );
       await refreshSnapshotState();
     } catch (error) {
@@ -156,7 +175,7 @@ export function ProfileSettingsView() {
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : 'Failed to download or verify the local dev snapshot.',
+          : 'Failed to download or verify local preview data.',
       );
     } finally {
       setBusy(false);
@@ -173,7 +192,7 @@ export function ProfileSettingsView() {
       });
       setStatusMessage(
         result.status === 'up_to_date'
-          ? `Snapshot ${result.metadata.datasetVersionId} is already up to date.`
+          ? `Dataset ${result.metadata.datasetVersionId} is already up to date.`
           : `Synced ${result.metadata.datasetVersionId} (${result.metadata.schemaVersion}).`,
       );
       await refreshSnapshotState();
@@ -182,7 +201,7 @@ export function ProfileSettingsView() {
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : 'Failed to sync LAN dev snapshot from PC.',
+          : 'Failed to sync LAN snapshot from PC.',
       );
     } finally {
       setBusy(false);
@@ -195,13 +214,13 @@ export function ProfileSettingsView() {
     setStatusMessage(null);
     try {
       await removeActiveSnapshot();
-      setStatusMessage('Removed offline snapshot. Returned to empty state.');
+      setStatusMessage('Removed offline metro data.');
       await refreshSnapshotState();
     } catch (error) {
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : 'Unable to remove active offline snapshot.',
+          : 'Unable to remove active offline data.',
       );
     } finally {
       setBusy(false);
@@ -213,286 +232,367 @@ export function ProfileSettingsView() {
   const isVerified = activeMetadata?.verificationStatus === 'verified';
 
   return (
-    <Screen
-      title="Profile"
-      subtitle="Preferences and offline transit readiness"
+    <SafeAreaView
+      edges={['top', 'left', 'right']}
+      style={[styles.safeArea, { backgroundColor: theme.colors.background }]}
     >
-      {/* Offline Transit Data Section */}
-      <View style={{ marginBottom: theme.spacing.lg }}>
-        <View style={styles.sectionHeaderRow}>
-          <AppText variant="label" tone="tertiary">
-            OFFLINE TRANSIT DATA
-          </AppText>
-          {activeMetadata ? (
-            <Badge
-              label={isVerified ? 'VERIFIED' : 'UNVERIFIED'}
-              tone={isVerified ? 'accent' : 'neutral'}
-            />
-          ) : (
-            <Badge label="NOT INSTALLED" tone="neutral" />
-          )}
-        </View>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View
+          style={[
+            styles.inner,
+            {
+              maxWidth: layout.maxContentWidth,
+              paddingHorizontal: layout.horizontalPadding,
+              paddingTop: theme.spacing.md,
+              paddingBottom: theme.spacing.xxxl,
+            },
+          ]}
+        >
+          {/* Stack Top Bar */}
+          <View style={styles.topBar}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              onPress={handleBack}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.backBtn,
+                {
+                  backgroundColor: pressed
+                    ? theme.colors.surfacePressed
+                    : theme.colors.surfaceElevated,
+                  borderColor: theme.colors.hairline,
+                },
+              ]}
+            >
+              <Ionicons
+                name="arrow-back"
+                size={18}
+                color={theme.colors.textPrimary}
+              />
+            </Pressable>
+            <AppText variant="title">Settings</AppText>
+          </View>
 
-        <Card>
-          {activeMetadata ? (
-            <View style={styles.metaStack}>
-              <View style={styles.metaRow}>
-                <AppText variant="caption" tone="tertiary">
-                  Dataset Version
-                </AppText>
-                <AppText variant="caption" tone="primary">
-                  {activeMetadata.datasetVersionId}
-                </AppText>
-              </View>
-              <Divider />
-              <View style={styles.metaRow}>
-                <AppText variant="caption" tone="tertiary">
-                  Operators
-                </AppText>
-                <AppText variant="caption" tone="secondary">
-                  {activeMetadata.operatorIds.join(', ') || 'None'}
-                </AppText>
-              </View>
-              <Divider />
-              <View style={styles.metaRow}>
-                <AppText variant="caption" tone="tertiary">
-                  Compiled (UTC)
-                </AppText>
-                <AppText variant="caption" tone="secondary">
-                  {activeMetadata.compiledAtUtc}
-                </AppText>
-              </View>
-              <Divider />
-              <View style={styles.metaRow}>
-                <AppText variant="caption" tone="tertiary">
-                  Graph SHA-256
-                </AppText>
-                <AppText variant="caption" tone="secondary">
-                  {truncateHash(activeMetadata.graphChecksumSha256)}
-                </AppText>
-              </View>
-            </View>
-          ) : (
-            <View>
-              <AppText variant="bodyMedium">No offline snapshot installed</AppText>
+          {/* 1. Appearance (Commuter-first) */}
+          <View style={{ marginBottom: theme.spacing.xl }}>
+            <AppText
+              variant="label"
+              tone="tertiary"
+              style={{ marginBottom: theme.spacing.sm }}
+            >
+              APPEARANCE
+            </AppText>
+            <Card>
+              <AppText variant="bodyMedium">Theme</AppText>
               <AppText
                 variant="caption"
                 tone="secondary"
-                style={{ marginTop: theme.spacing.xs }}
+                style={{
+                  marginTop: theme.spacing.xs,
+                  marginBottom: theme.spacing.md,
+                }}
               >
-                {snapshotState?.status === 'error'
-                  ? snapshotState.errorMessage
-                  : 'Station search, route planning, and offline fare calculation require an installed SQLite transit snapshot.'}
+                Use light paper, dark graphite, or follow your device theme.
               </AppText>
-            </View>
-          )}
-
-          <Button
-            label={busy ? 'Working...' : 'Check for Official Updates'}
-            variant="secondary"
-            fullWidth
-            disabled={busy}
-            onPress={handleCheckOfficialUpdates}
-            style={{ marginTop: theme.spacing.md }}
-          />
-
-          {statusMessage ? (
-            <AppText
-              variant="caption"
-              tone="accent"
-              style={{ marginTop: theme.spacing.sm }}
-            >
-              {statusMessage}
-            </AppText>
-          ) : null}
-
-          {errorMessage ? (
-            <AppText
-              variant="caption"
-              tone="secondary"
-              style={{ marginTop: theme.spacing.sm }}
-            >
-              {`Error: ${errorMessage}`}
-            </AppText>
-          ) : null}
-        </Card>
-      </View>
-
-      {/* Strictly __DEV__-only Local Snapshot Loader */}
-      {__DEV__ ? (
-        <View style={{ marginBottom: theme.spacing.lg }}>
-          <View style={styles.sectionHeaderRow}>
-            <AppText variant="label" tone="tertiary">
-              LOCAL SNAPSHOT LOADER
-            </AppText>
-            <Badge label="DEVELOPER PREVIEW ONLY" tone="neutral" />
+              <View
+                style={[
+                  styles.segmentedControl,
+                  {
+                    backgroundColor: theme.colors.surfaceElevated,
+                    borderRadius: theme.radii.md,
+                  },
+                ]}
+              >
+                {APPEARANCE_OPTIONS.map((option) => {
+                  const selected = preference === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => setPreference(option.value)}
+                      style={[
+                        styles.segmentButton,
+                        {
+                          borderRadius: theme.radii.sm,
+                          backgroundColor: selected
+                            ? theme.colors.surface
+                            : 'transparent',
+                          borderColor: selected
+                            ? theme.colors.hairline
+                            : 'transparent',
+                          borderWidth: selected ? StyleSheet.hairlineWidth : 0,
+                        },
+                      ]}
+                    >
+                      <AppText
+                        variant="caption"
+                        tone={selected ? 'primary' : 'secondary'}
+                        style={{ fontWeight: selected ? '600' : '500' }}
+                      >
+                        {option.label}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Card>
           </View>
-          <Card variant="subtle">
-            <AppText variant="caption" tone="secondary">
-              One-tap sync downloads and SHA-256 verifies the latest local preview
-              snapshot (`v1.1.0` gates, facilities, aliases, 2025 fares & interchanges)
-              directly from your PC.
+
+          {/* 2. Offline Metro Data */}
+          <View style={{ marginBottom: theme.spacing.xl }}>
+            <AppText
+              variant="label"
+              tone="tertiary"
+              style={{ marginBottom: theme.spacing.sm }}
+            >
+              OFFLINE METRO DATA
             </AppText>
+            <Card>
+              <View style={styles.dataSummaryHeader}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <AppText variant="bodyMedium">
+                    {activeMetadata ? 'Ready offline' : 'Not downloaded yet'}
+                  </AppText>
+                  <AppText variant="caption" tone="secondary">
+                    {activeMetadata
+                      ? 'Routes, fares, exit gates, and schedules work without internet.'
+                      : snapshotState?.status === 'error'
+                        ? snapshotState.errorMessage
+                        : 'Download metro data to plan journeys and inspect stations offline.'}
+                  </AppText>
+                </View>
+                {activeMetadata && !isVerified ? (
+                  <Badge label="Preview" tone="neutral" />
+                ) : null}
+              </View>
 
-            <Button
-              label={busy ? 'Syncing...' : 'Sync Latest Dev Snapshot from PC'}
-              variant="primary"
-              fullWidth
-              disabled={busy}
-              onPress={handleQuickLanSync}
-              style={{ marginTop: theme.spacing.md }}
-            />
-
-            <TextInput
-              value={devManifestUrl}
-              onChangeText={setDevManifestUrl}
-              placeholder="http://192.168.1.x:8787/dev_lan.manifest.json"
-              placeholderTextColor={theme.colors.textTertiary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              editable={!busy}
-              style={[
-                styles.urlInput,
-                {
-                  color: theme.colors.textPrimary,
-                  backgroundColor: theme.colors.surface,
-                  borderColor: theme.colors.border,
-                  borderRadius: theme.radii.md,
-                },
-              ]}
-            />
-
-            <View style={styles.devActionRow}>
               <Button
-                label={busy ? 'Verifying...' : 'Download Custom URL'}
+                label={busy ? 'Checking...' : 'Check for Updates'}
                 variant="secondary"
+                fullWidth
                 disabled={busy}
-                onPress={handleDevDownload}
-                style={styles.devActionButton}
+                onPress={handleCheckOfficialUpdates}
+                style={{ marginTop: theme.spacing.md }}
               />
-              {activeMetadata ? (
-                <Button
-                  label="Remove Snapshot"
-                  variant="secondary"
-                  disabled={busy}
-                  onPress={handleRemoveSnapshot}
-                  style={styles.devActionButton}
-                />
-              ) : null}
-            </View>
-          </Card>
-        </View>
-      ) : null}
 
-      {/* Appearance Section */}
-      <View style={{ marginBottom: theme.spacing.lg }}>
-        <AppText
-          variant="label"
-          tone="tertiary"
-          style={{ marginBottom: theme.spacing.sm }}
-        >
-          APPEARANCE
-        </AppText>
-        <Card>
-          <AppText variant="bodyMedium">Theme Mode</AppText>
-          <AppText
-            variant="caption"
-            tone="secondary"
-            style={{
-              marginTop: theme.spacing.xs,
-              marginBottom: theme.spacing.md,
-            }}
-          >
-            Choose light or dark surfaces, or follow your device setting.
-          </AppText>
-          <View
-            style={[
-              styles.segmentedControl,
-              {
-                backgroundColor: theme.colors.surfaceSubtle,
-                borderRadius: theme.radii.md,
-              },
-            ]}
-          >
-            {APPEARANCE_OPTIONS.map((option) => {
-              const selected = preference === option.value;
-              return (
-                <Pressable
-                  key={option.value}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  onPress={() => setPreference(option.value)}
+              {statusMessage ? (
+                <AppText
+                  variant="caption"
+                  tone="secondary"
+                  style={{ marginTop: theme.spacing.sm }}
+                >
+                  {statusMessage}
+                </AppText>
+              ) : null}
+
+              {errorMessage ? (
+                <AppText
+                  variant="caption"
+                  tone="warning"
+                  style={{ marginTop: theme.spacing.sm }}
+                >
+                  {errorMessage}
+                </AppText>
+              ) : null}
+
+              {/* Collapsible Technical Provenance ("Data details") */}
+              {activeMetadata ? (
+                <View style={{ marginTop: theme.spacing.md }}>
+                  <Divider />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: showDataDetails }}
+                    onPress={() => setShowDataDetails((prev) => !prev)}
+                    style={styles.disclosureRow}
+                  >
+                    <AppText variant="caption" tone="secondary">
+                      Data details
+                    </AppText>
+                    <Ionicons
+                      name={showDataDetails ? 'chevron-up' : 'chevron-down'}
+                      size={16}
+                      color={theme.colors.textTertiary}
+                    />
+                  </Pressable>
+
+                  {showDataDetails ? (
+                    <View style={styles.metaStack}>
+                      <View style={styles.metaRow}>
+                        <AppText variant="caption" tone="tertiary">
+                          Dataset Version
+                        </AppText>
+                        <AppText variant="caption" tone="primary" tabular>
+                          {activeMetadata.datasetVersionId}
+                        </AppText>
+                      </View>
+                      <View style={styles.metaRow}>
+                        <AppText variant="caption" tone="tertiary">
+                          Verification
+                        </AppText>
+                        <AppText variant="caption" tone="secondary">
+                          {activeMetadata.verificationStatus}
+                        </AppText>
+                      </View>
+                      <View style={styles.metaRow}>
+                        <AppText variant="caption" tone="tertiary">
+                          Operators
+                        </AppText>
+                        <AppText variant="caption" tone="secondary">
+                          {activeMetadata.operatorIds.join(', ') || 'None'}
+                        </AppText>
+                      </View>
+                      <View style={styles.metaRow}>
+                        <AppText variant="caption" tone="tertiary">
+                          Schema
+                        </AppText>
+                        <AppText variant="caption" tone="secondary" tabular>
+                          {activeMetadata.schemaVersion}
+                        </AppText>
+                      </View>
+                      <View style={styles.metaRow}>
+                        <AppText variant="caption" tone="tertiary">
+                          Compiled (UTC)
+                        </AppText>
+                        <AppText variant="caption" tone="secondary" tabular>
+                          {activeMetadata.compiledAtUtc}
+                        </AppText>
+                      </View>
+                      <View style={styles.metaRow}>
+                        <AppText variant="caption" tone="tertiary">
+                          Graph SHA-256
+                        </AppText>
+                        <AppText variant="caption" tone="secondary" tabular>
+                          {truncateHash(activeMetadata.graphChecksumSha256)}
+                        </AppText>
+                      </View>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </Card>
+          </View>
+
+          {/* 3. Strictly __DEV__-only Local Snapshot Loader */}
+          {__DEV__ ? (
+            <View style={{ marginBottom: theme.spacing.xl }}>
+              <View style={styles.sectionHeaderRow}>
+                <AppText variant="label" tone="tertiary">
+                  DEVELOPER SYNC
+                </AppText>
+                <Badge label="DEV ONLY" tone="neutral" />
+              </View>
+              <Card variant="subtle">
+                <AppText variant="caption" tone="secondary">
+                  Syncs and SHA-256 verifies the local preview bundle directly
+                  from your development machine.
+                </AppText>
+
+                <Button
+                  label={busy ? 'Syncing...' : 'Sync Latest Dev Snapshot from PC'}
+                  variant="primary"
+                  fullWidth
+                  disabled={busy}
+                  onPress={handleQuickLanSync}
+                  style={{ marginTop: theme.spacing.md }}
+                />
+
+                <TextInput
+                  value={devManifestUrl}
+                  onChangeText={setDevManifestUrl}
+                  placeholder="http://192.168.1.x:8787/dev_lan.manifest.json"
+                  placeholderTextColor={theme.colors.textTertiary}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  editable={!busy}
                   style={[
-                    styles.segmentButton,
+                    styles.urlInput,
                     {
-                      borderRadius: theme.radii.sm,
-                      backgroundColor: selected
-                        ? theme.colors.surface
-                        : 'transparent',
-                      borderColor: selected
-                        ? theme.colors.border
-                        : 'transparent',
-                      borderWidth: selected ? StyleSheet.hairlineWidth : 0,
+                      color: theme.colors.textPrimary,
+                      backgroundColor: theme.colors.surface,
+                      borderColor: theme.colors.hairline,
+                      borderRadius: theme.radii.md,
                     },
                   ]}
-                >
-                  <AppText
-                    variant="caption"
-                    tone={selected ? 'primary' : 'secondary'}
-                    style={{ fontWeight: selected ? '600' : '500' }}
-                  >
-                    {option.label}
-                  </AppText>
-                </Pressable>
-              );
-            })}
-          </View>
-        </Card>
-      </View>
+                />
 
-      {/* Application Info */}
-      <View style={{ marginBottom: theme.spacing.lg }}>
-        <AppText
-          variant="label"
-          tone="tertiary"
-          style={{ marginBottom: theme.spacing.sm }}
-        >
-          APPLICATION
-        </AppText>
-        <Card padding="none">
-          <View style={styles.infoRow}>
-            <AppText variant="bodyMedium">Version</AppText>
-            <AppText variant="caption" tone="secondary">
-              {appVersion}
+                <View style={styles.devActionRow}>
+                  <Button
+                    label={busy ? 'Verifying...' : 'Download URL'}
+                    variant="secondary"
+                    disabled={busy}
+                    onPress={handleDevDownload}
+                    style={styles.devActionButton}
+                  />
+                  {activeMetadata ? (
+                    <Button
+                      label="Remove"
+                      variant="secondary"
+                      disabled={busy}
+                      onPress={handleRemoveSnapshot}
+                      style={styles.devActionButton}
+                    />
+                  ) : null}
+                </View>
+              </Card>
+            </View>
+          ) : null}
+
+          {/* 4. About */}
+          <View>
+            <AppText
+              variant="label"
+              tone="tertiary"
+              style={{ marginBottom: theme.spacing.sm }}
+            >
+              ABOUT
             </AppText>
+            <Card padding="none">
+              <View style={styles.infoRow}>
+                <AppText variant="bodyMedium">Version</AppText>
+                <AppText variant="caption" tone="secondary" tabular>
+                  {appVersion}
+                </AppText>
+              </View>
+            </Card>
           </View>
-          <Divider />
-          <View style={styles.infoRow}>
-            <AppText variant="bodyMedium">Transit Dataset</AppText>
-            <Badge
-              label={
-                activeMetadata
-                  ? activeMetadata.datasetVersionId
-                  : 'NOT LOADED'
-              }
-              tone={isVerified ? 'accent' : 'neutral'}
-            />
-          </View>
-          <Divider />
-          <View style={styles.infoRow}>
-            <AppText variant="bodyMedium">Offline Engine</AppText>
-            <AppText variant="caption" tone="secondary">
-              Expo SQLite (Schema 1.1.0)
-            </AppText>
-          </View>
-        </Card>
-      </View>
-    </Screen>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+  },
+  inner: {
+    width: '100%',
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 20,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -500,8 +600,21 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     gap: 8,
   },
-  metaStack: {
+  dataSummaryHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
     gap: 10,
+  },
+  disclosureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 12,
+  },
+  metaStack: {
+    gap: 8,
+    paddingTop: 10,
   },
   metaRow: {
     flexDirection: 'row',
@@ -513,7 +626,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     fontSize: 13,
   },
   devActionRow: {
@@ -531,7 +644,7 @@ const styles = StyleSheet.create({
   },
   segmentButton: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },

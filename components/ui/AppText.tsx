@@ -1,6 +1,6 @@
 import { Text, type StyleProp, type TextProps, type TextStyle } from 'react-native';
 
-import type { ColorPalette, TYPOGRAPHY } from '@/constants/theme';
+import { TABULAR_NUMS_STYLE, type ColorPalette, type TYPOGRAPHY } from '@/constants/theme';
 import { useTheme } from '@/hooks/useTheme';
 
 export type TextVariant = keyof typeof TYPOGRAPHY;
@@ -16,6 +16,7 @@ export type TextTone =
 export interface AppTextProps extends TextProps {
   variant?: TextVariant;
   tone?: TextTone;
+  tabular?: boolean;
   style?: StyleProp<TextStyle>;
 }
 
@@ -41,6 +42,7 @@ function resolveToneColor(colors: ColorPalette, tone: TextTone): string {
 export function AppText({
   variant = 'body',
   tone = 'primary',
+  tabular = false,
   style,
   ...rest
 }: AppTextProps) {
@@ -48,5 +50,15 @@ export function AppText({
   const typographyStyle = theme.typography[variant];
   const color = resolveToneColor(theme.colors, tone);
 
-  return <Text {...rest} style={[typographyStyle, { color }, style]} />;
+  return (
+    <Text
+      {...rest}
+      style={[
+        typographyStyle,
+        { color },
+        tabular ? TABULAR_NUMS_STYLE : undefined,
+        style,
+      ]}
+    />
+  );
 }

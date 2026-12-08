@@ -39,13 +39,15 @@ export function Button({
       style={({ pressed }) => {
         const backgroundColor =
           variant === 'primary'
-            ? theme.colors.accent
+            ? pressed
+              ? theme.colors.primaryActionPressed
+              : theme.colors.primaryActionBg
             : variant === 'secondary'
               ? pressed
                 ? theme.colors.surfacePressed
-                : theme.colors.surfaceSubtle
+                : theme.colors.surfaceElevated
               : pressed
-                ? theme.colors.surfaceSubtle
+                ? theme.colors.surfaceElevated
                 : 'transparent';
 
         return [
@@ -56,9 +58,9 @@ export function Button({
             paddingHorizontal: theme.spacing.lg,
             backgroundColor,
             borderColor:
-              variant === 'secondary' ? theme.colors.border : 'transparent',
+              variant === 'secondary' ? theme.colors.hairline : 'transparent',
             borderWidth: variant === 'secondary' ? StyleSheet.hairlineWidth : 0,
-            opacity: disabled ? 0.5 : pressed && variant === 'primary' ? 0.9 : 1,
+            opacity: disabled ? 0.45 : 1,
             alignSelf: fullWidth ? 'stretch' : 'flex-start',
           },
           style,
@@ -69,7 +71,13 @@ export function Button({
       {leadingIcon}
       <AppText
         variant="bodyMedium"
-        tone={variant === 'primary' ? 'onAccent' : 'primary'}
+        style={{
+          fontWeight: variant === 'primary' ? '600' : '500',
+          color:
+            variant === 'primary'
+              ? theme.colors.primaryActionText
+              : theme.colors.textPrimary,
+        }}
       >
         {label}
       </AppText>

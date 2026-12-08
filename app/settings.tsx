@@ -1,5 +1,5 @@
 import { ProfileSettingsView } from '@/features/profile/ProfileSettingsView';
 
-export default function ProfileScreen() {
+export default function SettingsScreen() {
   return <ProfileSettingsView />;
 }

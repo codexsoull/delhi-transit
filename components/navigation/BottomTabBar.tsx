@@ -21,12 +21,13 @@ const TAB_ICONS: Record<
   PrimaryTabName,
   { active: IoniconName; inactive: IoniconName }
 > = {
-  index: { active: 'home', inactive: 'home-outline' },
-  plan: { active: 'navigate', inactive: 'navigate-outline' },
+  index: { active: 'train', inactive: 'train-outline' },
   map: { active: 'map', inactive: 'map-outline' },
-  assistant: { active: 'sparkles', inactive: 'sparkles-outline' },
+  assistant: {
+    active: 'chatbubble-ellipses',
+    inactive: 'chatbubble-ellipses-outline',
+  },
   saved: { active: 'bookmark', inactive: 'bookmark-outline' },
-  profile: { active: 'person', inactive: 'person-outline' },
 };
 
 const TIMING_CONFIG = {
@@ -216,7 +217,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   iconWrapper: {
-    width: 40,
+    width: 56,
     height: 30,
     alignItems: 'center',
     justifyContent: 'center',

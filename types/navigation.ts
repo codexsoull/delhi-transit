@@ -1,10 +1,4 @@
-export type PrimaryTabName =
-  | 'index'
-  | 'plan'
-  | 'map'
-  | 'assistant'
-  | 'saved'
-  | 'profile';
+export type PrimaryTabName = 'index' | 'map' | 'assistant' | 'saved';
 
 export interface PrimaryTabConfig {
   name: PrimaryTabName;
@@ -13,10 +7,8 @@ export interface PrimaryTabConfig {
 }
 
 export const PRIMARY_TABS: readonly PrimaryTabConfig[] = [
-  { name: 'index', title: 'Home', accessibilityLabel: 'Home tab' },
-  { name: 'plan', title: 'Plan', accessibilityLabel: 'Journey planner tab' },
+  { name: 'index', title: 'Ride', accessibilityLabel: 'Ride and route planning tab' },
   { name: 'map', title: 'Map', accessibilityLabel: 'Metro map tab' },
-  { name: 'assistant', title: 'Ask AI', accessibilityLabel: 'AI Metro Assistant tab' },
+  { name: 'assistant', title: 'Ask', accessibilityLabel: 'Metro assistant tab' },
   { name: 'saved', title: 'Saved', accessibilityLabel: 'Saved journeys tab' },
-  { name: 'profile', title: 'Profile', accessibilityLabel: 'Profile and settings tab' },
 ] as const;

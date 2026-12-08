@@ -1,18 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 
-import { StationPickerModal } from '@/components/journey';
+import {
+  RouteInputField,
+  StationPickerModal,
+} from '@/components/journey';
 import {
   AppText,
-  Badge,
   Button,
   Card,
   Divider,
   Screen,
   StationLineBadges,
 } from '@/components/ui';
+import {
+  getMetroLineColor,
+  resolveMetroLineTokenId,
+} from '@/constants/metroLines';
 import { useTheme } from '@/hooks/useTheme';
 import {
   getLocationIfAlreadyGranted,
@@ -29,6 +35,10 @@ import {
   subscribeToSnapshotChanges,
 } from '@/services/storage/database';
 import { syncDevLanSnapshot } from '@/services/storage/devLanSnapshot';
+import {
+  downloadAndInstallSnapshotOnDevice,
+  getOfficialSnapshotManifestUrl,
+} from '@/services/storage/expoSnapshotAdapter';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import {
   SNAPSHOT_SCHEMA_VERSION,
@@ -41,31 +51,45 @@ import {
 } from '@/services/storage/userDataRepository';
 import type { SavedJourneyRecord } from '@/services/storage/userDataTypes';
 
+type ActivePickerField = 'origin' | 'destination' | null;
+
 const PREFERENCE_LABELS: Record<RoutePreference, string> = {
   FASTEST: 'Fastest',
   CHEAPEST: 'Smart',
-  FEWEST_CHANGES: 'Fewest Changes',
-  LEAST_WALK: 'Least Walk',
+  FEWEST_CHANGES: 'Fewest changes',
+  LEAST_WALK: 'Least walk',
 };
 
 export function HomeView() {
   const { theme } = useTheme();
+  const params = useLocalSearchParams<{
+    originStationId?: string;
+    destinationStationId?: string;
+  }>();
+
   const [snapshotState, setSnapshotState] = useState<SnapshotState | null>(null);
+  const [originStation, setOriginStation] =
+    useState<OfflineStationRecord | null>(null);
+  const [destinationStation, setDestinationStation] =
+    useState<OfflineStationRecord | null>(null);
+  const [activeField, setActiveField] = useState<ActivePickerField>(null);
+  const [inputNotice, setInputNotice] = useState<string | null>(null);
+
   const [locationResult, setLocationResult] =
     useState<LocationLookupResult | null>(null);
   const [nearbyStations, setNearbyStations] = useState<NearbyStationResult[]>(
     [],
   );
-  const [stationLineCodes, setStationLineCodes] = useState<
-    Map<string, string[]>
+  const [stationLinesMap, setStationLinesMap] = useState<
+    Map<string, { readonly lineIds: readonly string[]; readonly lineCodes: readonly string[] }>
   >(() => new Map());
   const [pinnedJourneys, setPinnedJourneys] = useState<SavedJourneyRecord[]>(
     [],
   );
   const [locating, setLocating] = useState(false);
-  const [pickerVisible, setPickerVisible] = useState(false);
-  const [devSyncing, setDevSyncing] = useState(false);
-  const [devSyncError, setDevSyncError] = useState<string | null>(null);
+
+  const [onboardingBusy, setOnboardingBusy] = useState(false);
+  const [onboardingError, setOnboardingError] = useState<string | null>(null);
 
   const computeNearby = useCallback(async (loc: LocationLookupResult) => {
     setLocationResult(loc);
@@ -79,13 +103,21 @@ export function HomeView() {
         offlineTransitRepository.listAllStations(),
         offlineTransitRepository.listAllBoardingNodes(),
       ]);
-      const codeMap = new Map<string, string[]>();
+
+      const linesMap = new Map<
+        string,
+        { lineIds: string[]; lineCodes: string[] }
+      >();
       for (const node of boardingNodes) {
-        const list = codeMap.get(node.stationId) ?? [];
-        list.push(node.lineCode);
-        codeMap.set(node.stationId, list);
+        let entry = linesMap.get(node.stationId);
+        if (!entry) {
+          entry = { lineIds: [], lineCodes: [] };
+          linesMap.set(node.stationId, entry);
+        }
+        entry.lineIds.push(node.lineId);
+        entry.lineCodes.push(node.lineCode);
       }
-      setStationLineCodes(codeMap);
+      setStationLinesMap(linesMap);
 
       const ranked = findNearbyStations(loc.coords, stations, boardingNodes, {
         limit: 5,
@@ -112,8 +144,33 @@ export function HomeView() {
     if (state.status !== 'ready') {
       setNearbyStations([]);
       setLocationResult(null);
+      setOriginStation(null);
+      setDestinationStation(null);
+      setActiveField(null);
       return;
     }
+
+    // Populate line lookup map even before location permission so Pinned rows
+    // can show compact metro line dots cleanly.
+    offlineTransitRepository
+      .listAllBoardingNodes()
+      .then((nodes) => {
+        const linesMap = new Map<
+          string,
+          { lineIds: string[]; lineCodes: string[] }
+        >();
+        for (const node of nodes) {
+          let entry = linesMap.get(node.stationId);
+          if (!entry) {
+            entry = { lineIds: [], lineCodes: [] };
+            linesMap.set(node.stationId, entry);
+          }
+          entry.lineIds.push(node.lineId);
+          entry.lineCodes.push(node.lineCode);
+        }
+        setStationLinesMap(linesMap);
+      })
+      .catch(() => undefined);
 
     const granted = await getLocationIfAlreadyGranted();
     if (granted) {
@@ -135,6 +192,116 @@ export function HomeView() {
     };
   }, [refreshHomeState, refreshSavedJourneys]);
 
+  const isSnapshotReady = snapshotState?.status === 'ready';
+
+  // Support incoming ?originStationId=... and ?destinationStationId=... params
+  useEffect(() => {
+    const originId =
+      typeof params.originStationId === 'string' &&
+      params.originStationId.trim().length > 0
+        ? params.originStationId.trim()
+        : null;
+    if (!isSnapshotReady || !originId) return;
+
+    let cancelled = false;
+    offlineTransitRepository
+      .getStationById(originId)
+      .then((station) => {
+        if (!cancelled && station) {
+          setOriginStation(station);
+          setInputNotice(null);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isSnapshotReady, params.originStationId]);
+
+  useEffect(() => {
+    const destId =
+      typeof params.destinationStationId === 'string' &&
+      params.destinationStationId.trim().length > 0
+        ? params.destinationStationId.trim()
+        : null;
+    if (!isSnapshotReady || !destId) return;
+
+    let cancelled = false;
+    offlineTransitRepository
+      .getStationById(destId)
+      .then((station) => {
+        if (!cancelled && station) {
+          setDestinationStation(station);
+          setInputNotice(null);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isSnapshotReady, params.destinationStationId]);
+
+  const navigateToRoute = useCallback(
+    (from: OfflineStationRecord, to: OfflineStationRecord) => {
+      if (from.stationId === to.stationId) {
+        setInputNotice('Origin and destination stations must be different.');
+        return;
+      }
+      setInputNotice(null);
+      router.push({
+        pathname: '/route-results',
+        params: {
+          originStationId: from.stationId,
+          destinationStationId: to.stationId,
+          preference: 'SMART',
+        },
+      });
+    },
+    [],
+  );
+
+  const handleOpenPicker = (field: 'origin' | 'destination') => {
+    if (!isSnapshotReady) {
+      router.push('/settings');
+      return;
+    }
+    setInputNotice(null);
+    setActiveField(field);
+  };
+
+  const handleSelectStation = (station: OfflineStationRecord) => {
+    const field = activeField;
+    setActiveField(null);
+    if (field === 'origin') {
+      setOriginStation(station);
+      if (destinationStation && destinationStation.stationId !== station.stationId) {
+        navigateToRoute(station, destinationStation);
+      }
+    } else if (field === 'destination') {
+      setDestinationStation(station);
+      if (originStation && originStation.stationId !== station.stationId) {
+        navigateToRoute(originStation, station);
+      }
+    }
+  };
+
+  const handleSwapStations = () => {
+    if (!isSnapshotReady) return;
+    setInputNotice(null);
+    setOriginStation(destinationStation);
+    setDestinationStation(originStation);
+  };
+
+  const handleUseNearestOrigin = () => {
+    const closest = nearbyStations[0]?.station;
+    if (!closest) return;
+    setOriginStation(closest);
+    setInputNotice(null);
+    if (destinationStation && destinationStation.stationId !== closest.stationId) {
+      navigateToRoute(closest, destinationStation);
+    }
+  };
+
   const handleFindNearby = async () => {
     setLocating(true);
     try {
@@ -145,62 +312,57 @@ export function HomeView() {
     }
   };
 
-  const handleQuickLanSync = async () => {
-    setDevSyncing(true);
-    setDevSyncError(null);
+  const handleInstallOfflineData = async () => {
+    setOnboardingError(null);
+    let officialUrl: string | null = null;
     try {
-      await syncDevLanSnapshot();
-      await refreshHomeState();
-    } catch (error) {
-      setDevSyncError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to sync v1.1 dev snapshot from PC.',
-      );
-    } finally {
-      setDevSyncing(false);
+      officialUrl = getOfficialSnapshotManifestUrl();
+    } catch {
+      officialUrl = null;
     }
-  };
 
-  const isSnapshotReady = snapshotState?.status === 'ready';
-  const showDevUpgradeBanner =
-    __DEV__ &&
-    snapshotState !== null &&
-    (!isSnapshotReady ||
-      snapshotState.metadata.schemaVersion !== SNAPSHOT_SCHEMA_VERSION);
-
-  const handleWhereToPress = () => {
-    if (!isSnapshotReady) {
-      router.push('/(tabs)/profile');
+    if (!officialUrl) {
+      if (__DEV__) {
+        setOnboardingBusy(true);
+        try {
+          await syncDevLanSnapshot();
+          await refreshHomeState();
+          return;
+        } catch (err) {
+          setOnboardingError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to sync local data. Check Settings.',
+          );
+          return;
+        } finally {
+          setOnboardingBusy(false);
+        }
+      }
+      router.push('/settings');
       return;
     }
-    setPickerVisible(true);
-  };
 
-  const handleSelectQuickDestination = (station: OfflineStationRecord) => {
-    setPickerVisible(false);
-    const closestNearby = nearbyStations[0];
-    const shouldPrefillOrigin =
-      closestNearby !== undefined &&
-      closestNearby.distanceMeters <= 3000 &&
-      closestNearby.station.stationId !== station.stationId;
-
-    router.push({
-      pathname: '/(tabs)/plan',
-      params: shouldPrefillOrigin
-        ? {
-            originStationId: closestNearby.station.stationId,
-            destinationStationId: station.stationId,
-          }
-        : {
-            destinationStationId: station.stationId,
-          },
-    });
+    setOnboardingBusy(true);
+    try {
+      await downloadAndInstallSnapshotOnDevice(officialUrl, {
+        allowInsecureLocalDev: false,
+      });
+      await refreshHomeState();
+    } catch (err) {
+      setOnboardingError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to download metro data. Check Settings.',
+      );
+    } finally {
+      setOnboardingBusy(false);
+    }
   };
 
   const handleLaunchPinnedJourney = async (journey: SavedJourneyRecord) => {
     if (!isSnapshotReady) {
-      router.push('/(tabs)/profile');
+      router.push('/settings');
       return;
     }
     await expoUserDataRepository.touchSavedJourney(journey.id);
@@ -214,215 +376,234 @@ export function HomeView() {
     });
   };
 
+  const needsSettingsAttention =
+    snapshotState !== null &&
+    (!isSnapshotReady ||
+      (__DEV__ &&
+        snapshotState.metadata.schemaVersion !== SNAPSHOT_SCHEMA_VERSION));
+
+  const originLineInfo = originStation
+    ? stationLinesMap.get(originStation.stationId)
+    : undefined;
+  const destLineInfo = destinationStation
+    ? stationLinesMap.get(destinationStation.stationId)
+    : undefined;
+  const closestNearby = nearbyStations[0];
+  const canSuggestNearestOrigin =
+    isSnapshotReady && !originStation && closestNearby !== undefined;
+
   return (
     <Screen
       title="Delhi Transit"
-      subtitle="Offline NCR Metro companion"
+      compactHeader
       headerRight={
-        <Badge
-          label={isSnapshotReady ? 'OFFLINE READY' : 'NO SNAPSHOT'}
-          tone={isSnapshotReady ? 'accent' : 'neutral'}
-        />
-      }
-    >
-      {showDevUpgradeBanner ? (
-        <Card
-          variant="subtle"
-          style={{ marginBottom: theme.spacing.md, gap: 8 }}
-        >
-          <AppText variant="label" tone="accent">
-            DEV SNAPSHOT UPDATE AVAILABLE
-          </AppText>
-          <AppText variant="caption" tone="secondary">
-            Sync the latest v1.2.0 dev snapshot (First/Last Metro timings, 2025
-            fares, interchanges, 595 gates, facilities & landmark aliases) from your PC.
-          </AppText>
-          <Button
-            label={devSyncing ? 'Syncing Snapshot...' : 'Sync v1.2 Dev Snapshot from PC'}
-            variant="primary"
-            fullWidth
-            disabled={devSyncing}
-            onPress={handleQuickLanSync}
-          />
-          {devSyncError ? (
-            <AppText variant="caption" tone="secondary">
-              {`Error: ${devSyncError}`}
-            </AppText>
-          ) : null}
-        </Card>
-      ) : null}
-
-      {/* Hero Commuter Search Card */}
-      <Card
-        style={{
-          marginBottom: theme.spacing.lg,
-          backgroundColor: theme.colors.surfaceElevated,
-        }}
-      >
-        <AppText variant="section">Where are you headed?</AppText>
-        <AppText
-          variant="caption"
-          tone="secondary"
-          style={{ marginTop: theme.spacing.xs, marginBottom: theme.spacing.md }}
-        >
-          Search any metro station, alias, or exit landmark — 100% offline.
-        </AppText>
-
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={
-            isSnapshotReady
-              ? 'Where to? Search station or landmark'
-              : 'Install offline snapshot to search stations'
-          }
-          onPress={handleWhereToPress}
+          accessibilityLabel="Open Settings"
+          onPress={() => router.push('/settings')}
+          hitSlop={8}
           style={({ pressed }) => [
-            styles.heroSearchBar,
+            styles.settingsIconBtn,
             {
               backgroundColor: pressed
-                ? theme.colors.surfaceContainerHigh
-                : theme.colors.surfaceContainer,
-              borderColor: isSnapshotReady
-                ? theme.colors.accent
-                : theme.colors.borderStrong,
-              borderRadius: theme.radii.md,
+                ? theme.colors.surfacePressed
+                : 'transparent',
             },
           ]}
         >
           <Ionicons
-            name="search"
-            size={18}
-            color={
-              isSnapshotReady
-                ? theme.colors.accent
-                : theme.colors.textTertiary
-            }
+            name="settings-outline"
+            size={21}
+            color={theme.colors.textPrimary}
           />
-          <AppText
-            variant="bodyMedium"
-            tone={isSnapshotReady ? 'primary' : 'secondary'}
-            style={styles.heroSearchText}
-            numberOfLines={1}
-          >
-            {isSnapshotReady
-              ? 'Where to? Station or landmark...'
-              : 'Load offline snapshot in Profile first...'}
-          </AppText>
-          <Ionicons
-            name="arrow-forward-circle"
-            size={20}
-            color={
-              isSnapshotReady
-                ? theme.colors.accent
-                : theme.colors.textTertiary
-            }
-          />
+          {needsSettingsAttention ? (
+            <View
+              style={[
+                styles.attentionDot,
+                { backgroundColor: theme.colors.statusWarning },
+              ]}
+            />
+          ) : null}
         </Pressable>
+      }
+    >
+      {/* Onboarding when offline metro data is missing */}
+      {snapshotState !== null && !isSnapshotReady ? (
+        <Card style={{ marginBottom: theme.spacing.lg, gap: theme.spacing.sm }}>
+          <AppText variant="section">Offline Metro Data Required</AppText>
+          <AppText variant="caption" tone="secondary">
+            Download the offline network map, routes, fares, station gates, and
+            schedules once to use Delhi Transit without internet.
+          </AppText>
+          <Button
+            label={
+              onboardingBusy
+                ? 'Downloading...'
+                : __DEV__
+                  ? 'Download Metro Data'
+                  : 'Download Offline Data'
+            }
+            variant="primary"
+            fullWidth
+            disabled={onboardingBusy}
+            onPress={handleInstallOfflineData}
+          />
+          {onboardingError ? (
+            <View style={{ gap: 6 }}>
+              <AppText variant="caption" tone="secondary">
+                {onboardingError}
+              </AppText>
+              <Button
+                label="Open Settings"
+                variant="secondary"
+                onPress={() => router.push('/settings')}
+              />
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
 
-        {/* Quick Tools Row */}
-        <View style={styles.quickToolsRow}>
+      {/* Direct From -> To Selector Block */}
+      <Card padding="md" style={{ marginBottom: theme.spacing.xl, gap: 8 }}>
+        <RouteInputField
+          label="From"
+          placeholder="Origin station"
+          value={originStation?.stationName ?? null}
+          subtitle={
+            originLineInfo && originLineInfo.lineIds.length > 0 ? (
+              <StationLineBadges
+                lineIds={originLineInfo.lineIds}
+                lineCodes={originLineInfo.lineCodes}
+                compact
+              />
+            ) : undefined
+          }
+          markerColor={theme.colors.textPrimary}
+          onPress={() => handleOpenPicker('origin')}
+        />
+
+        <View style={styles.swapRow}>
+          <Divider style={styles.swapDivider} />
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push('/(tabs)/plan')}
+            accessibilityLabel="Swap origin and destination"
+            onPress={handleSwapStations}
             style={({ pressed }) => [
-              styles.quickToolChip,
+              styles.swapBtn,
               {
                 backgroundColor: pressed
                   ? theme.colors.surfacePressed
-                  : theme.colors.surfaceSubtle,
-                borderColor: theme.colors.border,
-                borderRadius: theme.radii.md,
+                  : theme.colors.surfaceElevated,
+                borderColor: theme.colors.hairline,
               },
             ]}
           >
             <Ionicons
-              name="git-branch-outline"
+              name="swap-vertical"
               size={16}
-              color={theme.colors.accent}
+              color={theme.colors.textSecondary}
             />
-            <AppText variant="caption" tone="primary" style={styles.toolLabel}>
-              Plan Route
-            </AppText>
           </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/(tabs)/map')}
-            style={({ pressed }) => [
-              styles.quickToolChip,
-              {
-                backgroundColor: pressed
-                  ? theme.colors.surfacePressed
-                  : theme.colors.surfaceSubtle,
-                borderColor: theme.colors.border,
-                borderRadius: theme.radii.md,
-              },
-            ]}
-          >
-            <Ionicons
-              name="map-outline"
-              size={16}
-              color={theme.colors.accent}
-            />
-            <AppText variant="caption" tone="primary" style={styles.toolLabel}>
-              Lines & Gates
-            </AppText>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/(tabs)/profile')}
-            style={({ pressed }) => [
-              styles.quickToolChip,
-              {
-                backgroundColor: pressed
-                  ? theme.colors.surfacePressed
-                  : theme.colors.surfaceSubtle,
-                borderColor: theme.colors.border,
-                borderRadius: theme.radii.md,
-              },
-            ]}
-          >
-            <Ionicons
-              name="cloud-offline-outline"
-              size={16}
-              color={theme.colors.accent}
-            />
-            <AppText variant="caption" tone="primary" style={styles.toolLabel}>
-              Offline Data
-            </AppText>
-          </Pressable>
+          <Divider style={styles.swapDivider} />
         </View>
+
+        <RouteInputField
+          label="To"
+          placeholder="Where to? (e.g. Connaught Place)"
+          value={destinationStation?.stationName ?? null}
+          subtitle={
+            destLineInfo && destLineInfo.lineIds.length > 0 ? (
+              <StationLineBadges
+                lineIds={destLineInfo.lineIds}
+                lineCodes={destLineInfo.lineCodes}
+                compact
+              />
+            ) : undefined
+          }
+          markerColor={theme.colors.statusPositive}
+          onPress={() => handleOpenPicker('destination')}
+        />
+
+        {canSuggestNearestOrigin ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Use nearest station ${closestNearby.station.stationName}`}
+            onPress={handleUseNearestOrigin}
+            style={({ pressed }) => [
+              styles.nearestFillChip,
+              {
+                backgroundColor: pressed
+                  ? theme.colors.surfacePressed
+                  : theme.colors.surfaceElevated,
+                borderRadius: theme.radii.pill,
+              },
+            ]}
+          >
+            <Ionicons
+              name="navigate-outline"
+              size={13}
+              color={theme.colors.textSecondary}
+            />
+            <AppText variant="caption" tone="primary" tabular>
+              {`Near ${closestNearby.station.stationName} · ${closestNearby.formattedDistance}`}
+            </AppText>
+          </Pressable>
+        ) : null}
+
+        {inputNotice ? (
+          <AppText variant="caption" tone="warning" style={{ marginTop: 2 }}>
+            {inputNotice}
+          </AppText>
+        ) : null}
+
+        {originStation && destinationStation ? (
+          <Button
+            label="Find Route"
+            variant="primary"
+            fullWidth
+            onPress={() => navigateToRoute(originStation, destinationStation)}
+            style={{ marginTop: 4 }}
+          />
+        ) : null}
       </Card>
 
-      {/* Pinned Commutes Section */}
+      {/* Borderless Hairline List: Pinned Commutes */}
       {pinnedJourneys.length > 0 ? (
-        <View style={{ marginBottom: theme.spacing.lg }}>
+        <View style={{ marginBottom: theme.spacing.xl }}>
           <View style={styles.sectionHeader}>
             <AppText variant="label" tone="tertiary">
-              PINNED COMMUTES
+              PINNED
             </AppText>
             <Pressable
               accessibilityRole="button"
               onPress={() => router.push('/(tabs)/saved')}
               hitSlop={6}
             >
-              <AppText variant="caption" tone="accent">
+              <AppText variant="caption" tone="secondary">
                 See all
               </AppText>
             </Pressable>
           </View>
 
-          <Card padding="none">
-            {pinnedJourneys.map((journey, idx) => (
+          <Divider />
+          {pinnedJourneys.map((journey) => {
+            const originDots =
+              stationLinesMap.get(journey.originStationId)?.lineIds.slice(0, 2) ??
+              [];
+            const destDots =
+              stationLinesMap
+                .get(journey.destinationStationId)
+                ?.lineIds.slice(0, 2) ?? [];
+            const dotIds = [...new Set([...originDots, ...destDots])].slice(0, 4);
+
+            return (
               <View key={journey.id}>
-                {idx > 0 ? <Divider /> : null}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Launch saved route ${journey.originStationName} to ${journey.destinationStationName}`}
+                  accessibilityLabel={`Open saved route ${journey.originStationName} to ${journey.destinationStationName}`}
                   onPress={() => handleLaunchPinnedJourney(journey)}
                   style={({ pressed }) => [
-                    styles.pinnedRow,
+                    styles.listRow,
                     {
                       backgroundColor: pressed
                         ? theme.colors.surfacePressed
@@ -430,7 +611,7 @@ export function HomeView() {
                     },
                   ]}
                 >
-                  <View style={styles.pinnedMain}>
+                  <View style={styles.listRowMain}>
                     <AppText
                       variant="bodyMedium"
                       tone="primary"
@@ -438,31 +619,43 @@ export function HomeView() {
                     >
                       {`${journey.originStationName} → ${journey.destinationStationName}`}
                     </AppText>
-                    <View style={styles.pinnedMetaRow}>
-                      <Badge
-                        label={PREFERENCE_LABELS[journey.preference]}
-                        tone="accent"
-                      />
-                      {journey.label ? (
-                        <AppText variant="caption" tone="tertiary">
-                          {journey.label}
-                        </AppText>
+                    <View style={styles.pinnedSubRow}>
+                      {dotIds.length > 0 ? (
+                        <View style={styles.dotsRow}>
+                          {dotIds.map((lineId) => (
+                            <View
+                              key={lineId}
+                              style={[
+                                styles.tinyDot,
+                                {
+                                  backgroundColor: getMetroLineColor(
+                                    resolveMetroLineTokenId(null, lineId),
+                                  ),
+                                },
+                              ]}
+                            />
+                          ))}
+                        </View>
                       ) : null}
+                      <AppText variant="caption" tone="tertiary">
+                        {journey.label ?? PREFERENCE_LABELS[journey.preference]}
+                      </AppText>
                     </View>
                   </View>
                   <Ionicons
-                    name="play-circle-outline"
-                    size={22}
-                    color={theme.colors.accent}
+                    name="chevron-forward"
+                    size={16}
+                    color={theme.colors.textTertiary}
                   />
                 </Pressable>
+                <Divider />
               </View>
-            ))}
-          </Card>
+            );
+          })}
         </View>
       ) : null}
 
-      {/* Nearby Stations Section */}
+      {/* Borderless Hairline List: Nearby Stations */}
       <View style={{ marginBottom: theme.spacing.lg }}>
         <View style={styles.sectionHeader}>
           <AppText variant="label" tone="tertiary">
@@ -475,117 +668,67 @@ export function HomeView() {
               onPress={handleFindNearby}
               disabled={locating}
               hitSlop={6}
-              style={styles.refreshRow}
             >
-              <Ionicons
-                name="refresh-outline"
-                size={14}
-                color={theme.colors.accent}
-              />
-              <AppText variant="caption" tone="accent">
-                {locating ? 'Locating...' : 'Refresh'}
+              <AppText variant="caption" tone="secondary">
+                {locating ? 'Updating...' : 'Refresh'}
               </AppText>
             </Pressable>
           ) : null}
         </View>
 
+        <Divider />
+
         {!isSnapshotReady ? (
-          <Card variant="subtle">
-            <AppText variant="bodyMedium">No Offline Snapshot Installed</AppText>
-            <AppText
-              variant="caption"
-              tone="secondary"
-              style={{
-                marginTop: theme.spacing.xs,
-                marginBottom: theme.spacing.md,
-              }}
-            >
-              Install an offline transit snapshot from Profile to unlock nearby
-              stations, smart routing, exit gate search, and fares offline.
-            </AppText>
-            <Button
-              label="Open Profile"
-              variant="secondary"
-              onPress={() => router.push('/(tabs)/profile')}
-            />
-          </Card>
-        ) : locationResult === null ? (
-          <Card>
-            <AppText variant="bodyMedium">Find Closest Metro Stations</AppText>
-            <AppText
-              variant="caption"
-              tone="secondary"
-              style={{
-                marginTop: theme.spacing.xs,
-                marginBottom: theme.spacing.md,
-              }}
-            >
-              Uses on-device GPS to rank stations by straight-line distance from
-              your current location.
-            </AppText>
-            <Button
-              label={locating ? 'Locating...' : 'Find Nearby Stations'}
-              variant="primary"
-              fullWidth
-              disabled={locating}
-              onPress={handleFindNearby}
-            />
-          </Card>
-        ) : locationResult.status !== 'granted' ? (
-          <Card variant="subtle">
-            <AppText variant="bodyMedium">
-              {locationResult.status === 'denied'
-                ? 'Location Permission Needed'
-                : 'Location Unavailable'}
-            </AppText>
-            <AppText
-              variant="caption"
-              tone="secondary"
-              style={{
-                marginTop: theme.spacing.xs,
-                marginBottom: theme.spacing.md,
-              }}
-            >
-              {locationResult.reason}
-            </AppText>
-            <Button
-              label={locating ? 'Checking...' : 'Try Again'}
-              variant="secondary"
-              disabled={locating}
-              onPress={handleFindNearby}
-            />
-          </Card>
-        ) : nearbyStations.length === 0 ? (
-          <Card variant="subtle">
+          <View style={styles.quietStateRow}>
             <AppText variant="caption" tone="secondary">
-              No stations with valid coordinates were found in the active
-              offline snapshot.
+              Nearby stations appear once offline metro data is installed.
             </AppText>
-          </Card>
+          </View>
+        ) : locationResult === null || locationResult.status !== 'granted' ? (
+          <View style={styles.locationPromptRow}>
+            <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
+              {locationResult?.status === 'denied'
+                ? 'Location permission is turned off.'
+                : locationResult?.reason ??
+                  'Allow location to see the closest stations around you.'}
+            </AppText>
+            <Button
+              label={locating ? 'Locating...' : 'Allow'}
+              variant="secondary"
+              disabled={locating}
+              onPress={handleFindNearby}
+            />
+          </View>
+        ) : nearbyStations.length === 0 ? (
+          <View style={styles.quietStateRow}>
+            <AppText variant="caption" tone="secondary">
+              No stations with coordinates found nearby.
+            </AppText>
+          </View>
         ) : (
-          <Card padding="none">
-            {nearbyStations.map((item, index) => (
+          nearbyStations.map((item) => {
+            const lineInfo = stationLinesMap.get(item.station.stationId);
+            return (
               <View key={item.station.stationId}>
-                {index > 0 ? <Divider /> : null}
-                <View style={styles.nearbyRowWrap}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Inspect ${item.station.stationName}, ${item.formattedDistance} away`}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/station-details',
-                        params: { stationId: item.station.stationId },
-                      })
-                    }
-                    style={({ pressed }) => [
-                      styles.nearbyMain,
-                      {
-                        backgroundColor: pressed
-                          ? theme.colors.surfacePressed
-                          : 'transparent',
-                      },
-                    ]}
-                  >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.station.stationName}, ${item.formattedDistance}`}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/station-details',
+                      params: { stationId: item.station.stationId },
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.listRow,
+                    {
+                      backgroundColor: pressed
+                        ? theme.colors.surfacePressed
+                        : 'transparent',
+                    },
+                  ]}
+                >
+                  <View style={styles.listRowMain}>
                     <AppText
                       variant="bodyMedium"
                       tone="primary"
@@ -593,91 +736,81 @@ export function HomeView() {
                     >
                       {item.station.stationName}
                     </AppText>
-                    <View style={styles.nearbyMeta}>
-                      <StationLineBadges
-                        lineIds={item.lineIds}
-                        lineCodes={stationLineCodes.get(item.station.stationId)}
-                        compact
-                        maxVisible={3}
-                      />
-                      <AppText variant="caption" tone="tertiary">
-                        {`${item.formattedDistance} (GPS)`}
-                      </AppText>
-                    </View>
-                  </Pressable>
-
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Depart from ${item.station.stationName}`}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/(tabs)/plan',
-                        params: { originStationId: item.station.stationId },
-                      })
-                    }
-                    style={({ pressed }) => [
-                      styles.departChip,
-                      {
-                        backgroundColor: pressed
-                          ? theme.colors.surfaceContainerHigh
-                          : theme.colors.accentSoft,
-                        borderRadius: theme.radii.pill,
-                      },
-                    ]}
-                  >
-                    <AppText
-                      variant="label"
-                      style={{ color: theme.colors.accentText, fontWeight: '600' }}
-                    >
-                      Depart
-                    </AppText>
-                  </Pressable>
-                </View>
+                    <StationLineBadges
+                      lineIds={item.lineIds}
+                      lineCodes={lineInfo?.lineCodes}
+                      compact
+                      maxVisible={4}
+                    />
+                  </View>
+                  <AppText variant="caption" tone="secondary" tabular>
+                    {item.formattedDistance}
+                  </AppText>
+                </Pressable>
+                <Divider />
               </View>
-            ))}
-          </Card>
+            );
+          })
         )}
       </View>
 
       <StationPickerModal
-        visible={pickerVisible}
-        title="Where to?"
-        onSelectStation={handleSelectQuickDestination}
-        onClose={() => setPickerVisible(false)}
+        visible={activeField !== null}
+        title={
+          activeField === 'origin' ? 'Origin station' : 'Destination station'
+        }
+        excludeStationId={
+          activeField === 'origin'
+            ? destinationStation?.stationId
+            : originStation?.stationId
+        }
+        onSelectStation={handleSelectStation}
+        onClose={() => setActiveField(null)}
       />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  heroSearchBar: {
+  settingsIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  attentionDot: {
+    position: 'absolute',
+    top: 7,
+    right: 7,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  swapRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 14,
-    minHeight: 50,
-    borderWidth: 1.5,
   },
-  heroSearchText: {
+  swapDivider: {
     flex: 1,
   },
-  quickToolsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 12,
-  },
-  quickToolChip: {
-    flex: 1,
-    flexDirection: 'row',
+  swapBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderWidth: 1,
   },
-  toolLabel: {
-    fontWeight: '600',
+  nearestFillChip: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginTop: 2,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -685,47 +818,41 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 8,
   },
-  refreshRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  pinnedRow: {
+  listRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
     paddingVertical: 13,
+    paddingHorizontal: 2,
     gap: 12,
   },
-  pinnedMain: {
+  listRowMain: {
     flex: 1,
     gap: 4,
   },
-  pinnedMetaRow: {
+  pinnedSubRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  nearbyRowWrap: {
+  dotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingRight: 12,
+    gap: 4,
   },
-  nearbyMain: {
-    flex: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    gap: 5,
+  tinyDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
-  nearbyMeta: {
+  quietStateRow: {
+    paddingVertical: 14,
+  },
+  locationPromptRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  departChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    gap: 12,
   },
 });

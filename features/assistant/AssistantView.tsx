@@ -400,12 +400,12 @@ export function AssistantView() {
               }}
             >
               {providerError ??
-                'Install or sync an offline transit snapshot in Profile so Ask AI can look up routes, fares, exit gates, facilities, and schedules.'}
+                'Install or load offline metro data in Settings to look up routes, fares, exit gates, and schedules.'}
             </AppText>
             <Button
-              label="Open Profile"
+              label="Open Settings"
               variant="secondary"
-              onPress={() => router.push('/(tabs)/profile')}
+              onPress={() => router.push('/settings')}
             />
           </Card>
         ) : (
@@ -451,9 +451,9 @@ export function AssistantView() {
                         ]}
                       >
                         <Ionicons
-                          name="sparkles-outline"
+                          name="chatbubble-outline"
                           size={15}
-                          color={theme.colors.accent}
+                          color={theme.colors.textSecondary}
                         />
                         <AppText
                           variant="caption"

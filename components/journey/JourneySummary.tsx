@@ -61,7 +61,7 @@ export function JourneySummary({
             },
           ]}
         >
-          <Ionicons name="sparkles" size={14} color={theme.colors.accentText} />
+          <Ionicons name="checkmark-circle-outline" size={14} color={theme.colors.accentText} />
           <AppText
             variant="label"
             style={[styles.recommendText, { color: theme.colors.accentText }]}

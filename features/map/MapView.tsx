@@ -142,7 +142,7 @@ export function MapView() {
     >
       {!isSnapshotReady ? (
         <Card variant="subtle">
-          <AppText variant="section">Network Explorer Awaits Snapshot</AppText>
+          <AppText variant="section">Metro data required</AppText>
           <AppText
             variant="caption"
             tone="secondary"
@@ -151,13 +151,13 @@ export function MapView() {
               marginBottom: theme.spacing.md,
             }}
           >
-            Install an offline transit snapshot in Profile to browse all metro
-            lines, ordered station lists, and interchanges offline.
+            Download offline metro data in Settings to explore the network map,
+            lines, and exit gates.
           </AppText>
           <Button
-            label="Open Profile"
+            label="Open Settings"
             variant="secondary"
-            onPress={() => router.push('/(tabs)/profile')}
+            onPress={() => router.push('/settings')}
           />
         </Card>
       ) : lines.length === 0 ? (

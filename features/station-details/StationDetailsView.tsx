@@ -197,7 +197,7 @@ export function StationDetailsView() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/(tabs)/plan');
+      router.replace('/');
     }
   };
 
@@ -213,22 +213,22 @@ export function StationDetailsView() {
 
   const handlePlanFromStation = () => {
     if (!details) {
-      router.push('/(tabs)/plan');
+      router.push('/');
       return;
     }
     router.push({
-      pathname: '/(tabs)/plan',
+      pathname: '/',
       params: { originStationId: details.station.stationId },
     });
   };
 
   const handlePlanToStation = () => {
     if (!details) {
-      router.push('/(tabs)/plan');
+      router.push('/');
       return;
     }
     router.push({
-      pathname: '/(tabs)/plan',
+      pathname: '/',
       params: { destinationStationId: details.station.stationId },
     });
   };

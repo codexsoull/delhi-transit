@@ -15,7 +15,7 @@ export interface RouteInputFieldProps {
 }
 
 /**
- * Reusable commuter station input slot used in the journey planner.
+ * Minimal architectural station selector row used on the unified Ride screen.
  */
 export function RouteInputField({
   label,
@@ -37,11 +37,11 @@ export function RouteInputField({
         {
           minHeight: theme.layout.minTouchTarget + 6,
           paddingHorizontal: theme.spacing.md,
-          paddingVertical: theme.spacing.sm,
+          paddingVertical: theme.spacing.sm + 2,
           borderRadius: theme.radii.md,
           backgroundColor: pressed
             ? theme.colors.surfacePressed
-            : theme.colors.surfaceSubtle,
+            : theme.colors.surfaceElevated,
         },
       ]}
     >
@@ -50,13 +50,13 @@ export function RouteInputField({
           styles.marker,
           {
             borderColor: markerColor,
-            backgroundColor: theme.colors.surface,
+            backgroundColor: value ? markerColor : theme.colors.surface,
           },
         ]}
       />
       <View style={styles.textBlock}>
         <AppText variant="label" tone="tertiary">
-          {label.toUpperCase()}
+          {label}
         </AppText>
         <AppText
           variant="bodyMedium"
@@ -69,7 +69,7 @@ export function RouteInputField({
       </View>
       <Ionicons
         name="chevron-forward"
-        size={18}
+        size={16}
         color={theme.colors.textTertiary}
       />
     </Pressable>
@@ -83,14 +83,14 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   marker: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 3,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 2.5,
   },
   textBlock: {
     flex: 1,
-    gap: 3,
+    gap: 2,
   },
   subtitleRow: {
     marginTop: 2,

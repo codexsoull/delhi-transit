@@ -377,7 +377,7 @@ export function RouteResultsView() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/(tabs)/plan');
+      router.replace('/');
     }
   };
 

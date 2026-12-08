@@ -3,3 +3,4 @@ import { StationDetailsView } from '@/features/station-details/StationDetailsVie
 export default function StationDetailsScreen() {
   return <StationDetailsView />;
 }
+

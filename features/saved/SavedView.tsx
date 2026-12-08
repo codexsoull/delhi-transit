@@ -99,7 +99,7 @@ export function SavedView() {
   const handleOpenJourney = async (journey: SavedJourneyRecord) => {
     if (!isSnapshotReady) {
       setNotice(
-        'No offline transit snapshot is installed. Go to Profile → Offline Transit Data to load a snapshot before launching saved routes.',
+        'Offline metro data is not installed. Go to Settings → Offline Metro Data to download it before launching saved routes.',
       );
       return;
     }
@@ -135,12 +135,11 @@ export function SavedView() {
   return (
     <Screen
       title="Saved"
-      subtitle="Pinned commutes and favorite stations"
+      compactHeader
       headerRight={
-        <Badge
-          label={isSnapshotReady ? 'OFFLINE READY' : 'SNAPSHOT NEEDED'}
-          tone={isSnapshotReady ? 'accent' : 'neutral'}
-        />
+        snapshotState !== null && !isSnapshotReady ? (
+          <Badge label="Data needed" tone="neutral" />
+        ) : undefined
       }
     >
       {notice ? (
@@ -186,9 +185,9 @@ export function SavedView() {
               here for one-tap offline access.
             </AppText>
             <Button
-              label="Go to Planner"
+              label="Plan a Ride"
               variant="secondary"
-              onPress={() => router.push('/(tabs)/plan')}
+              onPress={() => router.push('/')}
             />
           </View>
         </Card>
