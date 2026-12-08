@@ -121,10 +121,18 @@ export function MapView() {
       )
     : theme.colors.accent;
 
+  const isMapCanvasMode = isSnapshotReady && mode === 'map';
+
   return (
     <Screen
       title="Map"
       subtitle="Offline network map, lines & exit finder"
+      scrollable={!isMapCanvasMode}
+      contentStyle={
+        isMapCanvasMode
+          ? { flex: 1, paddingBottom: theme.spacing.md }
+          : undefined
+      }
       headerRight={
         <Badge
           label={isSnapshotReady ? `${lines.length} LINES` : 'NO SNAPSHOT'}
@@ -217,7 +225,7 @@ export function MapView() {
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.lineStripContent}
-            style={{ marginBottom: theme.spacing.md }}
+            style={{ flexGrow: 0, flexShrink: 0, marginBottom: theme.spacing.sm }}
           >
             {mode === 'map' ? (
               <Pressable
@@ -313,16 +321,16 @@ export function MapView() {
                 </AppText>
               </Card>
             ) : (
-              <View style={{ gap: theme.spacing.sm }}>
+              <View style={{ flex: 1, gap: theme.spacing.xs }}>
                 <NetworkMapCanvas
                   layout={schematic}
                   highlightLineId={mapHighlightLineId}
                   onSelectStation={openStation}
                 />
                 <AppText variant="caption" tone="tertiary">
-                  {`Drawn from station coordinates and track links in your offline snapshot. Tap a station for details; use + / − to zoom.${
+                  {`Pinch with 2 fingers or drag to pan. Tap any dot to inspect.${
                     schematic.unplacedStationCount > 0
-                      ? ` ${schematic.unplacedStationCount} station(s) without coordinates are not shown.`
+                      ? ` ${schematic.unplacedStationCount} station(s) lack coordinates.`
                       : ''
                   }`}
                 </AppText>

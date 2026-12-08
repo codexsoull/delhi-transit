@@ -6,7 +6,11 @@
  * zero React Native / Expo / third-party test runner dependencies.
  */
 
-import { buildSchematicLayout } from '../network/schematicLayout';
+import {
+  buildSchematicLayout,
+  selectVisibleStationLabels,
+  type SchematicStationPoint,
+} from '../network/schematicLayout';
 import {
   buildDirectionsUrl,
   estimateWalk,
@@ -181,6 +185,67 @@ registerTest('buildSchematicLayout returns empty layout when no station has coor
   const layout = buildSchematicLayout(graph);
   assertEqual(layout.stations.length, 0, 'nothing placed');
   assertEqual(layout.unplacedStationCount, 1, 'unplaced counted');
+});
+
+registerTest('buildSchematicLayout de-clusters dense core (>=15 stations) and selectVisibleStationLabels avoids overlap', () => {
+  // Outer extremities + tight downtown cluster of 16 stations
+  const stationsList: OfflineStationRecord[] = [
+    station('SYNTH_EXT_W', 28.60, 76.90),
+    station('SYNTH_EXT_E', 28.60, 77.50),
+    station('SYNTH_EXT_N', 28.80, 77.20),
+    station('SYNTH_EXT_S', 28.40, 77.20),
+  ];
+  const nodesList: BoardingNodeRecord[] = [];
+  for (let i = 0; i < 16; i += 1) {
+    const id = `SYNTH_CORE_${String(i).padStart(2, '0')}`;
+    const lat = 28.60 + (i % 4) * 0.001;
+    const lon = 77.20 + Math.floor(i / 4) * 0.001;
+    stationsList.push(station(id, lat, lon));
+    nodesList.push(node(`N_${id}`, id, 'SYNTH_L1', i + 1));
+  }
+
+  const graph = buildGraph(stationsList, nodesList, []);
+  const layout = buildSchematicLayout(graph);
+  assertEqual(layout.stations.length, 20, 'all 20 stations placed');
+
+  // Verify normalized bounds & minimum gap increase across downtown pairs
+  let minPairDist = Infinity;
+  const corePoints = layout.stations.filter((s) => s.stationId.startsWith('SYNTH_CORE_'));
+  for (const s of layout.stations) {
+    assert(s.x >= 0.039 && s.x <= 0.961, 'x within normalised margin bounds');
+    assert(s.y >= 0.039 && s.y <= 0.961, 'y within normalised margin bounds');
+  }
+  for (let i = 0; i < corePoints.length; i += 1) {
+    for (let j = i + 1; j < corePoints.length; j += 1) {
+      const d = Math.hypot(
+        corePoints[j]!.x - corePoints[i]!.x,
+        corePoints[j]!.y - corePoints[i]!.y,
+      );
+      if (d < minPairDist) minPairDist = d;
+    }
+  }
+  assert(minPairDist >= 0.015, `core cluster spaced apart cleanly (minDist=${minPairDist.toFixed(4)})`);
+
+  // Label culling: two close points colliding -> only higher-priority interchange kept
+  const closeStations: SchematicStationPoint[] = [
+    { stationId: 'SYNTH_REG', stationName: 'Synth Regular', x: 0.2, y: 0.2, lineIds: ['SYNTH_L1'], isInterchange: false },
+    { stationId: 'SYNTH_IC', stationName: 'Synth Hub', x: 0.205, y: 0.205, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true },
+    { stationId: 'SYNTH_FAR', stationName: 'Synth Far Hub', x: 0.32, y: 0.32, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true },
+  ];
+
+  const labels = selectVisibleStationLabels(closeStations, {
+    worldWidth: 360,
+    worldHeight: 400,
+    scale: 2.5,
+    translateX: 0,
+    translateY: 0,
+    viewportWidth: 420,
+    viewportHeight: 420,
+    highlightLineId: null,
+  });
+  assertEqual(labels.length, 2, 'colliding regular label suppressed while far hub kept');
+  assert(labels.some((l) => l.stationId === 'SYNTH_IC'), 'interchange hub prioritized over regular stop');
+  assert(!labels.some((l) => l.stationId === 'SYNTH_REG'), 'overlapping regular label culled');
 });
 
 registerTest('findGatesForPlace ranks typo-tolerant landmark matches network-wide, one gate per station', () => {

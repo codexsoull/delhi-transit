@@ -1,11 +1,15 @@
 /**
- * Pure TypeScript offline network map layout.
+ * Pure TypeScript offline network map layout & label culling.
  *
  * Projects station coordinates from the active snapshot onto a normalised
  * 0..1 canvas and derives line segments from real TRACK edges, so the drawn
  * topology (including branches) is exactly the routable graph. Stations
  * without coordinates are never placed or guessed; they are counted in
  * `unplacedStationCount` so the UI can say so honestly.
+ *
+ * For dense real networks (>= 15 stations), a gentle radial core expansion
+ * plus deterministic minimum-spacing relaxation prevents tight downtown
+ * clusters while keeping compass directions intact.
  */
 
 import type { OfflineTransitGraph } from '../storage/types';
@@ -56,13 +60,106 @@ export const EMPTY_SCHEMATIC_LAYOUT: SchematicLayout = {
 };
 
 const PADDING_RATIO = 0.04;
+const DENSE_NETWORK_THRESHOLD = 15;
+const RADIAL_EXPANSION_EXPONENT = 0.72;
+const RELAXATION_ITERATIONS = 14;
+const MIN_STATION_GAP = 0.022;
 
 function isFiniteCoord(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+function median(sorted: readonly number[]): number {
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid]!;
+  return (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+function renormalizeCoords(
+  coords: { id: string; x: number; y: number }[],
+): void {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const c of coords) {
+    if (c.x < minX) minX = c.x;
+    if (c.x > maxX) maxX = c.x;
+    if (c.y < minY) minY = c.y;
+    if (c.y > maxY) maxY = c.y;
+  }
+  const spanX = Math.max(maxX - minX, 1e-6);
+  const spanY = Math.max(maxY - minY, 1e-6);
+  const usable = 1 - PADDING_RATIO * 2;
+  for (const c of coords) {
+    c.x = PADDING_RATIO + ((c.x - minX) / spanX) * usable;
+    c.y = PADDING_RATIO + ((c.y - minY) / spanY) * usable;
+  }
+}
+
+function expandAndRelaxDenseCore(
+  coords: { id: string; x: number; y: number }[],
+): void {
+  coords.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  const xs = coords.map((c) => c.x).sort((a, b) => a - b);
+  const ys = coords.map((c) => c.y).sort((a, b) => a - b);
+  const cx = median(xs);
+  const cy = median(ys);
+
+  let maxRadius = 1e-6;
+  for (const c of coords) {
+    const r = Math.hypot(c.x - cx, c.y - cy);
+    if (r > maxRadius) maxRadius = r;
+  }
+
+  // Gentle monotonic radial expansion spreads dense core stations apart
+  // while keeping bearings from the centroid unchanged.
+  for (const c of coords) {
+    const dx = c.x - cx;
+    const dy = c.y - cy;
+    const r = Math.hypot(dx, dy);
+    if (r > 1e-6) {
+      const rNorm = r / maxRadius;
+      const expanded = Math.pow(rNorm, RADIAL_EXPANSION_EXPONENT) * maxRadius;
+      const factor = expanded / r;
+      c.x = cx + dx * factor;
+      c.y = cy + dy * factor;
+    }
+  }
+
+  renormalizeCoords(coords);
+
+  for (let iter = 0; iter < RELAXATION_ITERATIONS; iter += 1) {
+    for (let i = 0; i < coords.length; i += 1) {
+      const a = coords[i]!;
+      for (let j = i + 1; j < coords.length; j += 1) {
+        const b = coords[j]!;
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let dist = Math.hypot(dx, dy);
+        if (dist >= MIN_STATION_GAP) continue;
+
+        if (dist < 1e-6) {
+          dx = 1;
+          dy = 0;
+          dist = 1;
+        }
+        const push = (MIN_STATION_GAP - dist) * 0.45;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        a.x -= nx * push;
+        a.y -= ny * push;
+        b.x += nx * push;
+        b.y += ny * push;
+      }
+    }
+  }
+
+  renormalizeCoords(coords);
+}
+
 export function buildSchematicLayout(graph: OfflineTransitGraph): SchematicLayout {
-  // Lines serving each station + line codes, from boarding nodes.
   const linesByStation = new Map<string, Set<string>>();
   const lineCodes = new Map<string, string>();
   for (const node of graph.nodes.values()) {
@@ -108,8 +205,6 @@ export function buildSchematicLayout(graph: OfflineTransitGraph): SchematicLayou
     maxLon = Math.max(maxLon, p.lon);
   }
 
-  // Equirectangular projection: scale longitude by cos(mean latitude) so
-  // east-west and north-south distances share one unit.
   const meanLatRad = (((minLat + maxLat) / 2) * Math.PI) / 180;
   const lonScale = Math.cos(meanLatRad);
   const spanX = Math.max((maxLon - minLon) * lonScale, 1e-6);
@@ -117,25 +212,33 @@ export function buildSchematicLayout(graph: OfflineTransitGraph): SchematicLayou
   const aspectRatio = spanX / spanY;
 
   const usable = 1 - PADDING_RATIO * 2;
+  const coords = placeable.map((p) => ({
+    id: p.id,
+    x: PADDING_RATIO + (((p.lon - minLon) * lonScale) / spanX) * usable,
+    y: PADDING_RATIO + ((maxLat - p.lat) / spanY) * usable,
+  }));
+
+  if (coords.length >= DENSE_NETWORK_THRESHOLD) {
+    expandAndRelaxDenseCore(coords);
+  }
+
+  const nameById = new Map(placeable.map((p) => [p.id, p.name] as const));
   const position = new Map<string, { x: number; y: number }>();
   const stations: SchematicStationPoint[] = [];
-  for (const p of placeable) {
-    const x = PADDING_RATIO + (((p.lon - minLon) * lonScale) / spanX) * usable;
-    const y = PADDING_RATIO + ((maxLat - p.lat) / spanY) * usable;
-    position.set(p.id, { x, y });
-    const lineIds = [...(linesByStation.get(p.id) ?? [])].sort();
+  for (const c of coords) {
+    position.set(c.id, { x: c.x, y: c.y });
+    const lineIds = [...(linesByStation.get(c.id) ?? [])].sort();
     stations.push({
-      stationId: p.id,
-      stationName: p.name,
-      x,
-      y,
+      stationId: c.id,
+      stationName: nameById.get(c.id)!,
+      x: c.x,
+      y: c.y,
       lineIds,
       isInterchange: lineIds.length > 1,
     });
   }
   stations.sort((a, b) => (a.stationId < b.stationId ? -1 : a.stationId > b.stationId ? 1 : 0));
 
-  // Segments from TRACK edges, deduplicated per line + unordered station pair.
   const segmentMap = new Map<string, SchematicLineSegment>();
   for (const edges of graph.adjacency.values()) {
     for (const edge of edges) {
@@ -179,4 +282,137 @@ export function buildSchematicLayout(graph: OfflineTransitGraph): SchematicLayou
     );
 
   return { stations, segments, lines, aspectRatio, unplacedStationCount };
+}
+
+export interface VisibleLabelOptions {
+  readonly worldWidth: number;
+  readonly worldHeight: number;
+  readonly scale: number;
+  readonly translateX: number;
+  readonly translateY: number;
+  readonly viewportWidth: number;
+  readonly viewportHeight: number;
+  readonly highlightLineId: string | null;
+}
+
+export interface VisibleStationLabel {
+  readonly stationId: string;
+  readonly stationName: string;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly isInterchange: boolean;
+}
+
+const LABEL_BOX_WIDTH = 96;
+const LABEL_BOX_HEIGHT = 18;
+const LABEL_OFFSET_X = 8;
+const LABEL_OFFSET_Y = -9;
+
+/**
+ * Selects a non-overlapping subset of station labels inside the active
+ * viewport, prioritizing interchange hubs and highlighted corridors.
+ */
+export function selectVisibleStationLabels(
+  stations: readonly SchematicStationPoint[],
+  options: VisibleLabelOptions,
+): readonly VisibleStationLabel[] {
+  const {
+    worldWidth,
+    worldHeight,
+    scale,
+    translateX,
+    translateY,
+    viewportWidth,
+    viewportHeight,
+    highlightLineId,
+  } = options;
+
+  const showRegular =
+    scale >= 1.9 || (highlightLineId !== null && scale >= 1.35);
+
+  interface Candidate {
+    readonly station: SchematicStationPoint;
+    readonly sx: number;
+    readonly sy: number;
+    readonly priority: number;
+  }
+
+  const candidates: Candidate[] = [];
+  for (const stn of stations) {
+    const onHighlight =
+      highlightLineId === null || stn.lineIds.includes(highlightLineId);
+    if (highlightLineId !== null && !onHighlight) continue;
+    if (!stn.isInterchange && !showRegular) continue;
+
+    const sx = stn.x * worldWidth * scale + translateX;
+    const sy = stn.y * worldHeight * scale + translateY;
+
+    if (
+      sx < -20 ||
+      sx > viewportWidth + 20 ||
+      sy < -10 ||
+      sy > viewportHeight + 10
+    ) {
+      continue;
+    }
+
+    const priority =
+      (stn.isInterchange ? 10 : 0) +
+      (highlightLineId !== null && onHighlight ? 5 : 0) +
+      stn.lineIds.length;
+    candidates.push({ station: stn, sx, sy, priority });
+  }
+
+  candidates.sort((a, b) => {
+    if (a.priority !== b.priority) return b.priority - a.priority;
+    return a.station.stationId < b.station.stationId
+      ? -1
+      : a.station.stationId > b.station.stationId
+        ? 1
+        : 0;
+  });
+
+  const placedBoxes: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  }[] = [];
+  const visible: VisibleStationLabel[] = [];
+
+  for (const cand of candidates) {
+    const left = cand.sx + LABEL_OFFSET_X;
+    const top = cand.sy + LABEL_OFFSET_Y;
+    const right = left + LABEL_BOX_WIDTH;
+    const bottom = top + LABEL_BOX_HEIGHT;
+
+    if (right > viewportWidth - 4 || top < 2 || bottom > viewportHeight - 2) {
+      continue;
+    }
+
+    let collides = false;
+    for (const box of placedBoxes) {
+      if (
+        left < box.right &&
+        right > box.left &&
+        top < box.bottom &&
+        bottom > box.top
+      ) {
+        collides = true;
+        break;
+      }
+    }
+    if (collides) continue;
+
+    placedBoxes.push({ left, top, right, bottom });
+    visible.push({
+      stationId: cand.station.stationId,
+      stationName: cand.station.stationName,
+      screenX: left,
+      screenY: top,
+      isInterchange: cand.station.isInterchange,
+    });
+  }
+
+  return visible;
 }
