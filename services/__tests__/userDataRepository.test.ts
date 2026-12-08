@@ -239,6 +239,37 @@ registerTest('Pub/sub listener fires on save, remove, and toggle mutations', asy
   }
 });
 
+registerTest('Set, read, overwrite, and clear user settings', async () => {
+  const repo = createInMemoryUserDataRepository({ emitGlobalChange: false });
+
+  assertEqual(
+    await repo.getUserSetting('gemini_api_key'),
+    null,
+    'unset setting returns null',
+  );
+
+  await repo.setUserSetting('gemini_api_key', '  SYNTH_KEY_1  ');
+  assertEqual(
+    await repo.getUserSetting('gemini_api_key'),
+    'SYNTH_KEY_1',
+    'setting trimmed and stored',
+  );
+
+  await repo.setUserSetting('gemini_api_key', 'SYNTH_KEY_2');
+  assertEqual(
+    await repo.getUserSetting('gemini_api_key'),
+    'SYNTH_KEY_2',
+    'setting overwritten cleanly',
+  );
+
+  await repo.setUserSetting('gemini_api_key', null);
+  assertEqual(
+    await repo.getUserSetting('gemini_api_key'),
+    null,
+    'clearing setting with null deletes value',
+  );
+});
+
 async function runAll(): Promise<void> {
   let passed = 0;
   let failed = 0;

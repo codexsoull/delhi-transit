@@ -24,6 +24,7 @@ const TAB_ICONS: Record<
   index: { active: 'home', inactive: 'home-outline' },
   plan: { active: 'navigate', inactive: 'navigate-outline' },
   map: { active: 'map', inactive: 'map-outline' },
+  assistant: { active: 'sparkles', inactive: 'sparkles-outline' },
   saved: { active: 'bookmark', inactive: 'bookmark-outline' },
   profile: { active: 'person', inactive: 'person-outline' },
 };
@@ -206,7 +207,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
   },
   tabButton: {
     flex: 1,
@@ -215,7 +216,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   iconWrapper: {
-    width: 48,
+    width: 40,
     height: 30,
     alignItems: 'center',
     justifyContent: 'center',

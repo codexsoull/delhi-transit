@@ -67,6 +67,8 @@ export interface UserDataRepository {
     input: FavoriteStationInput,
   ): Promise<{ readonly isFavorite: boolean }>;
   isStationFavorite(stationId: string): Promise<boolean>;
+  getUserSetting(key: string): Promise<string | null>;
+  setUserSetting(key: string, value: string | null): Promise<void>;
 }
 
 export class UserDataValidationError extends Error {
@@ -197,6 +199,7 @@ export function createInMemoryUserDataRepository(options?: {
   const emitGlobal = options?.emitGlobalChange ?? true;
   const journeys = new Map<string, SavedJourneyRecord>();
   const favorites = new Map<string, FavoriteStationRecord>();
+  const settings = new Map<string, string>();
 
   const emit = () => {
     if (emitGlobal) {
@@ -292,6 +295,28 @@ export function createInMemoryUserDataRepository(options?: {
 
     async isStationFavorite(stationId: string): Promise<boolean> {
       return favorites.has(stationId.trim());
+    },
+
+    async getUserSetting(key: string): Promise<string | null> {
+      const cleanKey = key.trim();
+      if (!cleanKey) return null;
+      return settings.get(cleanKey) ?? null;
+    },
+
+    async setUserSetting(key: string, value: string | null): Promise<void> {
+      const cleanKey = key.trim();
+      if (!cleanKey) {
+        throw new UserDataValidationError('Setting key must be non-empty.');
+      }
+      const trimmed = typeof value === 'string' ? value.trim() : '';
+      if (!trimmed) {
+        if (settings.delete(cleanKey)) {
+          emit();
+        }
+        return;
+      }
+      settings.set(cleanKey, trimmed);
+      emit();
     },
   };
 }

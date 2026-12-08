@@ -293,6 +293,43 @@ class ExpoSqliteUserDataRepository implements UserDataRepository {
     );
     return row !== null;
   }
+
+  async getUserSetting(key: string): Promise<string | null> {
+    if (Platform.OS === 'web') {
+      return webFallbackRepo.getUserSetting(key);
+    }
+    const cleanKey = key.trim();
+    if (!cleanKey) return null;
+    const db = await getUserDataDatabase();
+    const row = await db.getFirstAsync<{ value: string }>(
+      'SELECT value FROM user_meta WHERE key = ?;',
+      `setting:${cleanKey}`,
+    );
+    return row?.value ?? null;
+  }
+
+  async setUserSetting(key: string, value: string | null): Promise<void> {
+    if (Platform.OS === 'web') {
+      return webFallbackRepo.setUserSetting(key, value);
+    }
+    const cleanKey = key.trim();
+    if (!cleanKey) {
+      return;
+    }
+    const db = await getUserDataDatabase();
+    const storageKey = `setting:${cleanKey}`;
+    const trimmed = typeof value === 'string' ? value.trim() : '';
+    if (!trimmed) {
+      await db.runAsync('DELETE FROM user_meta WHERE key = ?;', storageKey);
+    } else {
+      await db.runAsync(
+        'INSERT OR REPLACE INTO user_meta (key, value) VALUES (?, ?);',
+        storageKey,
+        trimmed,
+      );
+    }
+    notifyUserDataChanged();
+  }
 }
 
 export const expoUserDataRepository: UserDataRepository =

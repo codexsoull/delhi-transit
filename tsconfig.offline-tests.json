@@ -24,6 +24,7 @@
     "services/network/schematicLayout.ts",
     "services/stations/**/*.ts",
     "services/journey/**/*.ts",
+    "services/assistant/**/*.ts",
     "services/routing/**/*.ts",
     "services/fares/**/*.ts",
     "services/__tests__/**/*.ts"
