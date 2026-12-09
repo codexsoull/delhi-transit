@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import tempfile
 import unittest
@@ -10,7 +11,10 @@ from pathlib import Path
 from etl.overlays.loader import load_station_platform_overlay
 from etl.overlays.models import OverlayValidationError
 from etl.platforms.import_platforms import (
+    TEMPLATE_CSV_COLUMNS,
     PlatformImportValidationError,
+    export_platform_template,
+    format_platform_label,
     import_platforms_from_file,
     normalize_headsign,
 )
@@ -196,6 +200,181 @@ class TestStationPlatformImportAndOverlay(unittest.TestCase):
         )
         with self.assertRaises(OverlayValidationError):
             load_station_platform_overlay(dup_path)
+
+    def test_export_template_full_interchanges_and_partial_round_trip(self) -> None:
+        # Extend timings with a duplicate Saturday row for hub + a non-interchange station row
+        multi_day_timings = self.tmp_dir / "multi_day_timings.json"
+        multi_day_timings.write_text(
+            json.dumps(
+                {
+                    "timings": [
+                        {
+                            "timing_id": "TM1",
+                            "station_id": self.hub_id,
+                            "line_id": "SYNTH_L1",
+                            "line_code": "ALPHA",
+                            "direction_headsign": "Towards Synthetic East",
+                            "day_type": "WEEKDAY",
+                            "first_train_time": "05:45:00",
+                            "last_train_time": "23:15:00",
+                            "trip_count": 50,
+                        },
+                        {
+                            "timing_id": "TM1_SAT",
+                            "station_id": self.hub_id,
+                            "line_id": "SYNTH_L1",
+                            "line_code": "ALPHA",
+                            "direction_headsign": "Synthetic East",
+                            "day_type": "SATURDAY",
+                            "first_train_time": "06:00:00",
+                            "last_train_time": "23:00:00",
+                            "trip_count": 40,
+                        },
+                        {
+                            "timing_id": "TM2",
+                            "station_id": self.hub_id,
+                            "line_id": "SYNTH_L2",
+                            "line_code": "BETA",
+                            "direction_headsign": "Synthetic South",
+                            "day_type": "WEEKDAY",
+                            "first_train_time": "06:00:00",
+                            "last_train_time": "23:00:00",
+                            "trip_count": 40,
+                        },
+                        {
+                            "timing_id": "TM3",
+                            "station_id": self.single_line_l1_id,
+                            "line_id": "SYNTH_L1",
+                            "line_code": "ALPHA",
+                            "direction_headsign": "Synthetic East",
+                            "day_type": "WEEKDAY",
+                            "first_train_time": "05:50:00",
+                            "last_train_time": "23:10:00",
+                            "trip_count": 45,
+                        },
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        # Pre-existing overlay to ensure re-exporting preserves verified entries
+        existing_overlay = self.tmp_dir / "existing_overlay.json"
+        existing_overlay.write_text(
+            json.dumps(
+                {
+                    "overlay_id": "dmrc_station_platforms",
+                    "version": "1.0.0",
+                    "verification_status": "partial",
+                    "source_reference": "SYNTH_PRIOR",
+                    "updated_at_utc": "2026-12-09T00:00:00Z",
+                    "entries": [
+                        {
+                            "station_id": self.hub_id,
+                            "line_id": "SYNTH_L2",
+                            "direction_headsign": "Synthetic South",
+                            "platform_code": "4",
+                            "platform_label": "Platform 4",
+                            "notes": "Lower level",
+                            "verification_status": "verified",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        all_csv = self.tmp_dir / "all_template.csv"
+        all_summary = export_platform_template(
+            self.graph_json,
+            all_csv,
+            timings_json_path=multi_day_timings,
+            interchanges_only=False,
+            existing_overlay_path=existing_overlay,
+        )
+        self.assertEqual(all_summary["interchange_station_count"], 1)
+        self.assertEqual(all_summary["prefilled_count"], 1)
+
+        raw_bytes = all_csv.read_bytes()
+        self.assertTrue(raw_bytes.startswith(b"\xef\xbb\xbf"), "CSV includes UTF-8 BOM for Excel")
+
+        with all_csv.open("r", encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle)
+            self.assertEqual(tuple(reader.fieldnames or ()), TEMPLATE_CSV_COLUMNS)
+            all_rows = list(reader)
+
+        # Deduplicated across Weekday/Saturday timings
+        dup_check = [
+            r
+            for r in all_rows
+            if r["station_id"] == self.hub_id and r["line_id"] == "SYNTH_L1" and r["direction_headsign"] == "Synthetic East"
+        ]
+        self.assertEqual(len(dup_check), 1)
+        # First rows are interchange rows, followed by non-interchange rows
+        self.assertEqual(all_rows[0]["is_interchange"], "true")
+        self.assertEqual(all_rows[-1]["is_interchange"], "false")
+
+        # Verify pre-filled row preserved
+        prefilled_rows = [
+            r for r in all_rows if r["station_id"] == self.hub_id and r["line_id"] == "SYNTH_L2" and r["platform_code"] == "4"
+        ]
+        self.assertEqual(len(prefilled_rows), 1)
+        self.assertEqual(prefilled_rows[0]["verification_status"], "verified")
+
+        # Interchanges-only export
+        ic_csv = self.tmp_dir / "ic_template.csv"
+        ic_summary = export_platform_template(
+            self.graph_json,
+            ic_csv,
+            timings_json_path=multi_day_timings,
+            interchanges_only=True,
+        )
+        with ic_csv.open("r", encoding="utf-8-sig", newline="") as handle:
+            ic_rows = list(csv.DictReader(handle))
+        self.assertEqual(ic_summary["row_count"], len(ic_rows))
+        self.assertGreater(len(ic_rows), 0)
+        self.assertTrue(all(r["is_interchange"] == "true" for r in ic_rows))
+
+        # Partially fill 2 rows (leave remaining blank), import cleanly with blank platform_label auto-formatted
+        self.assertEqual(format_platform_label("2"), "Platform 2")
+        self.assertEqual(format_platform_label("1 & 2"), "Platforms 1 & 2")
+
+        for r in all_rows:
+            if r["station_id"] == self.hub_id and r["line_id"] == "SYNTH_L1" and r["direction_headsign"] == "Synthetic East":
+                r["platform_code"] = "1 & 2"
+                r["verification_status"] = "verified"
+
+        partial_csv = self.tmp_dir / "partial_filled.csv"
+        with partial_csv.open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(TEMPLATE_CSV_COLUMNS))
+            writer.writeheader()
+            writer.writerows(all_rows)
+
+        out_overlay = self.tmp_dir / "partial_overlay.json"
+        imp_summary = import_platforms_from_file(
+            partial_csv,
+            self.graph_json,
+            out_overlay,
+            timings_json_path=multi_day_timings,
+            skip_empty=True,
+        )
+        self.assertEqual(imp_summary["entry_count"], 2)
+        self.assertEqual(imp_summary["skipped_empty_count"], len(all_rows) - 2)
+
+        loaded = load_station_platform_overlay(out_overlay)
+        dual = next(
+            e for e in loaded.entries if e.station_id == self.hub_id and e.line_id == "SYNTH_L1"
+        )
+        self.assertEqual(dual.platform_label, "Platforms 1 & 2")
+
+        # Strict mode (--fail-on-empty / skip_empty=False) rejects blank rows
+        with self.assertRaises(PlatformImportValidationError):
+            import_platforms_from_file(
+                partial_csv,
+                self.graph_json,
+                self.tmp_dir / "should_fail.json",
+                skip_empty=False,
+            )
 
 
 if __name__ == "__main__":

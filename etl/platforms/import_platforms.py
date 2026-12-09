@@ -21,6 +21,19 @@ from graph.models import TransitGraph
 from graph.serializer import load_graph_snapshot
 
 _WS_RE = re.compile(r"\s+")
+_MULTI_PLATFORM_RE = re.compile(r"(?:&|,|/|\band\b)", re.IGNORECASE)
+
+TEMPLATE_CSV_COLUMNS: tuple[str, ...] = (
+    "station_id",
+    "station_name",
+    "line_id",
+    "direction_headsign",
+    "is_interchange",
+    "platform_code",
+    "platform_label",
+    "notes",
+    "verification_status",
+)
 
 
 class PlatformImportValidationError(ValueError):
@@ -30,6 +43,14 @@ class PlatformImportValidationError(ValueError):
 def normalize_headsign(raw: str) -> str:
     """Normalizes a direction headsign (strips leading 'Towards'/'To', case/punct tolerant)."""
     return _WS_RE.sub(" ", normalize_platform_headsign(raw)).strip()
+
+
+def format_platform_label(platform_code: str) -> str:
+    """Formats a display label from raw platform_code ('2' -> 'Platform 2', '1 & 2' -> 'Platforms 1 & 2')."""
+    clean = _WS_RE.sub(" ", platform_code.strip())
+    if _MULTI_PLATFORM_RE.search(clean):
+        return f"Platforms {clean}"
+    return f"Platform {clean}"
 
 
 def _load_raw_rows(input_path: Path) -> list[dict[str, Any]]:
@@ -94,6 +115,158 @@ def _collect_known_headsigns(
     return known
 
 
+def _strip_towards_prefix(raw: str) -> str:
+    trimmed = raw.strip()
+    if trimmed.lower().startswith("towards "):
+        return trimmed[len("towards ") :].strip()
+    return trimmed
+
+
+def export_platform_template(
+    graph_json_path: Path | str,
+    template_out_path: Path | str,
+    *,
+    timings_json_path: Path | str | None = None,
+    interchanges_only: bool = False,
+    existing_overlay_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Exports an Excel-ready UTF-8-BOM CSV template of canonical station/line/direction rows."""
+    graph = load_graph_snapshot(Path(graph_json_path))
+    out_path = Path(template_out_path)
+
+    station_name_by_id: dict[str, str] = {}
+    is_interchange_by_id: dict[str, bool] = {}
+    seq_by_station_line: dict[tuple[str, str], int] = {}
+    line_termini_names: dict[str, list[tuple[int, str]]] = defaultdict(list)
+
+    for station_id, node_ids in graph.station_nodes.items():
+        first_node = graph.nodes[node_ids[0]]
+        station_name_by_id[station_id] = first_node.station_name
+        is_interchange_by_id[station_id] = len(node_ids) > 1
+        for nid in node_ids:
+            node = graph.nodes[nid]
+            pair = (node.station_id, node.line_id)
+            if pair not in seq_by_station_line or node.sequence_order < seq_by_station_line[pair]:
+                seq_by_station_line[pair] = node.sequence_order
+            line_termini_names[node.line_id].append((node.sequence_order, node.station_name))
+
+    unique_rows: dict[tuple[str, str, str], str] = {}
+    covered_pairs: set[tuple[str, str]] = set()
+
+    if timings_json_path is not None:
+        t_path = Path(timings_json_path)
+        if not t_path.is_file():
+            raise PlatformImportValidationError(f"Timings JSON not found: {t_path}")
+        raw_timings = json.loads(t_path.read_text(encoding="utf-8"))
+        timings_items = raw_timings.get("timings", [])
+        if not isinstance(timings_items, list):
+            raise PlatformImportValidationError("Timings JSON field 'timings' must be a list.")
+        for item in timings_items:
+            station_id = str(item.get("station_id") or "").strip()
+            line_id = str(item.get("line_id") or "").strip()
+            if (station_id, line_id) not in seq_by_station_line:
+                continue
+            raw_hs = _strip_towards_prefix(str(item.get("direction_headsign") or ""))
+            norm_hs = normalize_headsign(raw_hs)
+            if not norm_hs:
+                continue
+            key = (station_id, line_id, norm_hs)
+            unique_rows.setdefault(key, raw_hs)
+            covered_pairs.add((station_id, line_id))
+
+    # Fallback for any station-line present in graph with zero timing entries
+    for (station_id, line_id) in sorted(seq_by_station_line.keys()):
+        if (station_id, line_id) in covered_pairs:
+            continue
+        ordered_stops = sorted(line_termini_names.get(line_id, []))
+        if not ordered_stops:
+            continue
+        first_name = ordered_stops[0][1]
+        last_name = ordered_stops[-1][1]
+        stn_name = station_name_by_id[station_id]
+        candidates = []
+        for term in (first_name, last_name):
+            if term not in candidates and (term != stn_name or len(ordered_stops) == 1):
+                candidates.append(term)
+        for cand in candidates:
+            norm_hs = normalize_headsign(cand)
+            if norm_hs:
+                unique_rows.setdefault((station_id, line_id, norm_hs), cand)
+
+    existing_lookup: dict[tuple[str, str, str], Any] = {}
+    if existing_overlay_path is not None:
+        ex_path = Path(existing_overlay_path)
+        if ex_path.is_file():
+            overlay = load_station_platform_overlay(ex_path)
+            for entry in overlay.entries:
+                existing_lookup[
+                    (entry.station_id, entry.line_id, normalize_headsign(entry.direction_headsign))
+                ] = entry
+
+    records: list[dict[str, Any]] = []
+    prefilled_count = 0
+    for (station_id, line_id, norm_hs), canonical_hs in unique_rows.items():
+        is_ic = is_interchange_by_id.get(station_id, False)
+        if interchanges_only and not is_ic:
+            continue
+        station_name = station_name_by_id[station_id]
+        seq = seq_by_station_line.get((station_id, line_id), 0)
+        existing = existing_lookup.get((station_id, line_id, norm_hs))
+        if existing is not None:
+            prefilled_count += 1
+            platform_code = existing.platform_code
+            platform_label = existing.platform_label
+            notes = existing.notes or ""
+            ver_status = existing.verification_status
+        else:
+            platform_code = ""
+            platform_label = ""
+            notes = ""
+            ver_status = "unverified"
+
+        records.append(
+            {
+                "_is_interchange": is_ic,
+                "_seq": seq,
+                "station_id": station_id,
+                "station_name": station_name,
+                "line_id": line_id,
+                "direction_headsign": canonical_hs,
+                "is_interchange": "true" if is_ic else "false",
+                "platform_code": platform_code,
+                "platform_label": platform_label,
+                "notes": notes,
+                "verification_status": ver_status,
+            }
+        )
+
+    # Interchanges first alphabetically by station_name; then non-interchanges by corridor order per line_id.
+    records.sort(
+        key=lambda r: (
+            (0, r["station_name"].lower(), r["line_id"], r["direction_headsign"].lower())
+            if r["_is_interchange"]
+            else (1, r["line_id"], r["_seq"], r["station_name"].lower(), r["direction_headsign"].lower())
+        )
+    )
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(TEMPLATE_CSV_COLUMNS))
+        writer.writeheader()
+        for rec in records:
+            writer.writerow({col: rec[col] for col in TEMPLATE_CSV_COLUMNS})
+
+    station_ids_out = {r["station_id"] for r in records}
+    interchange_ids_out = {r["station_id"] for r in records if r["_is_interchange"]}
+    return {
+        "output_path": str(out_path),
+        "row_count": len(records),
+        "station_count": len(station_ids_out),
+        "interchange_station_count": len(interchange_ids_out),
+        "prefilled_count": prefilled_count,
+    }
+
+
 def import_platforms_from_file(
     input_path: Path | str,
     graph_json_path: Path | str,
@@ -104,6 +277,7 @@ def import_platforms_from_file(
     overlay_version: str = "1.0.0",
     verification_status: str | None = None,
     strict_headsigns: bool = False,
+    skip_empty: bool = True,
     updated_at_utc: str = "",
 ) -> dict[str, Any]:
     """Validates CSV/JSON platform data against TransitGraph and writes platform overlay JSON."""
@@ -124,6 +298,7 @@ def import_platforms_from_file(
     warnings: list[str] = []
     seen_keys: set[tuple[str, str, str]] = set()
     validated_entries: list[dict[str, Any]] = []
+    skipped_empty_count = 0
 
     for idx, row in enumerate(rows, start=1):
         ctx = f"row {idx}"
@@ -135,6 +310,10 @@ def import_platforms_from_file(
         notes_raw = row.get("notes")
         notes = str(notes_raw).strip() if notes_raw is not None and str(notes_raw).strip() else None
         entry_status = str(row.get("verification_status") or "verified").strip().lower()
+
+        if not platform_code and skip_empty:
+            skipped_empty_count += 1
+            continue
 
         if not station_id:
             errors.append(f"{ctx}: missing station_id.")
@@ -201,7 +380,7 @@ def import_platforms_from_file(
             continue
         seen_keys.add(dedup_key)
 
-        platform_label = raw_label or f"Platform {platform_code}"
+        platform_label = raw_label or format_platform_label(platform_code)
         validated_entries.append(
             {
                 "station_id": station_id,
@@ -255,6 +434,7 @@ def import_platforms_from_file(
     return {
         "output_path": str(out_path),
         "entry_count": len(overlay.entries),
+        "skipped_empty_count": skipped_empty_count,
         "verification_status": overlay.metadata.verification_status,
         "checksum_sha256": overlay.metadata.checksum_sha256,
         "warnings": warnings,
@@ -263,9 +443,31 @@ def import_platforms_from_file(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Validate & import audited station platform assignments into dmrc_station_platforms.json."
+        description="Export audit CSV templates or import audited station platform assignments into dmrc_station_platforms.json."
     )
-    parser.add_argument("--input", type=Path, required=True, help="CSV or JSON platform input file")
+    parser.add_argument(
+        "--export-template",
+        action="store_true",
+        help="Export a canonical CSV audit template instead of importing",
+    )
+    parser.add_argument(
+        "--template-out",
+        type=Path,
+        default=None,
+        help="Output CSV path when --export-template is set",
+    )
+    parser.add_argument(
+        "--interchanges-only",
+        action="store_true",
+        help="When exporting templates, include only interchange stations",
+    )
+    parser.add_argument(
+        "--existing-overlay",
+        type=Path,
+        default=None,
+        help="Optional existing platform overlay JSON to pre-fill verified entries during --export-template",
+    )
+    parser.add_argument("--input", type=Path, required=False, default=None, help="CSV or JSON platform input file")
     parser.add_argument(
         "--graph-json",
         type=Path,
@@ -276,7 +478,7 @@ def main() -> int:
         "--timings-json",
         type=Path,
         default=None,
-        help="Optional GTFS timings JSON path for headsign normalization",
+        help="Optional GTFS timings JSON path for headsign normalization/export",
     )
     parser.add_argument(
         "--output",
@@ -301,19 +503,50 @@ def main() -> int:
         action="store_true",
         help="Reject rows whose direction_headsign does not match known line termini or GTFS headsigns",
     )
+    parser.add_argument(
+        "--skip-empty",
+        dest="skip_empty",
+        action="store_true",
+        default=True,
+        help="Skip template rows with blank platform_code during import (default)",
+    )
+    parser.add_argument(
+        "--fail-on-empty",
+        dest="skip_empty",
+        action="store_false",
+        help="Reject rows with blank platform_code during import",
+    )
     args = parser.parse_args()
 
     try:
-        report = import_platforms_from_file(
-            args.input,
-            args.graph_json,
-            args.output,
-            timings_json_path=args.timings_json,
-            source_reference=args.source_reference,
-            overlay_version=args.overlay_version,
-            verification_status=args.verification_status,
-            strict_headsigns=args.strict_headsigns,
-        )
+        if args.export_template:
+            if args.template_out is None:
+                raise PlatformImportValidationError(
+                    "--template-out is required when using --export-template."
+                )
+            report = export_platform_template(
+                args.graph_json,
+                args.template_out,
+                timings_json_path=args.timings_json,
+                interchanges_only=args.interchanges_only,
+                existing_overlay_path=args.existing_overlay,
+            )
+        else:
+            if args.input is None:
+                raise PlatformImportValidationError(
+                    "--input is required unless --export-template is specified."
+                )
+            report = import_platforms_from_file(
+                args.input,
+                args.graph_json,
+                args.output,
+                timings_json_path=args.timings_json,
+                source_reference=args.source_reference,
+                overlay_version=args.overlay_version,
+                verification_status=args.verification_status,
+                strict_headsigns=args.strict_headsigns,
+                skip_empty=args.skip_empty,
+            )
     except Exception as exc:
         print(f"[ERROR] {exc}")
         return 1
