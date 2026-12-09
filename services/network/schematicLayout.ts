@@ -97,6 +97,40 @@ function renormalizeCoords(
   }
 }
 
+function relaxCloseStations(
+  coords: { id: string; x: number; y: number }[],
+  minGap: number,
+  iterations: number,
+  damping: number,
+): void {
+  for (let iter = 0; iter < iterations; iter += 1) {
+    for (let i = 0; i < coords.length; i += 1) {
+      const a = coords[i]!;
+      for (let j = i + 1; j < coords.length; j += 1) {
+        const b = coords[j]!;
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let dist = Math.hypot(dx, dy);
+        if (dist >= minGap) continue;
+
+        const separation = dist;
+        if (dist < 1e-6) {
+          dx = 1;
+          dy = 0;
+          dist = 1;
+        }
+        const push = (minGap - separation) * damping;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        a.x -= nx * push;
+        a.y -= ny * push;
+        b.x += nx * push;
+        b.y += ny * push;
+      }
+    }
+  }
+}
+
 function expandAndRelaxDenseCore(
   coords: { id: string; x: number; y: number }[],
 ): void {
@@ -129,33 +163,163 @@ function expandAndRelaxDenseCore(
   }
 
   renormalizeCoords(coords);
+  relaxCloseStations(coords, MIN_STATION_GAP, RELAXATION_ITERATIONS, 0.45);
+  renormalizeCoords(coords);
+}
 
-  for (let iter = 0; iter < RELAXATION_ITERATIONS; iter += 1) {
-    for (let i = 0; i < coords.length; i += 1) {
-      const a = coords[i]!;
-      for (let j = i + 1; j < coords.length; j += 1) {
-        const b = coords[j]!;
-        let dx = b.x - a.x;
-        let dy = b.y - a.y;
-        let dist = Math.hypot(dx, dy);
-        if (dist >= MIN_STATION_GAP) continue;
+function straightenSubchain(
+  chain: readonly string[],
+  coordById: Map<string, { id: string; x: number; y: number }>,
+  blend: number,
+  depth = 0,
+): void {
+  if (chain.length <= 2) return;
+  const start = coordById.get(chain[0]!)!;
+  const end = coordById.get(chain[chain.length - 1]!)!;
 
-        if (dist < 1e-6) {
-          dx = 1;
-          dy = 0;
-          dist = 1;
+  // Closed loop starting & ending at the same anchor: split at farthest station.
+  if (chain[0] === chain[chain.length - 1] && chain.length >= 4) {
+    let farIdx = Math.floor(chain.length / 2);
+    let farDist = -1;
+    for (let i = 1; i < chain.length - 1; i += 1) {
+      const p = coordById.get(chain[i]!)!;
+      const d = Math.hypot(p.x - start.x, p.y - start.y);
+      if (d > farDist) {
+        farDist = d;
+        farIdx = i;
+      }
+    }
+    straightenSubchain(chain.slice(0, farIdx + 1), coordById, blend, depth + 1);
+    straightenSubchain(chain.slice(farIdx), coordById, blend, depth + 1);
+    return;
+  }
+
+  const abx = end.x - start.x;
+  const aby = end.y - start.y;
+  const abLen = Math.hypot(abx, aby);
+  if (abLen < 1e-6) return;
+
+  // Preserve natural corridor corners when intermediate stations bend >13% off-chord.
+  if (depth < 2 && chain.length >= 4) {
+    let bestIdx = -1;
+    let bestPerp = 0;
+    for (let i = 1; i < chain.length - 1; i += 1) {
+      const p = coordById.get(chain[i]!)!;
+      const perp = Math.abs((p.x - start.x) * aby - (p.y - start.y) * abx) / abLen;
+      if (perp > bestPerp) {
+        bestPerp = perp;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx !== -1 && bestPerp > 0.13 * abLen) {
+      straightenSubchain(chain.slice(0, bestIdx + 1), coordById, blend, depth + 1);
+      straightenSubchain(chain.slice(bestIdx), coordById, blend, depth + 1);
+      return;
+    }
+  }
+
+  const n = chain.length - 1;
+  for (let i = 1; i < n; i += 1) {
+    const p = coordById.get(chain[i]!)!;
+    const t = i / n;
+    const targetX = start.x + abx * t;
+    const targetY = start.y + aby * t;
+    p.x += (targetX - p.x) * blend;
+    p.y += (targetY - p.y) * blend;
+  }
+}
+
+function straightenCorridorChains(
+  coords: { id: string; x: number; y: number }[],
+  graph: OfflineTransitGraph,
+  linesByStation: Map<string, Set<string>>,
+): void {
+  const coordById = new Map(coords.map((c) => [c.id, c] as const));
+  const adjAll = new Map<string, Set<string>>();
+  const adjByLine = new Map<string, Map<string, Set<string>>>();
+
+  for (const edges of graph.adjacency.values()) {
+    for (const edge of edges) {
+      if (edge.edgeType !== 'TRACK' || !edge.lineId) continue;
+      const fromNode = graph.nodes.get(edge.fromNodeId);
+      const toNode = graph.nodes.get(edge.toNodeId);
+      if (!fromNode || !toNode || fromNode.stationId === toNode.stationId) continue;
+      const u = fromNode.stationId;
+      const v = toNode.stationId;
+      if (!coordById.has(u) || !coordById.has(v)) continue;
+
+      if (!adjAll.has(u)) adjAll.set(u, new Set());
+      if (!adjAll.has(v)) adjAll.set(v, new Set());
+      adjAll.get(u)!.add(v);
+      adjAll.get(v)!.add(u);
+
+      let lineAdj = adjByLine.get(edge.lineId);
+      if (!lineAdj) {
+        lineAdj = new Map();
+        adjByLine.set(edge.lineId, lineAdj);
+      }
+      if (!lineAdj.has(u)) lineAdj.set(u, new Set());
+      if (!lineAdj.has(v)) lineAdj.set(v, new Set());
+      lineAdj.get(u)!.add(v);
+      lineAdj.get(v)!.add(u);
+    }
+  }
+
+  const anchors = new Set<string>();
+  for (const c of coords) {
+    const lineCount = linesByStation.get(c.id)?.size ?? 0;
+    const degree = adjAll.get(c.id)?.size ?? 0;
+    if (lineCount > 1 || degree !== 2) {
+      anchors.add(c.id);
+    }
+  }
+
+  const chains: string[][] = [];
+  const visitedEdges = new Set<string>();
+  const lineIds = [...adjByLine.keys()].sort();
+  const sortedAnchors = [...anchors].sort();
+
+  for (const lineId of lineIds) {
+    const lineAdj = adjByLine.get(lineId)!;
+    for (const u of sortedAnchors) {
+      const nbrsU = lineAdj.get(u);
+      if (!nbrsU) continue;
+      for (const v of [...nbrsU].sort()) {
+        const edgeKey = u < v ? `${lineId}|${u}|${v}` : `${lineId}|${v}|${u}`;
+        if (visitedEdges.has(edgeKey)) continue;
+        visitedEdges.add(edgeKey);
+
+        const chain = [u, v];
+        let prev = u;
+        let curr = v;
+        while (!anchors.has(curr)) {
+          const nextCandidates = [...(lineAdj.get(curr) ?? [])]
+            .filter((w) => w !== prev)
+            .sort();
+          if (nextCandidates.length === 0) break;
+          const nxt = nextCandidates[0]!;
+          const nextKey =
+            curr < nxt ? `${lineId}|${curr}|${nxt}` : `${lineId}|${nxt}|${curr}`;
+          visitedEdges.add(nextKey);
+          chain.push(nxt);
+          prev = curr;
+          curr = nxt;
+          if (chain.length > coords.length) break;
         }
-        const push = (MIN_STATION_GAP - dist) * 0.45;
-        const nx = dx / dist;
-        const ny = dy / dist;
-        a.x -= nx * push;
-        a.y -= ny * push;
-        b.x += nx * push;
-        b.y += ny * push;
+        if (chain.length >= 3) {
+          chains.push(chain);
+        }
       }
     }
   }
 
+  for (const chain of chains) {
+    straightenSubchain(chain, coordById, 1.0);
+  }
+  relaxCloseStations(coords, 0.015, 8, 0.35);
+  for (const chain of chains) {
+    straightenSubchain(chain, coordById, 0.65);
+  }
   renormalizeCoords(coords);
 }
 
@@ -220,6 +384,7 @@ export function buildSchematicLayout(graph: OfflineTransitGraph): SchematicLayou
 
   if (coords.length >= DENSE_NETWORK_THRESHOLD) {
     expandAndRelaxDenseCore(coords);
+    straightenCorridorChains(coords, graph, linesByStation);
   }
 
   const nameById = new Map(placeable.map((p) => [p.id, p.name] as const));
@@ -303,10 +468,10 @@ export interface VisibleStationLabel {
   readonly isInterchange: boolean;
 }
 
-const LABEL_BOX_WIDTH = 96;
-const LABEL_BOX_HEIGHT = 18;
-const LABEL_OFFSET_X = 8;
-const LABEL_OFFSET_Y = -9;
+const LABEL_BOX_WIDTH = 108;
+const LABEL_BOX_HEIGHT = 16;
+const LABEL_OFFSET_X = 7;
+const LABEL_OFFSET_Y = -8;
 
 /**
  * Selects a non-overlapping subset of station labels inside the active

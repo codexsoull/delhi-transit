@@ -248,6 +248,41 @@ registerTest('buildSchematicLayout de-clusters dense core (>=15 stations) and se
   assert(!labels.some((l) => l.stationId === 'SYNTH_REG'), 'overlapping regular label culled');
 });
 
+registerTest('buildSchematicLayout separates identical-coordinate corridor stations without shooting across canvas', () => {
+  const stationsList: OfflineStationRecord[] = [
+    station('SYNTH_A', 28.60, 77.00),
+    station('SYNTH_B', 28.58, 77.10),
+    station('SYNTH_DUP_1', 28.5702, 77.1879),
+    station('SYNTH_DUP_2', 28.5702, 77.1879),
+    station('SYNTH_C', 28.57, 77.23),
+  ];
+  const nodesList: BoardingNodeRecord[] = [
+    node('N_A', 'SYNTH_A', 'SYNTH_L1', 1),
+    node('N_B', 'SYNTH_B', 'SYNTH_L1', 2),
+    node('N_D1', 'SYNTH_DUP_1', 'SYNTH_L1', 3),
+    node('N_D2', 'SYNTH_DUP_2', 'SYNTH_L1', 4),
+    node('N_C', 'SYNTH_C', 'SYNTH_L1', 5),
+  ];
+  const edgesList: GraphEdgeRecord[] = [
+    track('E1', 'N_A', 'N_B', 'SYNTH_L1'),
+    track('E2', 'N_B', 'N_D1', 'SYNTH_L1'),
+    track('E3', 'N_D1', 'N_D2', 'SYNTH_L1'),
+    track('E4', 'N_D2', 'N_C', 'SYNTH_L1'),
+  ];
+  // Pad to >= 15 stations to trigger dense-network layout
+  for (let i = 0; i < 12; i += 1) {
+    const id = `SYNTH_PAD_${i}`;
+    stationsList.push(station(id, 28.65 + i * 0.01, 77.05 + i * 0.01));
+    nodesList.push(node(`N_${id}`, id, 'SYNTH_L2', i + 1));
+  }
+
+  const layout = buildSchematicLayout(buildGraph(stationsList, nodesList, edgesList));
+  const seg = layout.segments.find((s) => s.segmentId === 'SYNTH_L1|SYNTH_DUP_1|SYNTH_DUP_2');
+  assert(Boolean(seg), 'segment between duplicate-coord stations exists');
+  const len = Math.hypot(seg!.x2 - seg!.x1, seg!.y2 - seg!.y1);
+  assert(len > 0.005 && len < 0.25, `segment length stays compact & non-zero (len=${len.toFixed(4)})`);
+});
+
 registerTest('findGatesForPlace ranks typo-tolerant landmark matches network-wide, one gate per station', () => {
   const stations = [station('SYNTH_A', 28.6, 77.2), station('SYNTH_B', 28.61, 77.21)];
   const gates: StationGateRecord[] = [

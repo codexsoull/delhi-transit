@@ -403,9 +403,9 @@ export function NetworkMapCanvas({
   }, [layout.lines]);
 
   const { scale, tx, ty } = transform;
-  const trackThickness = scale >= 2.2 ? 2.5 : 1.75;
-  const stationDiameterBase = scale >= 3.5 ? 8 : scale >= 1.8 ? 6.5 : 4.5;
-  const interchangeDiameter = scale >= 3.5 ? 12 : scale >= 1.8 ? 10 : 8;
+  const trackThickness = scale >= 2.2 ? 3.2 : 2.3;
+  const stationDiameterBase = scale >= 3.5 ? 7 : scale >= 1.8 ? 5.5 : 4;
+  const interchangeDiameter = scale >= 3.5 ? 12 : scale >= 1.8 ? 10 : 8.5;
 
   const visibleSegments = useMemo(() => {
     const out = [];
@@ -504,13 +504,13 @@ export function NetworkMapCanvas({
             width: size,
             height: size,
             borderRadius: size / 2,
-            borderWidth: isSelected ? 2.5 : stn.isInterchange ? 1.8 : 1.3,
-            borderColor: ringColor,
+            borderWidth: isSelected ? 2.5 : stn.isInterchange ? 2 : 1,
+            borderColor: stn.isInterchange || isSelected ? ringColor : theme.colors.surfaceContainer,
             backgroundColor: isSelected
               ? theme.colors.accentSoft
               : stn.isInterchange
                 ? theme.colors.surface
-                : theme.colors.background,
+                : ringColor,
             opacity: onHighlighted || isSelected ? 1 : 0.2,
           }}
         />,
@@ -767,7 +767,7 @@ const styles = StyleSheet.create({
   },
   labelChip: {
     position: 'absolute',
-    maxWidth: 110,
+    maxWidth: 118,
     paddingHorizontal: 3,
     paddingVertical: 1,
     borderRadius: 3,
