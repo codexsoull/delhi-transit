@@ -26,6 +26,7 @@ import {
   type StationAliasRecord,
   type StationFacilityRecord,
   type StationGateRecord,
+  type StationPlatformRecord,
   type StationTimingRecord,
 } from '../storage/types';
 
@@ -131,6 +132,11 @@ function createSynthProvider(): AssistantDataProvider {
     { timingId: 'T1', stationId: 'SYNTH_B', lineId: 'SYNTH_YELLOW', lineCode: 'Yellow', directionHeadsign: 'Towards Synth Terminal', dayType: 'WEEKDAY', firstTrainTime: '05:45:00', lastTrainTime: '23:15:00', tripCount: 120 },
   ];
 
+  const platforms: StationPlatformRecord[] = [
+    { stationId: 'SYNTH_A', lineId: 'SYNTH_YELLOW', directionHeadsign: 'Synth Terminal', platformCode: '1', platformLabel: 'Platform 1', notes: null, verificationStatus: 'verified' },
+    { stationId: 'SYNTH_B', lineId: 'SYNTH_YELLOW', directionHeadsign: 'Synth Terminal', platformCode: '2', platformLabel: 'Platform 2', notes: 'Upper concourse', verificationStatus: 'verified' },
+  ];
+
   return {
     graph: buildGraph(stations, nodes, edges),
     fareRules,
@@ -138,6 +144,7 @@ function createSynthProvider(): AssistantDataProvider {
     aliases,
     gates,
     facilities,
+    platforms,
     async getStationTimings(stationId: string) {
       return timings.filter((t) => t.stationId === stationId);
     },
@@ -199,10 +206,53 @@ registerTest('Intent parser handles route, avoid-line, fare, exit-gate, timings,
     lines,
   );
   assertEqual(liveIntent.kind, 'LIVE_STATUS_LIMITATION', 'live status triggers honest boundary');
+
+  const platformIntent = parseAssistantIntent(
+    'Which platform at Synth Central for Synth Terminal?',
+    lines,
+  );
+  assertEqual(platformIntent.kind, 'PLATFORM_QUERY', 'platform query classified');
+  assertEqual(platformIntent.stationQuery, 'Synth Central', 'platform station parsed');
+  assertEqual(platformIntent.destinationQuery, 'Synth Terminal', 'platform direction parsed');
 });
 
 registerTest('Offline assistant engine computes grounded route, avoid-line detour, fares, gate, timings, facilities & nearby', async () => {
   const provider = createSynthProvider();
+
+  const yellowRoute = await answerAssistantQuery(
+    'Synth Alpha to Synth Terminal',
+    provider,
+    { travelDateIso: '2026-12-08' },
+  );
+  assertEqual(yellowRoute.intent, 'ROUTE_PLAN', 'direct route planned');
+  assert(yellowRoute.summaryText.includes('Platform 1'), 'boarding platform included on route leg');
+
+  const landmarkRoute = await answerAssistantQuery(
+    'Synth Alpha to Synth Main Market',
+    provider,
+    { travelDateIso: '2026-12-08' },
+  );
+  assertEqual(landmarkRoute.intent, 'ROUTE_PLAN', 'landmark route planned');
+  assert(
+    landmarkRoute.summaryText.includes('Nearest station to Synth Main Market: Synth Central'),
+    'landmark resolution prefix shown before route',
+  );
+
+  const platformResp = await answerAssistantQuery(
+    'Which platform at Synth Central for Synth Terminal?',
+    provider,
+  );
+  assertEqual(platformResp.intent, 'PLATFORM_QUERY', 'platform response intent');
+  assert(platformResp.summaryText.includes('Platform 2'), 'returns verified platform 2');
+
+  const missingPlatform = await answerAssistantQuery(
+    'Which platform at Synth Terminal?',
+    provider,
+  );
+  assert(
+    missingPlatform.summaryText.includes('Platform number not yet verified'),
+    'missing platform answered honestly',
+  );
 
   const routeResp = await answerAssistantQuery(
     'Route from Synth Alpha to Synth Plaza Hub avoiding Yellow line',
@@ -239,7 +289,9 @@ registerTest('Offline assistant engine computes grounded route, avoid-line detou
     provider,
   );
   assertEqual(facResp.intent, 'FACILITIES', 'facilities intent');
-  assert(facResp.summaryText.includes('40 Car'), 'surfaces car capacity');
+  assert(facResp.summaryText.toLowerCase().includes('parking available'), 'confirms parking availability');
+  assert(facResp.summaryText.includes('Gate 2'), 'includes parking entrance');
+  assert(!facResp.summaryText.includes('40 Car'), 'numeric slot counts omitted from parking summary');
   assert(facResp.summaryText.includes('Underground'), 'surfaces station structure type');
 
   const nearbyResp = await answerAssistantQuery(

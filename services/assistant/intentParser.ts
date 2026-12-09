@@ -250,6 +250,66 @@ export function parseAssistantIntent(
     };
   }
 
+  // Platform query intent: "Which platform at Rajiv Chowk for Noida?" or "Platform at Kashmere Gate towards Rithala"
+  if (/\b(platform|platforms)\b/i.test(lower)) {
+    const matchedLine = extractLineQuery(query, availableLines);
+    const atForMatch = query.match(
+      /\b(?:at|from|in)\s+(.+?)\s+(?:for|towards|to)\s+(.+)$/i,
+    );
+    const forAtMatch = query.match(
+      /\b(?:for|towards|to)\s+(.+?)\s+(?:at|from|in)\s+(.+)$/i,
+    );
+    if (atForMatch) {
+      return {
+        kind: 'PLATFORM_QUERY',
+        rawQuery: query,
+        originQuery: null,
+        destinationQuery: cleanEntityPhrase(atForMatch[2] ?? '') || null,
+        stationQuery: cleanEntityPhrase(atForMatch[1] ?? '') || null,
+        landmarkQuery: null,
+        lineQuery: matchedLine,
+        excludeLineIds,
+        preferredRouteMode,
+        dayType,
+        timingDayType,
+        paymentHint,
+      };
+    }
+    if (forAtMatch) {
+      return {
+        kind: 'PLATFORM_QUERY',
+        rawQuery: query,
+        originQuery: null,
+        destinationQuery: cleanEntityPhrase(forAtMatch[1] ?? '') || null,
+        stationQuery: cleanEntityPhrase(forAtMatch[2] ?? '') || null,
+        landmarkQuery: null,
+        lineQuery: matchedLine,
+        excludeLineIds,
+        preferredRouteMode,
+        dayType,
+        timingDayType,
+        paymentHint,
+      };
+    }
+    const stationOnly = extractStationAfterKeywords(query, [
+      /\b(which|what|what\s+is|tell\s+me|find|check|metro|train|platforms?|number|no|at|from|in|for|the)\b/gi,
+    ]);
+    return {
+      kind: 'PLATFORM_QUERY',
+      rawQuery: query,
+      originQuery: null,
+      destinationQuery: null,
+      stationQuery: stationOnly,
+      landmarkQuery: null,
+      lineQuery: matchedLine,
+      excludeLineIds,
+      preferredRouteMode,
+      dayType,
+      timingDayType,
+      paymentHint,
+    };
+  }
+
   if (
     hasRoutePair ||
     (hadAvoidPhrase && endpoints.originQuery && endpoints.destinationQuery)

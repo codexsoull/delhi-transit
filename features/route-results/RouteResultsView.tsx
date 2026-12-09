@@ -28,6 +28,7 @@ import {
   evaluateSmartRoutes,
   sortEvaluatedRoutes,
 } from '@/services/routing/recommendation';
+import { formatGateLandmark } from '@/services/stations/textFormatters';
 import { subscribeToSnapshotChanges } from '@/services/storage/database';
 import { syncDevLanSnapshot } from '@/services/storage/devLanSnapshot';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
@@ -37,6 +38,7 @@ import type {
   OfflineTransitGraph,
   PaymentMethod,
   StationGateRecord,
+  StationPlatformRecord,
 } from '@/services/storage/types';
 import {
   expoUserDataRepository,
@@ -51,6 +53,7 @@ import type {
 interface OfflineSnapshotDataState {
   readonly graph: OfflineTransitGraph;
   readonly fareRules: readonly FareRuleRecord[];
+  readonly platforms: readonly StationPlatformRecord[];
   readonly travelDateIso: string;
 }
 
@@ -197,13 +200,15 @@ export function RouteResultsView() {
     Promise.all([
       offlineTransitRepository.loadGraphSnapshot(),
       offlineTransitRepository.getFareRules(),
+      offlineTransitRepository.listAllStationPlatforms(),
     ])
-      .then(([graph, fareRules]) => {
+      .then(([graph, fareRules, platforms]) => {
         if (cancelled) return;
         const { travelDateIso } = getTodayIsoAndDayType();
         setSnapshotData({
           graph,
           fareRules,
+          platforms,
           travelDateIso,
         });
         setOfflineLoading(false);
@@ -267,7 +272,12 @@ export function RouteResultsView() {
         toSmartSortMode(selectedPreference),
       );
       const viewModels = sorted.map((opt, idx) =>
-        mapEvaluatedOptionToViewModel(opt, snapshotData.graph, idx),
+        mapEvaluatedOptionToViewModel(
+          opt,
+          snapshotData.graph,
+          idx,
+          snapshotData.platforms,
+        ),
       );
       return { routes: viewModels, error: null };
     } catch (error: unknown) {
@@ -666,7 +676,9 @@ export function RouteResultsView() {
                           {gate.gateName}
                         </AppText>
                         <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                          {gate.landmark ?? 'Landmark unavailable'}
+                          {gate.landmark
+                            ? formatGateLandmark(gate.landmark)
+                            : 'Landmark unavailable'}
                         </AppText>
                       </View>
                       <Divider />

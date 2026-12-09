@@ -11,6 +11,7 @@ import type {
   StationFacilityRecord,
   StationGateRecord,
 } from '../storage/types';
+import { formatGateLandmark } from './textFormatters';
 
 export interface NormalizedFuzzyText {
   readonly normalized: string;
@@ -25,10 +26,13 @@ export interface FuzzyStationCorpus {
   readonly facilities?: readonly StationFacilityRecord[];
 }
 
+export type FuzzyMatchSource = 'station' | 'alias' | 'landmark' | 'facility';
+
 export interface RankedStationMatch {
   readonly station: OfflineStationRecord;
   readonly score: number;
   readonly matchSubtitle?: string;
+  readonly matchedVia?: FuzzyMatchSource;
 }
 
 export function normalizeFuzzyTokens(raw: string): NormalizedFuzzyText {
@@ -220,12 +224,14 @@ export function rankFuzzyStationSearch(
 
     let bestScore = scoreFuzzyTextMatch(query, station.stationName);
     let bestSubtitle: string | undefined;
+    let matchedVia: FuzzyMatchSource = 'station';
 
     for (const alias of aliasesByStation.get(station.stationId) ?? []) {
       const aliasScore = scoreFuzzyTextMatch(query, alias.aliasName) * 0.95;
       if (aliasScore > bestScore) {
         bestScore = aliasScore;
         bestSubtitle = `Also known as "${alias.aliasName}"`;
+        matchedVia = 'alias';
       }
     }
 
@@ -234,9 +240,11 @@ export function rankFuzzyStationSearch(
       const gateScore = scoreFuzzyTextMatch(query, targetText) * 0.9;
       if (gateScore > bestScore) {
         bestScore = gateScore;
-        bestSubtitle = gate.landmark
-          ? `Near ${gate.gateName} · ${gate.landmark}`
+        const cleanLandmark = gate.landmark ? formatGateLandmark(gate.landmark) : '';
+        bestSubtitle = cleanLandmark
+          ? `Near ${gate.gateName} · ${cleanLandmark}`
           : `Gate ${gate.gateName}`;
+        matchedVia = 'landmark';
       }
     }
 
@@ -246,6 +254,7 @@ export function rankFuzzyStationSearch(
       if (facScore > bestScore) {
         bestScore = facScore;
         bestSubtitle = `Near ${fac.parkingDetails}`;
+        matchedVia = 'facility';
       }
     }
 
@@ -254,6 +263,7 @@ export function rankFuzzyStationSearch(
         station,
         score: bestScore,
         matchSubtitle: bestSubtitle,
+        matchedVia,
       });
     }
   }

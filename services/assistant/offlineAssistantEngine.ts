@@ -23,9 +23,18 @@ import { parseStructuredFacilities } from '../stations/facilityParser';
 import { rankFuzzyStationSearch } from '../stations/fuzzyMatcher';
 import { recommendExitGates } from '../stations/gateRecommender';
 import { buildDirectionsUrl, findGatesForPlace } from '../stations/lastMile';
+import {
+  resolveBoardingPlatform,
+  resolvePlatformsForDirectionQuery,
+} from '../stations/platformResolver';
+import {
+  formatGateLandmark,
+  formatMetroLineName,
+} from '../stations/textFormatters';
 import type {
   DayType,
   OfflineStationRecord,
+  StationPlatformRecord,
   TimingDayType,
 } from '../storage/types';
 import { parseAssistantIntent } from './intentParser';
@@ -67,7 +76,11 @@ function resolveBestStation(
   query: string | null,
   provider: AssistantDataProvider,
   excludeStationId?: string | null,
-): { readonly station: OfflineStationRecord; readonly matchSubtitle?: string } | null {
+): {
+  readonly station: OfflineStationRecord;
+  readonly matchSubtitle?: string;
+  readonly matchedVia?: 'station' | 'alias' | 'landmark' | 'facility';
+} | null {
   if (!query || query.trim().length === 0) {
     return null;
   }
@@ -85,6 +98,7 @@ function resolveBestStation(
   return {
     station: matches[0]!.station,
     matchSubtitle: matches[0]!.matchSubtitle,
+    matchedVia: matches[0]!.matchedVia,
   };
 }
 
@@ -254,19 +268,44 @@ function handleRouteOrFareIntent(
     );
 
     const route = best.route;
+    const platforms = provider.platforms ?? [];
     const trackLegs = route.legs.filter((l) => l.legType === 'TRACK');
     const lineChain = trackLegs
-      .map(
-        (leg) =>
-          `${leg.lineCode ?? leg.lineId ?? 'Metro'} (${resolveLegTerminalDirection(provider.graph, leg)})`,
-      )
+      .map((leg) => {
+        const lineName = formatMetroLineName(leg.lineCode, leg.lineId);
+        const dir = resolveLegTerminalDirection(provider.graph, leg);
+        const plat = resolveBoardingPlatform(
+          platforms,
+          leg.fromStationId,
+          leg.lineId,
+          dir,
+        );
+        return plat
+          ? `${lineName} (${plat.platformLabel} · ${dir})`
+          : `${lineName} (${dir})`;
+      })
       .join(' → ');
 
-    const interchangeNames: string[] = [];
+    const interchangeParts: string[] = [];
     for (let i = 0; i < route.legs.length; i += 1) {
       const leg = route.legs[i]!;
       if (leg.legType === 'INTERCHANGE' || leg.legType === 'WALK') {
-        interchangeNames.push(leg.fromStationName);
+        const nextTrack = route.legs
+          .slice(i + 1)
+          .find((candidate) => candidate.legType === 'TRACK');
+        const nextPlat = nextTrack
+          ? resolveBoardingPlatform(
+              platforms,
+              nextTrack.fromStationId,
+              nextTrack.lineId,
+              resolveLegTerminalDirection(provider.graph, nextTrack),
+            )
+          : null;
+        interchangeParts.push(
+          nextPlat
+            ? `${leg.fromStationName} (${nextPlat.platformLabel})`
+            : leg.fromStationName,
+        );
       }
     }
 
@@ -293,11 +332,31 @@ function handleRouteOrFareIntent(
     const transferText =
       transfersTotal === 0
         ? 'Direct (0 changes)'
-        : `${transfersTotal} change${transfersTotal === 1 ? '' : 's'} at ${interchangeNames.join(', ')}`;
+        : `${transfersTotal} change${transfersTotal === 1 ? '' : 's'} at ${interchangeParts.join(', ')}`;
 
     const dayLabel = dayType === 'SUNDAY_HOLIDAY' ? 'Sun / Holiday' : 'Mon–Sat';
 
-    const summaryLines: string[] = [];
+    const landmarkLeadLines: string[] = [];
+    if (
+      (originMatch.matchedVia === 'landmark' ||
+        originMatch.matchedVia === 'facility') &&
+      origin.stationName.toLowerCase() !== parsed.originQuery.toLowerCase()
+    ) {
+      landmarkLeadLines.push(
+        `Nearest station to ${parsed.originQuery}: ${origin.stationName}`,
+      );
+    }
+    if (
+      (destMatch.matchedVia === 'landmark' ||
+        destMatch.matchedVia === 'facility') &&
+      destination.stationName.toLowerCase() !== parsed.destinationQuery.toLowerCase()
+    ) {
+      landmarkLeadLines.push(
+        `Nearest station to ${parsed.destinationQuery}: ${destination.stationName}`,
+      );
+    }
+
+    const summaryLines: string[] = [...landmarkLeadLines];
     if (parsed.kind === 'FARE_QUERY') {
       summaryLines.push(
         `Shortest-path fare from ${origin.stationName} to ${destination.stationName} (${dayLabel}):`,
@@ -456,15 +515,18 @@ function handleExitGateIntent(
             ),
           });
         }
+        const formattedLandmark = top.gate.landmark
+          ? formatGateLandmark(top.gate.landmark)
+          : null;
         return buildOfflineResponse(
           'EXIT_GATE',
-          `Best exit at ${stationMatch.station.stationName}: ${top.gate.gateName} — ${top.gate.landmark ?? 'Landmark recorded'}.`,
+          `Best exit at ${stationMatch.station.stationName}: ${top.gate.gateName} — ${formattedLandmark ?? 'Landmark recorded'}.`,
           [
             { label: 'Station', value: stationMatch.station.stationName },
             { label: 'Recommended Exit', value: top.gate.gateName },
             {
               label: 'Nearby Landmark',
-              value: top.gate.landmark ?? 'Not specified',
+              value: formattedLandmark ?? 'Not specified',
             },
             {
               label: 'Accessibility',
@@ -481,7 +543,7 @@ function handleExitGateIntent(
       if (!targetQuery) {
         const gatePreview = stationGates
           .slice(0, 4)
-          .map((g) => `${g.gateName}${g.landmark ? ` (${g.landmark})` : ''}`)
+          .map((g) => `${g.gateName}${g.landmark ? ` (${formatGateLandmark(g.landmark)})` : ''}`)
           .join('; ');
         return buildOfflineResponse(
           'EXIT_GATE',
@@ -535,15 +597,16 @@ function handleExitGateIntent(
         .slice(1)
         .map((m) => `${m.station.stationName} (${m.gate.gateName})`)
         .join(', ');
+      const topLandmark = formatGateLandmark(top.matchedText);
       return buildOfflineResponse(
         'EXIT_GATE',
-        `For "${landmarkTarget}", use ${top.station.stationName} — ${top.gate.gateName} (${top.matchedText}).${
+        `For "${landmarkTarget}", use ${top.station.stationName} — ${top.gate.gateName} (${topLandmark}).${
           otherStations ? ` Also nearby: ${otherStations}.` : ''
         }`,
         [
           { label: 'Nearest Station', value: top.station.stationName },
           { label: 'Recommended Gate', value: top.gate.gateName },
-          { label: 'Landmark', value: top.matchedText },
+          { label: 'Landmark', value: topLandmark },
         ],
         actions,
       );
@@ -563,6 +626,165 @@ function handleExitGateIntent(
           },
         ]
       : [],
+  );
+}
+
+function formatPlatformRowSummary(
+  plat: StationPlatformRecord,
+  lineNamesById: ReadonlyMap<string, string>,
+): string {
+  const lineName = formatMetroLineName(
+    lineNamesById.get(plat.lineId) ?? plat.lineId,
+    plat.lineId,
+  );
+  const noteSuffix = plat.notes ? ` (${plat.notes})` : '';
+  return `• ${lineName} towards ${plat.directionHeadsign}: ${plat.platformLabel}${noteSuffix}`;
+}
+
+function handlePlatformIntent(
+  parsed: ParsedAssistantIntent,
+  provider: AssistantDataProvider,
+  availableLines: readonly AssistantAvailableLine[],
+): AssistantResponse {
+  const stationMatch = resolveBestStation(parsed.stationQuery, provider);
+  if (!stationMatch) {
+    return buildOfflineResponse(
+      'PLATFORM_QUERY',
+      'Which station do you want platform details for? Example: "Which platform at Rajiv Chowk for Noida?".',
+      [],
+      [],
+    );
+  }
+
+  const station = stationMatch.station;
+  const platforms = provider.platforms ?? [];
+  const lineNamesById = new Map<string, string>(
+    availableLines.map((l) => [l.lineId, l.lineCode] as const),
+  );
+
+  const stationPlatforms = platforms.filter(
+    (p) =>
+      p.stationId === station.stationId &&
+      (!parsed.lineQuery || p.lineId === parsed.lineQuery),
+  );
+
+  if (stationPlatforms.length === 0) {
+    return buildOfflineResponse(
+      'PLATFORM_QUERY',
+      `Platform number not yet verified for ${station.stationName} in your active snapshot.`,
+      [{ label: 'Station', value: station.stationName }],
+      [
+        {
+          kind: 'OPEN_STATION',
+          label: `Open ${station.stationName}`,
+          stationId: station.stationId,
+        },
+      ],
+    );
+  }
+
+  if (parsed.destinationQuery) {
+    let matched = resolvePlatformsForDirectionQuery(
+      stationPlatforms,
+      station.stationId,
+      parsed.destinationQuery,
+      parsed.lineQuery,
+    );
+
+    // If direction words did not match a terminus headsign directly, try resolving destination station
+    // and routing the first Metro leg to get exact boarding direction + platform.
+    if (matched.length === 0) {
+      const destMatch = resolveBestStation(
+        parsed.destinationQuery,
+        provider,
+        station.stationId,
+      );
+      if (destMatch) {
+        try {
+          const evaluated = evaluateSmartRoutes(provider.graph, provider.fareRules, {
+            originStationId: station.stationId,
+            destinationStationId: destMatch.station.stationId,
+            travelDateIso: todayIsoDate(),
+            dayType: 'WEEKDAY',
+            paymentMethod: 'TOKEN',
+            maxAlternatives: 1,
+          });
+          const firstTrack = evaluated[0]?.route.legs.find(
+            (l) => l.legType === 'TRACK',
+          );
+          if (firstTrack) {
+            const dir = resolveLegTerminalDirection(provider.graph, firstTrack);
+            const resolved = resolveBoardingPlatform(
+              stationPlatforms,
+              station.stationId,
+              firstTrack.lineId,
+              dir,
+            );
+            if (resolved) {
+              matched = [resolved];
+            }
+          }
+        } catch {
+          // Fall through cleanly if no route is found
+        }
+      }
+    }
+
+    if (matched.length === 0) {
+      return buildOfflineResponse(
+        'PLATFORM_QUERY',
+        `Platform number not yet verified for "${parsed.destinationQuery}" at ${station.stationName}.`,
+        [{ label: 'Station', value: station.stationName }],
+        [
+          {
+            kind: 'OPEN_STATION',
+            label: `Open ${station.stationName} Timings`,
+            stationId: station.stationId,
+          },
+        ],
+      );
+    }
+
+    const linesText = matched
+      .map((p) => formatPlatformRowSummary(p, lineNamesById))
+      .join('\n');
+    const primary = matched[0]!;
+    return buildOfflineResponse(
+      'PLATFORM_QUERY',
+      `Boarding platform at ${station.stationName}:\n${linesText}`,
+      [
+        { label: 'Station', value: station.stationName },
+        { label: 'Platform', value: primary.platformLabel },
+        { label: 'Direction', value: `Towards ${primary.directionHeadsign}` },
+      ],
+      [
+        {
+          kind: 'OPEN_STATION',
+          label: `Open ${station.stationName}`,
+          stationId: station.stationId,
+        },
+      ],
+    );
+  }
+
+  const linesText = stationPlatforms
+    .slice(0, 6)
+    .map((p) => formatPlatformRowSummary(p, lineNamesById))
+    .join('\n');
+  return buildOfflineResponse(
+    'PLATFORM_QUERY',
+    `Verified platforms at ${station.stationName}:\n${linesText}`,
+    [
+      { label: 'Station', value: station.stationName },
+      { label: 'Platform', value: stationPlatforms.map((p) => p.platformCode).join(' / ') },
+    ],
+    [
+      {
+        kind: 'OPEN_STATION',
+        label: `Open ${station.stationName}`,
+        stationId: station.stationId,
+      },
+    ],
   );
 }
 
@@ -667,32 +889,22 @@ function handleFacilitiesIntent(
     parsedFac.hasParking === true
       ? 'Available'
       : parsedFac.hasParking === false
-        ? 'Not Available'
-        : 'Unknown';
+        ? 'Not available'
+        : 'Not available';
   facts.push({ label: 'Parking', value: parkingLabel });
 
-  const capParts: string[] = [];
-  if (parsedFac.parkingCapacities.car !== null) {
-    capParts.push(`${parsedFac.parkingCapacities.car} Car`);
-  }
-  if (parsedFac.parkingCapacities.motorcycle !== null) {
-    capParts.push(`${parsedFac.parkingCapacities.motorcycle} 2W`);
-  }
-  if (parsedFac.parkingCapacities.cycle !== null) {
-    capParts.push(`${parsedFac.parkingCapacities.cycle} Cycle`);
-  }
-  if (capParts.length > 0) {
-    facts.push({ label: 'Capacity', value: capParts.join(' · ') });
-  }
-  if (parsedFac.parkingGateLocation) {
-    facts.push({ label: 'Parking Gate', value: parsedFac.parkingGateLocation });
+  const parkingEntrance = parsedFac.parkingGateLocation
+    ? formatGateLandmark(parsedFac.parkingGateLocation)
+    : null;
+  if (parkingEntrance) {
+    facts.push({ label: 'Parking Entrance', value: parkingEntrance });
   }
 
   const summary =
     record === null
       ? `No detailed facility or parking data is recorded for ${station.stationName} in the active snapshot.`
-      : `${station.stationName}: Parking ${parkingLabel}${
-          capParts.length > 0 ? ` (${capParts.join(', ')})` : ''
+      : `${station.stationName}: Parking ${parkingLabel.toLowerCase()}${
+          parkingEntrance ? ` (${parkingEntrance})` : ''
         }${parsedFac.structureType ? ` · ${parsedFac.structureType}` : ''}${
           parsedFac.hasWashroom === true ? ' · Washrooms available' : ''
         }.`;
@@ -872,6 +1084,8 @@ export async function answerAssistantQuery(
       return handleRouteOrFareIntent(parsed, provider, availableLines, options);
     case 'EXIT_GATE':
       return handleExitGateIntent(parsed, provider);
+    case 'PLATFORM_QUERY':
+      return handlePlatformIntent(parsed, provider, availableLines);
     case 'TIMINGS':
       return handleTimingsIntent(parsed, provider, options);
     case 'FACILITIES':

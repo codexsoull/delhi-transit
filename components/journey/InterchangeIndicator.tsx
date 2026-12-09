@@ -52,9 +52,16 @@ export function InterchangeIndicator({
           size={16}
           color={theme.colors.textSecondary}
         />
-        <AppText variant="caption" tone="secondary" style={styles.text}>
-          {`Change at ${interchange.stationName} · ${interchange.walkNote}`}
-        </AppText>
+        <View style={styles.textCol}>
+          <AppText variant="caption" tone="secondary" tabular>
+            {`Change at ${interchange.stationName} · ${interchange.walkNote}`}
+          </AppText>
+          {interchange.transferDetail ? (
+            <AppText variant="caption" tone="primary" tabular style={{ fontWeight: '600' }}>
+              {interchange.transferDetail}
+            </AppText>
+          ) : null}
+        </View>
       </View>
     </View>
   );
@@ -92,11 +99,11 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 8,
   },
-  text: {
+  textCol: {
     flex: 1,
-    fontVariant: ['tabular-nums'],
+    gap: 2,
   },
 });

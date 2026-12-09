@@ -34,6 +34,7 @@ import {
   evaluateSmartRoutes,
   sortEvaluatedRoutes,
 } from '@/services/routing/recommendation';
+import { formatDistance } from '@/services/location/nearbyStations';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type { RoutePreferenceId } from '@/types/transit';
 
@@ -110,8 +111,9 @@ export function LiveJourneyView() {
     Promise.all([
       offlineTransitRepository.loadGraphSnapshot(),
       offlineTransitRepository.getFareRules(),
+      offlineTransitRepository.listAllStationPlatforms(),
     ])
-      .then(([graph, fareRules]) => {
+      .then(([graph, fareRules, platforms]) => {
         if (cancelled) return;
         const { travelDateIso, dayType } = getTodayDateAndDayType();
         const evaluated = evaluateSmartRoutes(graph, fareRules, {
@@ -133,7 +135,7 @@ export function LiveJourneyView() {
           throw new Error('No offline route could be constructed for live tracking.');
         }
 
-        const built = buildLiveJourneyPlan(chosen.route, graph);
+        const built = buildLiveJourneyPlan(chosen.route, graph, platforms);
         firedAlertsRef.current = new Set();
         setPlan(built);
         setCurrentIndex(0);
@@ -193,7 +195,7 @@ export function LiveJourneyView() {
             setGpsState(evalRes.trackingState);
             if (evalRes.nearestStationName && evalRes.nearestDistanceMeters !== null) {
               setNearestGpsHint(
-                `Nearest stop: ${evalRes.nearestStationName} (${evalRes.nearestDistanceMeters} m)`,
+                `Nearest stop: ${evalRes.nearestStationName} (${formatDistance(evalRes.nearestDistanceMeters)})`,
               );
             } else {
               setNearestGpsHint(null);
@@ -531,37 +533,25 @@ export function LiveJourneyView() {
                     </AppText>
                   </Pressable>
 
-                  {([1, 2] as const).map((stops) => {
-                    const active = alertLeadStops === stops;
-                    return (
-                      <Pressable
-                        key={stops}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: active }}
-                        onPress={() => setAlertLeadStops(stops)}
-                        style={[
-                          styles.settingChip,
-                          {
-                            backgroundColor: active
-                              ? theme.colors.surface
-                              : 'transparent',
-                            borderColor: active
-                              ? theme.colors.borderStrong
-                              : theme.colors.hairline,
-                            borderRadius: theme.radii.pill,
-                          },
-                        ]}
-                      >
-                        <AppText
-                          variant="caption"
-                          tone={active ? 'primary' : 'secondary'}
-                          tabular
-                        >
-                          {stops === 1 ? '1 stop alert' : '2 stops alert'}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Toggle stop alert lead time. Currently ${alertLeadStops} stop${alertLeadStops === 1 ? '' : 's'}`}
+                    onPress={() =>
+                      setAlertLeadStops((prev) => (prev === 1 ? 2 : 1))
+                    }
+                    style={[
+                      styles.settingChip,
+                      {
+                        backgroundColor: theme.colors.surface,
+                        borderColor: theme.colors.borderStrong,
+                        borderRadius: theme.radii.pill,
+                      },
+                    ]}
+                  >
+                    <AppText variant="caption" tone="primary" tabular>
+                      {`Alert: ${alertLeadStops} stop${alertLeadStops === 1 ? '' : 's'}`}
+                    </AppText>
+                  </Pressable>
                 </View>
 
                 {nearestGpsHint ? (
@@ -614,9 +604,11 @@ export function LiveJourneyView() {
                       lineCodes={[currentCp.lineCode]}
                       compact
                     />
-                    {currentCp.directionLabel ? (
-                      <AppText variant="caption" tone="secondary">
-                        {currentCp.directionLabel}
+                    {currentCp.platformLabel || currentCp.directionLabel ? (
+                      <AppText variant="caption" tone="secondary" tabular>
+                        {[currentCp.platformLabel, currentCp.directionLabel]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </AppText>
                     ) : null}
                   </View>
@@ -672,10 +664,18 @@ export function LiveJourneyView() {
                     />
                     <AppText variant="labelLg" tone="primary" style={{ flex: 1 }}>
                       {upcomingInterchange.index === currentIndex
-                        ? `Change line now at ${upcomingInterchange.stationName}`
+                        ? `Change at ${upcomingInterchange.stationName}${
+                            upcomingInterchange.transfer.toPlatformLabel
+                              ? ` → ${upcomingInterchange.transfer.toPlatformLabel}`
+                              : ''
+                          }`
                         : `Interchange at ${upcomingInterchange.stationName} · ${
                             upcomingInterchange.index - currentIndex
-                          } stop${upcomingInterchange.index - currentIndex === 1 ? '' : 's'}`}
+                          } stop${upcomingInterchange.index - currentIndex === 1 ? '' : 's'}${
+                            upcomingInterchange.transfer.toPlatformLabel
+                              ? ` → ${upcomingInterchange.transfer.toPlatformLabel}`
+                              : ''
+                          }`}
                     </AppText>
                   </View>
 
@@ -686,7 +686,11 @@ export function LiveJourneyView() {
                       compact
                     />
                     <AppText variant="caption" tone="secondary" tabular style={{ flex: 1 }}>
-                      {`${upcomingInterchange.transfer.toDirectionLabel} · ~${Math.max(
+                      {`${
+                        upcomingInterchange.transfer.toPlatformLabel
+                          ? `${upcomingInterchange.transfer.toPlatformLabel} · `
+                          : ''
+                      }${upcomingInterchange.transfer.toDirectionLabel} · ~${Math.max(
                         1,
                         Math.round(upcomingInterchange.transfer.walkDurationSec / 60),
                       )} min (${Math.round(upcomingInterchange.transfer.walkDistanceM)} m)`}
@@ -868,15 +872,17 @@ const styles = StyleSheet.create({
   },
   controlsChipsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 6,
   },
   settingChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
     paddingVertical: 5,
     borderWidth: StyleSheet.hairlineWidth,
   },

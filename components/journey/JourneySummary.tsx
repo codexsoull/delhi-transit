@@ -130,7 +130,7 @@ export function JourneySummary({
         )}
       </View>
 
-      {lineRibbonIds && lineRibbonIds.length > 0 ? (
+      {lineRibbonIds && lineRibbonIds.length > 1 ? (
         <View style={styles.ribbonRow}>
           {lineRibbonIds.map((tokenId, idx) => {
             const token = getMetroLineToken(tokenId);

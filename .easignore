@@ -1,0 +1,62 @@
+# EAS Build upload ignore rules.
+# Mirrors .gitignore so build artifacts, caches, and raw feeds are excluded,
+# while allowing locally synced bundled snapshots under assets/snapshots/ to be
+# packaged into standalone APK/AAB builds when prepared via
+# `python scripts/sync_bundled_snapshot.py`.
+
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+.kotlin/
+*.orig.*
+*.jks
+*.keystore
+*.apk
+*.aab
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+*.pem
+.env*.local
+*.tsbuildinfo
+/ios
+/android
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+build/
+.expo-verify-dist/
+*.log
+
+# Local database files & dumps outside assets/snapshots/
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.manifest.json
+!assets/snapshots/*.sqlite
+!assets/snapshots/*.manifest.json
+
+# Restricted or raw transit datasets & local reports
+etl/raw/
+etl/data/raw/
+*.gtfs.zip
+dmrc_static_gtfs*.zip
+etl/reports/*.md
+etl/reports/*.json
+etl/reports/*.sqlite
+etl/reports/releases/

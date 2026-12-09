@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import { AppText, Divider } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import { findGatesForPlace } from '@/services/stations/lastMile';
+import { formatGateLandmark } from '@/services/stations/textFormatters';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type {
   OfflineStationRecord,
@@ -132,7 +133,7 @@ export function PlaceExitFinder() {
                     </AppText>
                   </View>
                   <AppText variant="caption" tone="secondary" numberOfLines={2}>
-                    {match.matchedText}
+                    {formatGateLandmark(match.matchedText)}
                   </AppText>
                 </View>
                 <Ionicons

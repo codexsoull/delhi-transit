@@ -62,6 +62,39 @@ class StationAliasOverlay:
 
 
 @dataclass(frozen=True)
+class StationPlatformOverlayMetadata:
+    """Provenance metadata for a direction-specific station platform overlay."""
+
+    overlay_id: str
+    version: str
+    verification_status: str
+    source_reference: str
+    updated_at_utc: str
+    checksum_sha256: str
+
+
+@dataclass(frozen=True)
+class StationPlatformOverlayEntry:
+    """Validated direction-specific platform assignment for a boarding station."""
+
+    station_id: str
+    line_id: str
+    direction_headsign: str
+    platform_code: str
+    platform_label: str
+    notes: str | None = None
+    verification_status: str = "unverified"
+
+
+@dataclass(frozen=True)
+class StationPlatformOverlay:
+    """Validated collection of station platform assignments."""
+
+    metadata: StationPlatformOverlayMetadata
+    entries: tuple[StationPlatformOverlayEntry, ...]
+
+
+@dataclass(frozen=True)
 class OverlayApplyReport:
     """Deterministic audit report produced when applying an interchange overlay to a TransitGraph."""
 

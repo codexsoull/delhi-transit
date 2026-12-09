@@ -16,7 +16,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from etl.overlays.loader import load_station_alias_overlay
+from etl.overlays.loader import (
+    load_station_alias_overlay,
+    load_station_platform_overlay,
+)
+from etl.overlays.models import OverlayValidationError
 from etl.supplementary.reconciler import normalize_station_name
 from fares.loader import load_fare_rules_from_json
 from graph.serializer import load_graph_snapshot
@@ -28,6 +32,7 @@ from .models import (
     SnapshotBuildError,
     SnapshotFacilityRecord,
     SnapshotGateRecord,
+    SnapshotPlatformRecord,
     SnapshotTimingRecord,
     SnapshotVerificationError,
 )
@@ -108,6 +113,7 @@ def build_release_bundle(
     supplementary_json_path: Path | str | None = None,
     alias_overlay_path: Path | str | None = None,
     timings_json_path: Path | str | None = None,
+    platform_overlay_path: Path | str | None = None,
     snapshot_url_base: str | None = None,
     compiled_at_utc: str = "",
 ) -> dict[str, Any]:
@@ -160,6 +166,36 @@ def build_release_bundle(
     if timings_json_path is not None:
         timings = _load_timings_json(Path(timings_json_path), known_stations)
 
+    platforms: tuple[SnapshotPlatformRecord, ...] = ()
+    if platform_overlay_path is not None:
+        try:
+            plat_ovl = load_station_platform_overlay(Path(platform_overlay_path))
+        except OverlayValidationError as exc:
+            raise SnapshotBuildError(f"Invalid platform overlay: {exc}") from exc
+        known_station_lines = {(n.station_id, n.line_id) for n in graph.nodes.values()}
+        platform_records: list[SnapshotPlatformRecord] = []
+        for entry in plat_ovl.entries:
+            if entry.station_id not in known_stations:
+                raise SnapshotBuildError(
+                    f"Platform overlay references unknown station_id '{entry.station_id}'."
+                )
+            if (entry.station_id, entry.line_id) not in known_station_lines:
+                raise SnapshotBuildError(
+                    f"Platform overlay entry ({entry.station_id}, {entry.line_id}) not served in TransitGraph."
+                )
+            platform_records.append(
+                SnapshotPlatformRecord(
+                    station_id=entry.station_id,
+                    line_id=entry.line_id,
+                    direction_headsign=entry.direction_headsign,
+                    platform_code=entry.platform_code,
+                    platform_label=entry.platform_label,
+                    notes=entry.notes,
+                    verification_status=entry.verification_status,
+                )
+            )
+        platforms = tuple(platform_records)
+
     manifest = compile_sqlite_snapshot(
         graph,
         sqlite_path,
@@ -169,6 +205,7 @@ def build_release_bundle(
         station_gates=gates,
         station_facilities=facilities,
         station_timings=timings,
+        station_platforms=platforms,
         compiled_at_utc=compiled_at_utc,
     )
 
@@ -242,6 +279,11 @@ def main() -> int:
     parser.add_argument("--alias-overlay", type=Path, help="Optional audited station alias overlay JSON path")
     parser.add_argument("--timings-json", type=Path, help="Optional GTFS first/last timings JSON path")
     parser.add_argument(
+        "--platform-overlay",
+        type=Path,
+        help="Optional audited station platform overlay JSON path",
+    )
+    parser.add_argument(
         "--snapshot-url-base",
         help="Optional HTTPS base URL (e.g. https://github.com/<owner>/<repo>/releases/download/<tag>)",
     )
@@ -256,6 +298,7 @@ def main() -> int:
             supplementary_json_path=args.supplementary_json,
             alias_overlay_path=args.alias_overlay,
             timings_json_path=args.timings_json,
+            platform_overlay_path=args.platform_overlay,
             snapshot_url_base=args.snapshot_url_base,
         )
     except (SnapshotBuildError, SnapshotVerificationError) as exc:

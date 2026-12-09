@@ -16,6 +16,7 @@ import type {
   StationAliasRecord,
   StationFacilityRecord,
   StationGateRecord,
+  StationPlatformRecord,
   StationTimingRecord,
   TimingDayType,
 } from '../storage/types';
@@ -24,6 +25,7 @@ export type AssistantIntentKind =
   | 'ROUTE_PLAN'
   | 'FARE_QUERY'
   | 'EXIT_GATE'
+  | 'PLATFORM_QUERY'
   | 'TIMINGS'
   | 'FACILITIES'
   | 'LINE_INFO'
@@ -110,6 +112,7 @@ export interface AssistantDataProvider {
   readonly aliases: readonly StationAliasRecord[];
   readonly gates: readonly StationGateRecord[];
   readonly facilities: readonly StationFacilityRecord[];
+  readonly platforms?: readonly StationPlatformRecord[];
   getStationTimings(stationId: string): Promise<readonly StationTimingRecord[]>;
 }
 

@@ -85,6 +85,31 @@ class TestSnapshotReleasePipeline(unittest.TestCase):
             encoding="utf-8",
         )
 
+        self.platform_json = self.tmp_dir / "synth_platforms.json"
+        self.platform_json.write_text(
+            json.dumps(
+                {
+                    "overlay_id": "synth_platforms",
+                    "version": "1.0.0",
+                    "verification_status": "verified",
+                    "source_reference": "SYNTH_AUDIT",
+                    "updated_at_utc": "2026-12-09T00:00:00Z",
+                    "entries": [
+                        {
+                            "station_id": "SYNTH_HUB_A2",
+                            "line_id": "SYNTH_L1",
+                            "direction_headsign": "Synthetic East",
+                            "platform_code": "1",
+                            "platform_label": "Platform 1",
+                            "notes": None,
+                            "verification_status": "verified",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
@@ -96,6 +121,7 @@ class TestSnapshotReleasePipeline(unittest.TestCase):
             output_dir=out_dir,
             supplementary_json_path=self.supp_json,
             alias_overlay_path=self.alias_json,
+            platform_overlay_path=self.platform_json,
             snapshot_url_base="https://releases.example.org/delhi-transit/v0.1.0-synth.1/",
             compiled_at_utc="2026-12-06T12:00:00Z",
         )
@@ -120,6 +146,7 @@ class TestSnapshotReleasePipeline(unittest.TestCase):
         self.assertEqual(summary["table_counts"]["station_gates"], 1)
         self.assertEqual(summary["table_counts"]["station_facilities"], 1)
         self.assertEqual(summary["table_counts"]["station_aliases"], 1)
+        self.assertEqual(summary["table_counts"]["station_platforms"], 1)
 
         # Verify manifest JSON includes snapshot_url and passes verify_sqlite_snapshot
         manifest_doc = json.loads(manifest_path.read_text(encoding="utf-8"))

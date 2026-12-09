@@ -10,11 +10,13 @@ import {
   type LandmarkStationMatch,
   type OfflineStationRecord,
   type OfflineTransitGraph,
+  type PlatformVerificationStatus,
   type SnapshotMetadata,
   type StationAliasRecord,
   type StationDetailsRecord,
   type StationFacilityRecord,
   type StationGateRecord,
+  type StationPlatformRecord,
   type StationTimingRecord,
   type TimingDayType,
   type TransitRepository,
@@ -142,6 +144,16 @@ interface StationTimingRow {
   trip_count: number;
 }
 
+interface StationPlatformRow {
+  station_id: string;
+  line_id: string;
+  direction_headsign: string;
+  platform_code: string;
+  platform_label: string;
+  notes: string | null;
+  verification_status: PlatformVerificationStatus;
+}
+
 interface LandmarkStationRow extends StationRow {
   gate_name: string;
   landmark: string;
@@ -179,6 +191,19 @@ function mapStationTimingRow(row: StationTimingRow): StationTimingRecord {
     firstTrainTime: row.first_train_time,
     lastTrainTime: row.last_train_time,
     tripCount: row.trip_count,
+  };
+}
+
+function mapStationPlatformRow(row: StationPlatformRow): StationPlatformRecord {
+  return {
+    stationId: row.station_id,
+    lineId: row.line_id,
+    directionHeadsign: row.direction_headsign,
+    platformCode: row.platform_code,
+    platformLabel: row.platform_label,
+    notes: row.notes,
+    verificationStatus:
+      row.verification_status === 'verified' ? 'verified' : 'unverified',
   };
 }
 
@@ -523,6 +548,53 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
     return rows.map(mapStationTimingRow);
   }
 
+  async getStationPlatforms(stationId: string): Promise<StationPlatformRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    // Graceful 1.0.0 / 1.1.0 / pre-M15 1.2.0 compatibility: return [] if absent.
+    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_platforms';",
+    );
+    if (!tableExists) {
+      return [];
+    }
+
+    const rows = await handle.db.getAllAsync<StationPlatformRow>(
+      `SELECT station_id, line_id, direction_headsign,
+              platform_code, platform_label, notes, verification_status
+       FROM station_platforms
+       WHERE station_id = ?
+       ORDER BY line_id ASC, direction_headsign ASC;`,
+      stationId,
+    );
+    return rows.map(mapStationPlatformRow);
+  }
+
+  async listAllStationPlatforms(): Promise<StationPlatformRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_platforms';",
+    );
+    if (!tableExists) {
+      return [];
+    }
+
+    const rows = await handle.db.getAllAsync<StationPlatformRow>(
+      `SELECT station_id, line_id, direction_headsign,
+              platform_code, platform_label, notes, verification_status
+       FROM station_platforms
+       ORDER BY station_id ASC, line_id ASC, direction_headsign ASC;`,
+    );
+    return rows.map(mapStationPlatformRow);
+  }
+
   async getStationDetails(
     stationId: string,
   ): Promise<StationDetailsRecord | null> {
@@ -531,11 +603,12 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return null;
     }
 
-    const [boardingNodes, gates, facility, timings] = await Promise.all([
+    const [boardingNodes, gates, facility, timings, platforms] = await Promise.all([
       this.getBoardingNodesByStation(stationId),
       this.getStationGates(stationId),
       this.getStationFacility(stationId),
       this.getStationTimings(stationId),
+      this.getStationPlatforms(stationId),
     ]);
 
     return {
@@ -544,6 +617,7 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       gates,
       facility,
       timings,
+      platforms,
     };
   }
 

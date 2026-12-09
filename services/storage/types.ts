@@ -153,6 +153,18 @@ export interface StationFacilityRecord {
 
 export type TimingDayType = 'WEEKDAY' | 'SATURDAY' | 'SUNDAY' | 'ALL';
 
+export type PlatformVerificationStatus = 'verified' | 'unverified';
+
+export interface StationPlatformRecord {
+  readonly stationId: string;
+  readonly lineId: string;
+  readonly directionHeadsign: string;
+  readonly platformCode: string;
+  readonly platformLabel: string;
+  readonly notes: string | null;
+  readonly verificationStatus: PlatformVerificationStatus;
+}
+
 export interface StationTimingRecord {
   readonly timingId: string;
   readonly stationId: string;
@@ -171,6 +183,7 @@ export interface StationDetailsRecord {
   readonly gates: readonly StationGateRecord[];
   readonly facility: StationFacilityRecord | null;
   readonly timings?: readonly StationTimingRecord[];
+  readonly platforms?: readonly StationPlatformRecord[];
 }
 
 export interface LandmarkStationMatch {
@@ -201,6 +214,8 @@ export interface TransitRepository {
   getStationGates(stationId: string): Promise<StationGateRecord[]>;
   getStationFacility(stationId: string): Promise<StationFacilityRecord | null>;
   getStationTimings(stationId: string): Promise<StationTimingRecord[]>;
+  getStationPlatforms(stationId: string): Promise<StationPlatformRecord[]>;
+  listAllStationPlatforms(): Promise<StationPlatformRecord[]>;
   getStationDetails(stationId: string): Promise<StationDetailsRecord | null>;
   loadGraphSnapshot(): Promise<OfflineTransitGraph>;
   getFareRules(): Promise<FareRuleRecord[]>;

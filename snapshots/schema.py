@@ -18,6 +18,7 @@ REQUIRED_TABLES_V1_1: tuple[str, ...] = REQUIRED_TABLES_V1_0 + (
 
 REQUIRED_TABLES: tuple[str, ...] = REQUIRED_TABLES_V1_1 + (
     "station_timings",
+    "station_platforms",
 )
 
 REQUIRED_INDEXES_V1_0: tuple[str, ...] = (
@@ -33,6 +34,7 @@ REQUIRED_INDEXES_V1_1: tuple[str, ...] = REQUIRED_INDEXES_V1_0 + (
 
 REQUIRED_INDEXES: tuple[str, ...] = REQUIRED_INDEXES_V1_1 + (
     "idx_station_timings_station",
+    "idx_station_platforms_station_line",
 )
 
 REQUIRED_META_KEYS: tuple[str, ...] = (
@@ -137,6 +139,17 @@ CREATE TABLE station_timings (
   trip_count INTEGER NOT NULL CHECK (trip_count > 0)
 );
 
+CREATE TABLE station_platforms (
+  station_id TEXT NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
+  line_id TEXT NOT NULL,
+  direction_headsign TEXT NOT NULL,
+  platform_code TEXT NOT NULL,
+  platform_label TEXT NOT NULL,
+  notes TEXT,
+  verification_status TEXT NOT NULL CHECK (verification_status IN ('verified', 'unverified')),
+  PRIMARY KEY (station_id, line_id, direction_headsign)
+);
+
 CREATE INDEX idx_stations_normalized_name
   ON stations (normalized_name);
 
@@ -154,4 +167,7 @@ CREATE INDEX idx_station_gates_station
 
 CREATE INDEX idx_station_timings_station
   ON station_timings (station_id, line_id);
+
+CREATE INDEX idx_station_platforms_station_line
+  ON station_platforms (station_id, line_id);
 """

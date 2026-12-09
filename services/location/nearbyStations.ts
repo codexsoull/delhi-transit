@@ -79,6 +79,9 @@ export function formatStraightLineDistance(distanceMeters: number): string {
   return `${(tenthsKm / 10).toFixed(1)} km`;
 }
 
+/** Shared straight-line distance formatter alias for UI components. */
+export const formatDistance = formatStraightLineDistance;
+
 /**
  * Ranks offline stations by Haversine straight-line distance from `userCoords`.
  *

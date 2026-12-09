@@ -10,7 +10,12 @@ import {
   type SmartSortMode,
 } from '@/services/routing/recommendation';
 import type { RoutePreference, RouteResult } from '@/services/routing/types';
-import type { OfflineTransitGraph } from '@/services/storage/types';
+import { resolveBoardingPlatform } from '@/services/stations/platformResolver';
+import { formatMetroLineName } from '@/services/stations/textFormatters';
+import type {
+  OfflineTransitGraph,
+  StationPlatformRecord,
+} from '@/services/storage/types';
 import type {
   RouteOptionViewModel,
   RoutePreferenceId,
@@ -77,19 +82,12 @@ function formatFareLabel(fare: FareCalculationResult): string {
   return 'Fare unavailable';
 }
 
-function formatLineDisplayName(lineCode: string | null, lineId: string | null): string {
-  if (lineCode && lineCode.trim().length > 0) {
-    const clean = lineCode.trim();
-    return clean.toLowerCase().includes('line') ? clean : `${clean} Line`;
-  }
-  return lineId ?? 'Transit Line';
-}
-
 export interface RouteMapperMeta {
   readonly isSmartRecommended?: boolean;
   readonly recommendationReason?: string | null;
   readonly highlightTags?: readonly string[];
   readonly stableKey?: string;
+  readonly platforms?: readonly StationPlatformRecord[];
 }
 
 export function mapRouteResultToViewModel(
@@ -104,6 +102,7 @@ export function mapRouteResultToViewModel(
   const originLabel = originStation?.stationName ?? route.originStationId;
   const destinationLabel =
     destinationStation?.stationName ?? route.destinationStationId;
+  const platforms = meta?.platforms ?? [];
 
   const lineRibbonIds: MetroLineTokenId[] = [];
   const steps: RouteTimelineStep[] = route.legs.map((leg, idx) => {
@@ -119,13 +118,21 @@ export function mapRouteResultToViewModel(
       const intermediateStations = leg.intermediateStationIds.map(
         (stationId) => graph.stations.get(stationId)?.stationName ?? stationId,
       );
+      const directionLabel = resolveLegTerminalDirection(graph, leg);
+      const platform = resolveBoardingPlatform(
+        platforms,
+        leg.fromStationId,
+        leg.lineId,
+        directionLabel,
+      );
 
       return {
         type: 'line',
         id: `seg-${routeIndex}-${idx}-${leg.fromNodeId}-${leg.toNodeId}`,
         lineId: tokenId,
-        lineName: formatLineDisplayName(leg.lineCode, leg.lineId),
-        directionLabel: resolveLegTerminalDirection(graph, leg),
+        lineName: formatMetroLineName(leg.lineCode, leg.lineId),
+        directionLabel,
+        platformLabel: platform?.platformLabel ?? null,
         fromStation: leg.fromStationName,
         toStation: leg.toStationName,
         stopsLabel: formatStopsLabel(leg.stopCount),
@@ -144,6 +151,27 @@ export function mapRouteResultToViewModel(
         ? ' • Separate ticket'
         : '';
 
+    const followingTrack = route.legs
+      .slice(idx + 1)
+      .find((candidate) => candidate.legType === 'TRACK');
+    let transferDetail: string | null = null;
+    if (followingTrack) {
+      const nextDirection = resolveLegTerminalDirection(graph, followingTrack);
+      const nextPlatform = resolveBoardingPlatform(
+        platforms,
+        followingTrack.fromStationId,
+        followingTrack.lineId,
+        nextDirection,
+      );
+      if (nextPlatform && nextPlatform.verificationStatus === 'verified') {
+        const nextLineName = formatMetroLineName(
+          followingTrack.lineCode,
+          followingTrack.lineId,
+        );
+        transferDetail = `Change to ${nextLineName} · ${nextPlatform.platformLabel} · ${nextDirection}`;
+      }
+    }
+
     return {
       type: 'interchange',
       id: `xfer-${routeIndex}-${idx}-${leg.fromNodeId}-${leg.toNodeId}`,
@@ -152,6 +180,7 @@ export function mapRouteResultToViewModel(
           ? `${leg.fromStationName} → ${leg.toStationName}`
           : leg.fromStationName,
       walkNote: `${walkTypeNote}${ticketSuffix}`,
+      transferDetail,
     };
   });
 
@@ -201,6 +230,7 @@ export function mapEvaluatedOptionToViewModel(
   evaluated: EvaluatedRouteOption,
   graph: OfflineTransitGraph,
   routeIndex: number,
+  platforms: readonly StationPlatformRecord[] = [],
 ): RouteOptionViewModel {
   return mapRouteResultToViewModel(
     evaluated.route,
@@ -212,6 +242,7 @@ export function mapEvaluatedOptionToViewModel(
       recommendationReason: evaluated.recommendationReason,
       highlightTags: evaluated.tags,
       stableKey: `corridor::${evaluated.corridorKey}`,
+      platforms,
     },
   );
 }

@@ -24,6 +24,7 @@ from snapshots.models import (
     SnapshotBuildError,
     SnapshotFacilityRecord,
     SnapshotGateRecord,
+    SnapshotPlatformRecord,
     SnapshotTimingRecord,
 )
 from snapshots.verifier import verify_sqlite_snapshot
@@ -306,6 +307,54 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
                 graph,
                 self.tmp_dir / "bad_timings_fk.sqlite",
                 station_timings=bad_timing,
+            )
+
+    def test_schema_v1_2_station_platforms_and_fk_rejection(self) -> None:
+        graph = _make_synthetic_graph()
+        station_ids = sorted(graph.station_nodes.keys())
+        hub = "SYNTH_HUB_A2" if "SYNTH_HUB_A2" in station_ids else station_ids[0]
+
+        sqlite_path = self.tmp_dir / "v1_2_with_platforms.sqlite"
+        manifest_path = self.tmp_dir / "v1_2_with_platforms.manifest.json"
+        platforms = (
+            SnapshotPlatformRecord(
+                station_id=hub,
+                line_id="SYNTH_L1",
+                direction_headsign="Synthetic East",
+                platform_code="2",
+                platform_label="Platform 2",
+                notes="Upper concourse",
+                verification_status="verified",
+            ),
+        )
+        manifest = compile_sqlite_snapshot(
+            graph,
+            sqlite_path,
+            output_manifest_path=manifest_path,
+            station_platforms=platforms,
+        )
+        self.assertEqual(manifest.schema_version, "1.2.0")
+        self.assertEqual(manifest.table_counts["station_platforms"], 1)
+
+        report = verify_sqlite_snapshot(sqlite_path, manifest_path)
+        self.assertTrue(report.is_valid, f"Unexpected errors: {report.errors}")
+        self.assertEqual(report.table_counts["station_platforms"], 1)
+
+        bad_platform = (
+            SnapshotPlatformRecord(
+                station_id="SYNTH_UNKNOWN_STN",
+                line_id="SYNTH_L1",
+                direction_headsign="Nowhere",
+                platform_code="1",
+                platform_label="Platform 1",
+                verification_status="verified",
+            ),
+        )
+        with self.assertRaises(SnapshotBuildError):
+            compile_sqlite_snapshot(
+                graph,
+                self.tmp_dir / "bad_platforms_fk.sqlite",
+                station_platforms=bad_platform,
             )
 
 

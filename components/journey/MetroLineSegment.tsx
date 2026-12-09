@@ -65,8 +65,10 @@ export function MetroLineSegment({
               {segment.lineName}
             </Text>
           </View>
-          <AppText variant="caption" tone="secondary" style={styles.direction}>
-            {segment.directionLabel}
+          <AppText variant="caption" tone="secondary" style={styles.direction} tabular>
+            {segment.platformLabel
+              ? `${segment.platformLabel} · ${segment.directionLabel}`
+              : segment.directionLabel}
           </AppText>
         </View>
 

@@ -1,0 +1,8 @@
+{
+  "overlay_id": "dmrc_station_platforms",
+  "version": "1.0.0",
+  "verification_status": "unverified",
+  "source_reference": "Awaiting official audited DMRC platform dataset import via python -m etl.platforms.import_platforms",
+  "updated_at_utc": "2026-12-09T00:00:00Z",
+  "entries": []
+}

@@ -12,7 +12,13 @@ import {
   evaluateGpsJourneyProgress,
   evaluateStopAlerts,
 } from '../journey/liveJourneyTracker';
+import { formatDistance } from '../location/nearbyStations';
 import { findRoute } from '../routing/engine';
+import { resolveBoardingPlatform } from '../stations/platformResolver';
+import {
+  formatGateLandmark,
+  formatMetroLineName,
+} from '../stations/textFormatters';
 import { formatScheduleTimeHHMM } from '../stations/timeFormatter';
 import {
   evaluateSnapshotUpdate,
@@ -25,6 +31,7 @@ import {
   type OfflineStationRecord,
   type OfflineTransitGraph,
   type SnapshotMetadata,
+  type StationPlatformRecord,
 } from '../storage/types';
 
 function assertEqual<T>(actual: T, expected: T, label: string): void {
@@ -82,7 +89,7 @@ function registerTest(name: string, fn: () => void): void {
   tests.push({ name, fn });
 }
 
-function makeSamplePlan() {
+function makeSamplePlan(platforms: readonly StationPlatformRecord[] = []) {
   // Corridor 1: S1 -> S2 -> S3 (Hub) ; Interchange at S3 -> Corridor 2: S3 -> S4 -> S5
   const graph = buildGraph(
     [
@@ -113,7 +120,7 @@ function makeSamplePlan() {
     originStationId: 'SYNTH_1',
     destinationStationId: 'SYNTH_5',
   });
-  return buildLiveJourneyPlan(route, graph);
+  return buildLiveJourneyPlan(route, graph, platforms);
 }
 
 registerTest('buildLiveJourneyPlan deduplicates interchange hub and attaches transfer instructions', () => {
@@ -239,6 +246,49 @@ registerTest('formatScheduleTimeHHMM trims seconds, wraps post-midnight GTFS hou
   assertEqual(formatScheduleTimeHHMM(null), '—', 'null safe fallback');
   assertEqual(formatScheduleTimeHHMM('  '), '—', 'empty string safe fallback');
   assertEqual(formatScheduleTimeHHMM('invalid'), '—', 'malformed fallback');
+});
+
+registerTest('resolveBoardingPlatform handles exact, interchange disambiguation, branch fallback & empty snapshots', () => {
+  const synthPlatforms: StationPlatformRecord[] = [
+    { stationId: 'SYNTH_HUB', lineId: 'SYNTH_BLUE', directionHeadsign: 'Synth Noida City', platformCode: '3', platformLabel: 'Platform 3', notes: null, verificationStatus: 'verified' },
+    { stationId: 'SYNTH_HUB', lineId: 'SYNTH_BLUE', directionHeadsign: 'Synth Vaishali', platformCode: '3', platformLabel: 'Platform 3', notes: null, verificationStatus: 'verified' },
+    { stationId: 'SYNTH_HUB', lineId: 'SYNTH_BLUE', directionHeadsign: 'Synth Dwarka', platformCode: '4', platformLabel: 'Platform 4', notes: null, verificationStatus: 'verified' },
+    { stationId: 'SYNTH_HUB', lineId: 'SYNTH_YELLOW', directionHeadsign: 'Synth Samaypur', platformCode: '1', platformLabel: 'Platform 1', notes: null, verificationStatus: 'verified' },
+    { stationId: 'SYNTH_HUB', lineId: 'SYNTH_YELLOW', directionHeadsign: 'Synth Millennium', platformCode: '2', platformLabel: 'Platform 2', notes: null, verificationStatus: 'verified' },
+  ];
+
+  assertEqual(resolveBoardingPlatform([], 'SYNTH_HUB', 'SYNTH_BLUE', 'Synth Dwarka'), null, 'empty v1.1.0 snapshot returns null');
+  assertEqual(resolveBoardingPlatform(synthPlatforms, 'SYNTH_HUB', 'SYNTH_YELLOW', 'Towards Synth Samaypur')?.platformLabel, 'Platform 1', 'exact match stripping Towards');
+  assertEqual(resolveBoardingPlatform(synthPlatforms, 'SYNTH_HUB', 'SYNTH_BLUE', 'Synth Dwarka')?.platformCode, '4', 'multi-platform line disambiguation');
+  assertEqual(resolveBoardingPlatform(synthPlatforms, 'SYNTH_HUB', 'SYNTH_BLUE', 'Noida')?.platformCode, '3', 'unambiguous branch-line substring fallback');
+  assertEqual(resolveBoardingPlatform(synthPlatforms, 'SYNTH_HUB', 'SYNTH_BLUE', 'Unknown Terminus'), null, 'missing headsign returns null');
+});
+
+registerTest('formatDistance, formatGateLandmark & formatMetroLineName preserve acronyms and clean casing', () => {
+  assertEqual(formatDistance(420), '420 m', 'sub-km in meters');
+  assertEqual(formatDistance(1100), '1.1 km', 'km formatting');
+  assertEqual(formatDistance(3294), '3.3 km', '3294 m -> 3.3 km');
+
+  assertEqual(formatGateLandmark('GT ROAD, NORTH EAST DELHI'), 'GT Road, North East Delhi', 'ALL CAPS + GT acronym');
+  assertEqual(formatGateLandmark('G.B.PANT HOSPITAL'), 'G.B. Pant Hospital', 'glued G.B. dotted acronym');
+  assertEqual(formatGateLandmark('NEAR AIIMS & ISBT DTC BUS STAND'), 'Near AIIMS & ISBT DTC Bus Stand', 'acronyms preserved');
+  assertEqual(formatGateLandmark('Palika Bazaar'), 'Palika Bazaar', 'already mixed-case preserved');
+
+  assertEqual(formatMetroLineName('VIOLET', 'SYNTH_VIOLET'), 'Violet Line', 'upper line code -> Violet Line');
+  assertEqual(formatMetroLineName('ORANGE', 'DMRC_AIRPORT'), 'Airport Express', 'airport line formatted');
+});
+
+registerTest('buildLiveJourneyPlan & evaluateStopAlerts attach verified boarding and transfer platforms', () => {
+  const plan = makeSamplePlan([
+    { stationId: 'SYNTH_1', lineId: 'SYNTH_VIOLET', directionHeadsign: 'Synth Central Hub', platformCode: '1', platformLabel: 'Platform 1', notes: null, verificationStatus: 'verified' },
+    { stationId: 'SYNTH_3', lineId: 'SYNTH_MAGENTA', directionHeadsign: 'Synth Terminal', platformCode: '3', platformLabel: 'Platform 3', notes: null, verificationStatus: 'verified' },
+  ]);
+  assertEqual(plan.checkpoints[0]!.platformLabel, 'Platform 1', 'origin checkpoint gets Platform 1');
+  assertEqual(plan.checkpoints[2]!.transfer?.toPlatformLabel, 'Platform 3', 'interchange transfer gets Platform 3');
+
+  const alerts = evaluateStopAlerts(plan, 1, 1, new Set());
+  assertEqual(alerts.newAlerts.length, 1, 'approaching interchange alert emitted');
+  assertEqual(alerts.newAlerts[0]!.message.includes('Platform 3'), true, 'alert includes destination platform');
 });
 
 let passed = 0;

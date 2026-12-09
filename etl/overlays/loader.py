@@ -16,9 +16,13 @@ from .models import (
     OverlayValidationError,
     StationAliasOverlay,
     StationAliasOverlayEntry,
+    StationPlatformOverlay,
+    StationPlatformOverlayEntry,
+    StationPlatformOverlayMetadata,
 )
 
 VALID_VERIFICATION_STATUSES: frozenset[str] = frozenset({"verified", "unverified"})
+VALID_PLATFORM_HEADER_STATUSES: frozenset[str] = frozenset({"verified", "partial", "unverified"})
 
 
 def _require_non_empty_str(obj: dict[str, Any], field: str, context: str) -> str:
@@ -250,3 +254,127 @@ def load_station_alias_overlay(path: Path) -> StationAliasOverlay:
         sorted(entries, key=lambda e: (normalize_station_name(e.raw_alias), e.canonical_station_id))
     )
     return StationAliasOverlay(metadata=metadata, entries=sorted_entries)
+
+
+def normalize_platform_headsign(raw: str) -> str:
+    """Normalizes a direction headsign for deterministic key deduplication."""
+    cleaned = " ".join(raw.strip().lower().split())
+    if cleaned.startswith("towards "):
+        cleaned = cleaned[len("towards ") :].strip()
+    elif cleaned.startswith("to "):
+        cleaned = cleaned[len("to ") :].strip()
+    return "".join(ch if ch.isalnum() or ch.isspace() else " " for ch in cleaned).strip()
+
+
+def load_station_platform_overlay(path: Path) -> StationPlatformOverlay:
+    """Loads and strictly validates a direction-specific station platform overlay JSON file."""
+    raw = _read_json_object(path)
+    overlay_id = _require_non_empty_str(raw, "overlay_id", "platform overlay metadata")
+    version = _require_non_empty_str(raw, "version", "platform overlay metadata")
+    source_reference = _require_non_empty_str(
+        raw, "source_reference", "platform overlay metadata"
+    )
+    updated_at_utc = _require_non_empty_str(
+        raw, "updated_at_utc", "platform overlay metadata"
+    )
+    header_status = _require_non_empty_str(
+        raw, "verification_status", "platform overlay metadata"
+    ).lower()
+    if header_status not in VALID_PLATFORM_HEADER_STATUSES:
+        raise OverlayValidationError(
+            f"platform overlay metadata: verification_status '{header_status}' must be one of "
+            f"{sorted(VALID_PLATFORM_HEADER_STATUSES)}."
+        )
+
+    raw_entries = raw.get("entries")
+    if not isinstance(raw_entries, list):
+        raise OverlayValidationError("Platform overlay field 'entries' must be a list.")
+
+    entries: list[StationPlatformOverlayEntry] = []
+    seen_keys: set[tuple[str, str, str]] = set()
+    canonical_entries: list[dict[str, Any]] = []
+
+    for idx, item in enumerate(raw_entries):
+        ctx = f"platform entry[{idx}]"
+        if not isinstance(item, dict):
+            raise OverlayValidationError(f"{ctx}: must be a JSON object.")
+
+        station_id = _require_non_empty_str(item, "station_id", ctx)
+        line_id = _require_non_empty_str(item, "line_id", ctx)
+        direction_headsign = _require_non_empty_str(item, "direction_headsign", ctx)
+        platform_code = _require_non_empty_str(item, "platform_code", ctx)
+        platform_label = _require_non_empty_str(item, "platform_label", ctx)
+
+        notes_raw = item.get("notes")
+        notes: str | None = None
+        if notes_raw is not None:
+            if not isinstance(notes_raw, str):
+                raise OverlayValidationError(f"{ctx}: 'notes' must be a string or null.")
+            notes = notes_raw.strip() or None
+
+        entry_status = _require_non_empty_str(item, "verification_status", ctx).lower()
+        if entry_status not in VALID_VERIFICATION_STATUSES:
+            raise OverlayValidationError(
+                f"{ctx}: verification_status '{entry_status}' must be one of "
+                f"{sorted(VALID_VERIFICATION_STATUSES)}."
+            )
+
+        norm_headsign = " ".join(normalize_platform_headsign(direction_headsign).split())
+        if not norm_headsign:
+            raise OverlayValidationError(
+                f"{ctx}: direction_headsign '{direction_headsign}' normalized to empty."
+            )
+
+        dedup_key = (station_id, line_id, norm_headsign)
+        if dedup_key in seen_keys:
+            raise OverlayValidationError(
+                f"{ctx}: duplicate platform entry for ({station_id}, {line_id}, '{direction_headsign}')."
+            )
+        seen_keys.add(dedup_key)
+
+        entries.append(
+            StationPlatformOverlayEntry(
+                station_id=station_id,
+                line_id=line_id,
+                direction_headsign=direction_headsign,
+                platform_code=platform_code,
+                platform_label=platform_label,
+                notes=notes,
+                verification_status=entry_status,
+            )
+        )
+        canonical_entries.append(
+            {
+                "station_id": station_id,
+                "line_id": line_id,
+                "direction_headsign": direction_headsign,
+                "platform_code": platform_code,
+                "platform_label": platform_label,
+                "notes": notes,
+                "verification_status": entry_status,
+            }
+        )
+
+    canonical_entries.sort(
+        key=lambda e: (e["station_id"], e["line_id"], e["direction_headsign"])
+    )
+    canonical_payload = {
+        "overlay_id": overlay_id,
+        "version": version,
+        "verification_status": header_status,
+        "source_reference": source_reference,
+        "updated_at_utc": updated_at_utc,
+        "entries": canonical_entries,
+    }
+    metadata = StationPlatformOverlayMetadata(
+        overlay_id=overlay_id,
+        version=version,
+        verification_status=header_status,
+        source_reference=source_reference,
+        updated_at_utc=updated_at_utc,
+        checksum_sha256=_canonical_sha256(canonical_payload),
+    )
+    sorted_entries = tuple(
+        sorted(entries, key=lambda e: (e.station_id, e.line_id, e.direction_headsign))
+    )
+    return StationPlatformOverlay(metadata=metadata, entries=sorted_entries)

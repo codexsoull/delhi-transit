@@ -72,6 +72,19 @@ class SnapshotTimingRecord:
 
 
 @dataclass(frozen=True)
+class SnapshotPlatformRecord:
+    """Direction-specific boarding platform assignment for SQLite schema 1.2.0."""
+
+    station_id: str
+    line_id: str
+    direction_headsign: str
+    platform_code: str
+    platform_label: str
+    notes: str | None = None
+    verification_status: str = "unverified"
+
+
+@dataclass(frozen=True)
 class SnapshotManifest:
     """Cryptographic and provenance manifest paired with a compiled .sqlite file."""
 

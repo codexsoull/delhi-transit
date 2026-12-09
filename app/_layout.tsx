@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -5,9 +6,14 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppText, Button } from '@/components/ui';
 import { ThemeProvider, useTheme } from '@/hooks/useTheme';
+import { ensureBundledSnapshotInstalled } from '@/services/storage/bundledSnapshotBootstrap';
 
 function RootNavigator() {
   const { theme } = useTheme();
+
+  useEffect(() => {
+    ensureBundledSnapshotInstalled().catch(() => undefined);
+  }, []);
 
   return (
     <>

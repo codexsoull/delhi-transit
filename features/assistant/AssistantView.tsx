@@ -61,7 +61,17 @@ const STARTER_PROMPTS: readonly string[] = [
 
 function summarizeFactsStrip(facts: AssistantResponse['facts']): string | null {
   if (facts.length === 0) return null;
-  const preferredKeys = ['Est. Time', 'Changes', 'Fare (Mon–Sat)', 'Fare (Sun / Holiday)', 'Recommended Exit', 'Lines', 'Parking', 'Closest'];
+  const preferredKeys = [
+    'Platform',
+    'Est. Time',
+    'Changes',
+    'Fare (Mon–Sat)',
+    'Fare (Sun / Holiday)',
+    'Recommended Exit',
+    'Lines',
+    'Parking',
+    'Closest',
+  ];
   const picked: string[] = [];
   for (const key of preferredKeys) {
     const match = facts.find((f) => f.label === key);
@@ -146,7 +156,7 @@ export function AssistantView() {
     }
 
     try {
-      const [graph, fareRules, stations, aliases, gates, facilities] =
+      const [graph, fareRules, stations, aliases, gates, facilities, platforms] =
         await Promise.all([
           offlineTransitRepository.loadGraphSnapshot(),
           offlineTransitRepository.getFareRules(),
@@ -154,6 +164,7 @@ export function AssistantView() {
           offlineTransitRepository.listAllStationAliases(),
           offlineTransitRepository.listAllStationGates(),
           offlineTransitRepository.listAllStationFacilities(),
+          offlineTransitRepository.listAllStationPlatforms(),
         ]);
 
       setProvider({
@@ -163,6 +174,7 @@ export function AssistantView() {
         aliases,
         gates,
         facilities,
+        platforms,
         getStationTimings: (stationId) =>
           offlineTransitRepository.getStationTimings(stationId),
       });
@@ -495,9 +507,6 @@ export function AssistantView() {
               ) : (
                 <>
                   <View style={styles.transcriptToolbar}>
-                    <AppText variant="caption" tone="tertiary" tabular>
-                      {`${messages.length} message${messages.length === 1 ? '' : 's'}`}
-                    </AppText>
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => setMessages([])}
@@ -600,7 +609,7 @@ export function AssistantView() {
                 value={draft}
                 onChangeText={setDraft}
                 onSubmitEditing={() => sendQuery(draft)}
-                placeholder="Ask route, exit gate, timing, or parking..."
+                placeholder="Ask about routes, exits, or timings"
                 placeholderTextColor={theme.colors.textTertiary}
                 returnKeyType="send"
                 style={[styles.composerInput, { color: theme.colors.textPrimary }]}
@@ -700,7 +709,7 @@ const styles = StyleSheet.create({
   },
   transcriptToolbar: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
     alignItems: 'center',
     paddingHorizontal: 2,
   },

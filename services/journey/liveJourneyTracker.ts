@@ -14,7 +14,12 @@ import {
 } from '../location/nearbyStations';
 import { resolveLegTerminalDirection } from '../routing/recommendation';
 import type { RouteLeg, RouteResult } from '../routing/types';
-import type { OfflineTransitGraph } from '../storage/types';
+import { resolveBoardingPlatform } from '../stations/platformResolver';
+import { formatMetroLineName } from '../stations/textFormatters';
+import type {
+  OfflineTransitGraph,
+  StationPlatformRecord,
+} from '../storage/types';
 
 export type LiveCheckpointRole =
   | 'ORIGIN'
@@ -27,6 +32,7 @@ export interface LiveTransferInstruction {
   readonly toLineId: string;
   readonly toLineCode: string;
   readonly toDirectionLabel: string;
+  readonly toPlatformLabel?: string | null;
   readonly walkDurationSec: number;
   readonly walkDistanceM: number;
   readonly requiresNewTicket: boolean;
@@ -41,6 +47,7 @@ export interface LiveJourneyCheckpoint {
   readonly lineId: string;
   readonly lineCode: string;
   readonly directionLabel: string;
+  readonly platformLabel?: string | null;
   readonly role: LiveCheckpointRole;
   readonly cumulativeDurationSec: number;
   readonly transfer?: LiveTransferInstruction;
@@ -89,6 +96,7 @@ interface MutableCheckpoint {
   lineId: string;
   lineCode: string;
   directionLabel: string;
+  platformLabel?: string | null;
   role: LiveCheckpointRole;
   cumulativeDurationSec: number;
   transfer?: LiveTransferInstruction;
@@ -128,6 +136,7 @@ function nextTrackLeg(
 export function buildLiveJourneyPlan(
   route: RouteResult,
   graph: OfflineTransitGraph,
+  platforms: readonly StationPlatformRecord[] = [],
 ): LiveJourneyPlan {
   const checkpoints: MutableCheckpoint[] = [];
   let runningDurationSec = 0;
@@ -139,6 +148,13 @@ export function buildLiveJourneyPlan(
       const lineId = leg.lineId ?? 'UNKNOWN';
       const lineCode = leg.lineCode ?? lineId;
       const directionLabel = resolveLegTerminalDirection(graph, leg);
+      const boardingPlatform = resolveBoardingPlatform(
+        platforms,
+        leg.fromStationId,
+        lineId,
+        directionLabel,
+      );
+      const platformLabel = boardingPlatform?.platformLabel ?? null;
       const stopCount = Math.max(1, leg.stopCount);
       const stepDurationSec = leg.durationSec / stopCount;
 
@@ -153,9 +169,12 @@ export function buildLiveJourneyPlan(
           lineId,
           lineCode,
           directionLabel,
+          platformLabel,
           role: 'INTERMEDIATE',
           cumulativeDurationSec: runningDurationSec,
         });
+      } else if (!lastCheckpoint.platformLabel && platformLabel) {
+        lastCheckpoint.platformLabel = platformLabel;
       }
 
       for (const interId of leg.intermediateStationIds) {
@@ -169,6 +188,7 @@ export function buildLiveJourneyPlan(
           lineId,
           lineCode,
           directionLabel,
+          platformLabel: null,
           role: 'INTERMEDIATE',
           cumulativeDurationSec: runningDurationSec,
         });
@@ -184,6 +204,7 @@ export function buildLiveJourneyPlan(
         lineId,
         lineCode,
         directionLabel,
+        platformLabel: null,
         role: 'INTERMEDIATE',
         cumulativeDurationSec: runningDurationSec,
       });
@@ -196,12 +217,21 @@ export function buildLiveJourneyPlan(
       const toDirectionLabel = followingTrack
         ? resolveLegTerminalDirection(graph, followingTrack)
         : `Towards ${leg.toStationName}`;
+      const toPlatform = followingTrack
+        ? resolveBoardingPlatform(
+            platforms,
+            followingTrack.fromStationId,
+            followingTrack.lineId,
+            toDirectionLabel,
+          )
+        : null;
 
       const transferInfo: LiveTransferInstruction = {
         transferType: leg.legType,
         toLineId,
         toLineCode,
         toDirectionLabel,
+        toPlatformLabel: toPlatform?.platformLabel ?? null,
         walkDurationSec: leg.durationSec,
         walkDistanceM: leg.walkDistanceM,
         requiresNewTicket:
@@ -222,6 +252,7 @@ export function buildLiveJourneyPlan(
           lineId: toLineId,
           lineCode: toLineCode,
           directionLabel: toDirectionLabel,
+          platformLabel: transferInfo.toPlatformLabel,
           role: 'INTERCHANGE',
           cumulativeDurationSec: runningDurationSec - leg.durationSec,
           transfer: transferInfo,
@@ -260,6 +291,7 @@ export function buildLiveJourneyPlan(
       lineId: cp.lineId,
       lineCode: cp.lineCode,
       directionLabel: cp.directionLabel,
+      platformLabel: cp.platformLabel ?? null,
       role: cp.role,
       cumulativeDurationSec: cp.cumulativeDurationSec,
       transfer: cp.transfer,
@@ -397,11 +429,18 @@ export function evaluateStopAlerts(
     const key = `AT_INTERCHANGE::${cp.index}`;
     if (!updatedFiredKeys.has(key)) {
       updatedFiredKeys.add(key);
+      const toLineName = formatMetroLineName(
+        cp.transfer.toLineCode,
+        cp.transfer.toLineId,
+      );
+      const platPart = cp.transfer.toPlatformLabel
+        ? ` · ${cp.transfer.toPlatformLabel}`
+        : '';
       newAlerts.push({
         key,
         kind: 'AT_INTERCHANGE',
         title: `Change trains at ${cp.stationName}`,
-        message: `Board ${cp.transfer.toLineCode} Line (${cp.transfer.toDirectionLabel})${
+        message: `Board ${toLineName}${platPart} (${cp.transfer.toDirectionLabel})${
           cp.transfer.requiresNewTicket ? ' · Separate ticket required' : ''
         }.`,
       });
@@ -415,12 +454,20 @@ export function evaluateStopAlerts(
     const key = `APPROACHING_INTERCHANGE::${nextInterchange.index}`;
     if (!updatedFiredKeys.has(key)) {
       updatedFiredKeys.add(key);
-      const toLine = nextInterchange.transfer?.toLineCode ?? 'connecting';
+      const toLineName = nextInterchange.transfer
+        ? formatMetroLineName(
+            nextInterchange.transfer.toLineCode,
+            nextInterchange.transfer.toLineId,
+          )
+        : 'connecting line';
+      const platPart = nextInterchange.transfer?.toPlatformLabel
+        ? ` → ${nextInterchange.transfer.toPlatformLabel}`
+        : '';
       newAlerts.push({
         key,
         kind: 'APPROACHING_INTERCHANGE',
         title: `Next stop is interchange: ${nextInterchange.stationName}`,
-        message: `Prepare to alight and transfer to ${toLine} Line.`,
+        message: `Change at ${nextInterchange.stationName}${platPart} (${toLineName}).`,
       });
     }
   }

@@ -13,6 +13,7 @@ const USER_DATABASE_NAME = 'delhi_transit.db';
 const META_ACTIVE_SNAPSHOT_KEY = 'active_transit_snapshot_name';
 const META_ACTIVE_SNAPSHOT_DIR_KEY = 'active_transit_snapshot_dir';
 const META_PREVIOUS_SNAPSHOT_KEY = 'previous_transit_snapshot_name';
+const META_BUNDLED_SUPPRESSED_KEY = 'bundled_snapshot_user_removed';
 
 export interface DatabaseStatus {
   initialized: boolean;
@@ -126,6 +127,22 @@ async function getAppMetaValue(
   return row ? row.value : null;
 }
 
+export async function hasActiveSnapshotPointer(
+  db?: SQLite.SQLiteDatabase,
+): Promise<boolean> {
+  const targetDb = db ?? (await getDatabase());
+  const activeName = await getAppMetaValue(targetDb, META_ACTIVE_SNAPSHOT_KEY);
+  return typeof activeName === 'string' && activeName.length > 0;
+}
+
+export async function isBundledBootstrapSuppressed(
+  db?: SQLite.SQLiteDatabase,
+): Promise<boolean> {
+  const targetDb = db ?? (await getDatabase());
+  const flag = await getAppMetaValue(targetDb, META_BUNDLED_SUPPRESSED_KEY);
+  return flag === '1';
+}
+
 async function validateSnapshotDatabase(
   db: SQLite.SQLiteDatabase,
 ): Promise<SnapshotMetadata> {
@@ -188,7 +205,18 @@ export async function getActiveSnapshotHandle(): Promise<SnapshotHandle | null> 
   }
 
   const userDb = await getDatabase();
-  const activeName = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_KEY);
+  let activeName = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_KEY);
+  if (!activeName) {
+    try {
+      const { ensureBundledSnapshotInstalled } = await import(
+        '@/services/storage/bundledSnapshotBootstrap'
+      );
+      await ensureBundledSnapshotInstalled();
+      activeName = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_KEY);
+    } catch {
+      // Never block app launch if bundled bootstrap fails cleanly.
+    }
+  }
   if (!activeName) {
     return null;
   }
@@ -332,6 +360,11 @@ export async function installSnapshotAtomically(
         META_ACTIVE_SNAPSHOT_DIR_KEY,
       );
     }
+
+    await userDb.runAsync(
+      'DELETE FROM app_meta WHERE key = ?;',
+      META_BUNDLED_SUPPRESSED_KEY,
+    );
   });
 
   // Invalidate cached handle so the next query opens the newly activated snapshot.
@@ -360,6 +393,11 @@ export async function removeActiveSnapshot(): Promise<void> {
       'DELETE FROM app_meta WHERE key IN (?, ?);',
       META_ACTIVE_SNAPSHOT_KEY,
       META_ACTIVE_SNAPSHOT_DIR_KEY,
+    );
+    await userDb.runAsync(
+      'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?);',
+      META_BUNDLED_SUPPRESSED_KEY,
+      '1',
     );
   });
 

@@ -27,6 +27,11 @@ import {
   buildDirectionsUrl,
   type ExternalTravelMode,
 } from '@/services/stations/lastMile';
+import { resolveBoardingPlatform } from '@/services/stations/platformResolver';
+import {
+  formatGateLandmark,
+  formatMetroLineName,
+} from '@/services/stations/textFormatters';
 import { formatScheduleTimeHHMM } from '@/services/stations/timeFormatter';
 import { subscribeToSnapshotChanges } from '@/services/storage/database';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
@@ -270,9 +275,7 @@ export function StationDetailsView() {
   const parkingStatusLabel =
     details?.facility?.hasParking === true
       ? 'Available'
-      : details?.facility?.hasParking === false
-        ? 'Not available'
-        : 'Not available';
+      : 'Not available';
 
   return (
     <SafeAreaView
@@ -638,7 +641,9 @@ export function StationDetailsView() {
                                   </View>
 
                                   <AppText variant="caption" tone="secondary">
-                                    {gate.landmark ?? 'No landmark recorded'}
+                                    {gate.landmark
+                                      ? formatGateLandmark(gate.landmark)
+                                      : 'No landmark recorded'}
                                   </AppText>
                                 </View>
                                 <Divider />
@@ -716,35 +721,55 @@ export function StationDetailsView() {
                   ) : (
                     <View>
                       <Divider />
-                      {filteredTimings.map((tm) => (
-                        <View key={tm.timingId}>
-                          <View style={styles.timingRow}>
-                            <View style={styles.timingLeft}>
-                              <StationLineBadges
-                                lineIds={[tm.lineId]}
-                                lineCodes={[tm.lineCode]}
-                                compact
-                              />
-                              <AppText
-                                variant="bodyMedium"
-                                tone="primary"
-                                numberOfLines={1}
-                              >
-                                {`Towards ${tm.directionHeadsign}`}
-                              </AppText>
+                      {filteredTimings.map((tm) => {
+                        const platform = resolveBoardingPlatform(
+                          details.platforms ?? [],
+                          details.station.stationId,
+                          tm.lineId,
+                          tm.directionHeadsign,
+                        );
+                        return (
+                          <View key={tm.timingId}>
+                            <View style={styles.timingRow}>
+                              <View style={styles.timingLeft}>
+                                <View style={styles.timingMetaRow}>
+                                  <StationLineBadges
+                                    lineIds={[tm.lineId]}
+                                    lineCodes={[tm.lineCode]}
+                                    compact
+                                  />
+                                  {platform ? (
+                                    <AppText
+                                      variant="caption"
+                                      tone="secondary"
+                                      tabular
+                                      style={{ fontWeight: '600' }}
+                                    >
+                                      {platform.platformLabel}
+                                    </AppText>
+                                  ) : null}
+                                </View>
+                                <AppText
+                                  variant="bodyMedium"
+                                  tone="primary"
+                                  numberOfLines={1}
+                                >
+                                  {`Towards ${tm.directionHeadsign}`}
+                                </AppText>
+                              </View>
+                              <View style={styles.timingRight}>
+                                <AppText variant="caption" tone="primary" tabular>
+                                  {`First ${formatScheduleTimeHHMM(tm.firstTrainTime)}`}
+                                </AppText>
+                                <AppText variant="caption" tone="secondary" tabular>
+                                  {`Last ${formatScheduleTimeHHMM(tm.lastTrainTime)}`}
+                                </AppText>
+                              </View>
                             </View>
-                            <View style={styles.timingRight}>
-                              <AppText variant="caption" tone="primary" tabular>
-                                {`First ${formatScheduleTimeHHMM(tm.firstTrainTime)}`}
-                              </AppText>
-                              <AppText variant="caption" tone="secondary" tabular>
-                                {`Last ${formatScheduleTimeHHMM(tm.lastTrainTime)}`}
-                              </AppText>
-                            </View>
+                            <Divider />
                           </View>
-                          <Divider />
-                        </View>
-                      ))}
+                        );
+                      })}
                       <AppText
                         variant="caption"
                         tone="tertiary"
@@ -776,7 +801,7 @@ export function StationDetailsView() {
                         >
                           <View style={styles.kvRow}>
                             <AppText variant="bodyMedium" tone="primary">
-                              {`${xfer.fromLineCode} ↔ ${xfer.toLineCode}`}
+                              {`${formatMetroLineName(xfer.fromLineCode)} ↔ ${formatMetroLineName(xfer.toLineCode)}`}
                             </AppText>
                             <AppText variant="caption" tone="secondary" tabular>
                               {`~${Math.max(1, Math.round(xfer.durationSec / 60))} min${
@@ -835,42 +860,6 @@ export function StationDetailsView() {
                     </View>
                     <Divider />
 
-                    <View style={styles.kvRow}>
-                      <AppText variant="bodyMedium" tone="primary">
-                        Car spaces
-                      </AppText>
-                      <AppText variant="caption" tone="secondary" tabular>
-                        {structuredFacilities.parkingCapacities.car !== null
-                          ? String(structuredFacilities.parkingCapacities.car)
-                          : 'Not available'}
-                      </AppText>
-                    </View>
-                    <Divider />
-
-                    <View style={styles.kvRow}>
-                      <AppText variant="bodyMedium" tone="primary">
-                        Two-wheeler spaces
-                      </AppText>
-                      <AppText variant="caption" tone="secondary" tabular>
-                        {structuredFacilities.parkingCapacities.motorcycle !== null
-                          ? String(structuredFacilities.parkingCapacities.motorcycle)
-                          : 'Not available'}
-                      </AppText>
-                    </View>
-                    <Divider />
-
-                    <View style={styles.kvRow}>
-                      <AppText variant="bodyMedium" tone="primary">
-                        Cycle spaces
-                      </AppText>
-                      <AppText variant="caption" tone="secondary" tabular>
-                        {structuredFacilities.parkingCapacities.cycle !== null
-                          ? String(structuredFacilities.parkingCapacities.cycle)
-                          : 'Not available'}
-                      </AppText>
-                    </View>
-                    <Divider />
-
                     {structuredFacilities.parkingGateLocation ? (
                       <>
                         <View style={styles.kvRow}>
@@ -878,7 +867,7 @@ export function StationDetailsView() {
                             Parking entrance
                           </AppText>
                           <AppText variant="caption" tone="secondary">
-                            {structuredFacilities.parkingGateLocation}
+                            {formatGateLandmark(structuredFacilities.parkingGateLocation)}
                           </AppText>
                         </View>
                         <Divider />
@@ -1034,6 +1023,11 @@ const styles = StyleSheet.create({
   timingLeft: {
     flex: 1,
     gap: 4,
+  },
+  timingMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   timingRight: {
     alignItems: 'flex-end',

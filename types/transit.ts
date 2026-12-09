@@ -54,6 +54,7 @@ export interface RouteLineSegmentItem {
   lineId: MetroLineTokenId;
   lineName: string;
   directionLabel: string;
+  platformLabel?: string | null;
   fromStation: string;
   toStation: string;
   stopsLabel: string;
@@ -65,6 +66,7 @@ export interface RouteInterchangeItem {
   id: string;
   stationName: string;
   walkNote: string;
+  transferDetail?: string | null;
 }
 
 export type RouteTimelineStep = RouteLineSegmentItem | RouteInterchangeItem;
