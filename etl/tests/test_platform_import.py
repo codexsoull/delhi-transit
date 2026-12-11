@@ -88,12 +88,12 @@ class TestStationPlatformImportAndOverlay(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def test_checked_in_empty_platform_overlay_is_valid(self) -> None:
+    def test_checked_in_platform_overlay_is_valid(self) -> None:
         repo_overlay = Path("etl/overlays/data/dmrc_station_platforms.json")
         overlay = load_station_platform_overlay(repo_overlay)
         self.assertEqual(overlay.metadata.overlay_id, "dmrc_station_platforms")
-        self.assertEqual(overlay.metadata.verification_status, "unverified")
-        self.assertEqual(len(overlay.entries), 0)
+        self.assertEqual(overlay.metadata.verification_status, "verified")
+        self.assertEqual(len(overlay.entries), 691)
 
     def test_import_csv_normalizes_headsigns_and_builds_valid_overlay(self) -> None:
         csv_path = self.tmp_dir / "platforms.csv"
