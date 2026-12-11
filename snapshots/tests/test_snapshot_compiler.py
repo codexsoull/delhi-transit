@@ -21,6 +21,7 @@ from snapshots.compiler import compile_sqlite_snapshot
 from snapshots.models import (
     SNAPSHOT_SCHEMA_VERSION,
     SnapshotAliasRecord,
+    SnapshotAmenityRecord,
     SnapshotBuildError,
     SnapshotFacilityRecord,
     SnapshotGateRecord,
@@ -229,7 +230,7 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
             station_facilities=facilities,
         )
         self.assertEqual(manifest.schema_version, SNAPSHOT_SCHEMA_VERSION)
-        self.assertEqual(manifest.schema_version, "1.2.0")
+        self.assertEqual(manifest.schema_version, "1.3.0")
         self.assertEqual(manifest.table_counts["station_aliases"], 1)
         self.assertEqual(manifest.table_counts["station_gates"], 2)
         self.assertEqual(manifest.table_counts["station_facilities"], 1)
@@ -281,7 +282,7 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
             output_manifest_path=manifest_path,
             station_timings=timings,
         )
-        self.assertEqual(manifest.schema_version, "1.2.0")
+        self.assertEqual(manifest.schema_version, "1.3.0")
         self.assertEqual(manifest.table_counts["station_timings"], 1)
 
         report = verify_sqlite_snapshot(sqlite_path, manifest_path)
@@ -333,7 +334,7 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
             output_manifest_path=manifest_path,
             station_platforms=platforms,
         )
-        self.assertEqual(manifest.schema_version, "1.2.0")
+        self.assertEqual(manifest.schema_version, "1.3.0")
         self.assertEqual(manifest.table_counts["station_platforms"], 1)
 
         report = verify_sqlite_snapshot(sqlite_path, manifest_path)
@@ -355,6 +356,54 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
                 graph,
                 self.tmp_dir / "bad_platforms_fk.sqlite",
                 station_platforms=bad_platform,
+            )
+
+    def test_schema_v1_3_station_amenities_and_fk_rejection(self) -> None:
+        graph = _make_synthetic_graph()
+        station_ids = sorted(graph.station_nodes.keys())
+        stn_a = station_ids[0]
+
+        sqlite_path = self.tmp_dir / "v1_3_with_amenities.sqlite"
+        manifest_path = self.tmp_dir / "v1_3_with_amenities.manifest.json"
+        amenities = (
+            SnapshotAmenityRecord(
+                station_id=stn_a,
+                has_food_court=True,
+                has_snack_shops=True,
+                has_washroom=True,
+                has_atm=None,
+                has_lift=True,
+                retail_hub_name="Synth Plaza",
+                area_access="unpaid",
+                source_attribution="OpenStreetMap contributors (ODbL)",
+                last_verified_date="2026-12-11",
+            ),
+        )
+        manifest = compile_sqlite_snapshot(
+            graph,
+            sqlite_path,
+            output_manifest_path=manifest_path,
+            station_amenities=amenities,
+        )
+        self.assertEqual(manifest.schema_version, "1.3.0")
+        self.assertEqual(manifest.table_counts["station_amenities"], 1)
+
+        report = verify_sqlite_snapshot(sqlite_path, manifest_path)
+        self.assertTrue(report.is_valid, f"Unexpected errors: {report.errors}")
+        self.assertEqual(report.table_counts["station_amenities"], 1)
+
+        bad_amenities = (
+            SnapshotAmenityRecord(
+                station_id="SYNTH_UNKNOWN_STN",
+                has_food_court=True,
+                source_attribution="OpenStreetMap contributors (ODbL)",
+            ),
+        )
+        with self.assertRaises(SnapshotBuildError):
+            compile_sqlite_snapshot(
+                graph,
+                self.tmp_dir / "bad_amenities_fk.sqlite",
+                station_amenities=bad_amenities,
             )
 
 

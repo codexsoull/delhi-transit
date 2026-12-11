@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   AlternativeRouteCard,
+  BuyTicketSheet,
   JourneySummary,
   RouteHeader,
   RoutePreferenceSelector,
@@ -24,6 +25,7 @@ import {
   toSmartSortMode,
 } from '@/features/route-results/routeMapper';
 import { useTheme } from '@/hooks/useTheme';
+import { resolveDefaultDayType } from '@/services/fares/engine';
 import {
   evaluateSmartRoutes,
   sortEvaluatedRoutes,
@@ -85,10 +87,10 @@ function getTodayIsoAndDayType(): {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
-  const dayType: DayType = now.getDay() === 0 ? 'SUNDAY_HOLIDAY' : 'WEEKDAY';
+  const travelDateIso = `${year}-${month}-${day}`;
   return {
-    travelDateIso: `${year}-${month}-${day}`,
-    dayType,
+    travelDateIso,
+    dayType: resolveDefaultDayType(travelDateIso),
   };
 }
 
@@ -125,6 +127,7 @@ export function RouteResultsView() {
     () => getTodayIsoAndDayType().dayType,
   );
   const [farePanelOpen, setFarePanelOpen] = useState(false);
+  const [ticketSheetOpen, setTicketSheetOpen] = useState(false);
   const [journeyStarted, setJourneyStarted] = useState(false);
   const [isBookmarked, setIsBookmarked] = useState(false);
 
@@ -537,6 +540,7 @@ export function RouteResultsView() {
                       ? `${activeRoute.fareLabel} · ${paymentMethod === 'SMART_CARD' ? 'Card' : 'Token'}`
                       : activeRoute.fareLabel
                   }
+                  fareBreakdownLabel={activeRoute.fareBreakdownLabel}
                   stopsLabel={activeRoute.stopsLabel}
                   changesLabel={activeRoute.changesLabel}
                   walkDistanceLabel={activeRoute.walkDistanceLabel}
@@ -652,6 +656,16 @@ export function RouteResultsView() {
                     <AppText variant="caption" tone="tertiary">
                       Calculated on shortest route between these stations.
                     </AppText>
+                    {activeRoute.fareBreakdownLabel ? (
+                      <AppText variant="caption" tone="secondary" tabular>
+                        {activeRoute.fareBreakdownLabel}
+                      </AppText>
+                    ) : null}
+                    {activeRoute.fareOperatorNote ? (
+                      <AppText variant="caption" tone="secondary">
+                        {activeRoute.fareOperatorNote}
+                      </AppText>
+                    ) : null}
                   </View>
                 ) : null}
               </View>
@@ -784,6 +798,26 @@ export function RouteResultsView() {
                 : 'Start Live Guidance'
             }
             onPress={handleStartJourney}
+            secondaryLabel="Buy QR Ticket"
+            onSecondaryPress={() => setTicketSheetOpen(true)}
+          />
+        ) : null}
+
+        {activeRoute ? (
+          <BuyTicketSheet
+            visible={ticketSheetOpen}
+            onClose={() => setTicketSheetOpen(false)}
+            originLabel={activeRoute.originLabel}
+            destinationLabel={activeRoute.destinationLabel}
+            lineNames={activeRoute.steps
+              .filter(
+                (step): step is Extract<typeof step, { type: 'line' }> =>
+                  step.type === 'line',
+              )
+              .map((step) => step.lineName)}
+            fareLabel={activeRoute.fareLabel}
+            fareBreakdownLabel={activeRoute.fareBreakdownLabel}
+            includesNmrc={activeRoute.includesNmrc}
           />
         ) : null}
       </View>

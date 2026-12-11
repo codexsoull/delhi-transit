@@ -95,6 +95,30 @@ class StationPlatformOverlay:
 
 
 @dataclass(frozen=True)
+class StationAmenityOverlayEntry:
+    """Validated station food-court, retail, and amenity record (ODbL / curated)."""
+
+    station_id: str
+    has_food_court: bool | None = None
+    has_snack_shops: bool | None = None
+    has_washroom: bool | None = None
+    has_atm: bool | None = None
+    has_lift: bool | None = None
+    retail_hub_name: str | None = None
+    area_access: str = "unknown"
+    source_attribution: str = "OpenStreetMap contributors (ODbL)"
+    last_verified_date: str | None = None
+
+
+@dataclass(frozen=True)
+class StationAmenityOverlay:
+    """Validated collection of station amenity & food-court entries."""
+
+    metadata: StationPlatformOverlayMetadata
+    entries: tuple[StationAmenityOverlayEntry, ...]
+
+
+@dataclass(frozen=True)
 class OverlayApplyReport:
     """Deterministic audit report produced when applying an interchange overlay to a TransitGraph."""
 

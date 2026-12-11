@@ -1,6 +1,7 @@
 import { getActiveSnapshotHandle } from '@/services/storage/database';
 import {
   normalizeSearchQuery,
+  type AmenityAreaAccess,
   type BoardingNodeRecord,
   type DayType,
   type EdgeType,
@@ -13,6 +14,7 @@ import {
   type PlatformVerificationStatus,
   type SnapshotMetadata,
   type StationAliasRecord,
+  type StationAmenityRecord,
   type StationDetailsRecord,
   type StationFacilityRecord,
   type StationGateRecord,
@@ -154,6 +156,19 @@ interface StationPlatformRow {
   verification_status: PlatformVerificationStatus;
 }
 
+interface StationAmenityRow {
+  station_id: string;
+  has_food_court: number | null;
+  has_snack_shops: number | null;
+  has_washroom: number | null;
+  has_atm: number | null;
+  has_lift: number | null;
+  retail_hub_name: string | null;
+  area_access: AmenityAreaAccess;
+  source_attribution: string;
+  last_verified_date: string | null;
+}
+
 interface LandmarkStationRow extends StationRow {
   gate_name: string;
   landmark: string;
@@ -204,6 +219,31 @@ function mapStationPlatformRow(row: StationPlatformRow): StationPlatformRecord {
     notes: row.notes,
     verificationStatus:
       row.verification_status === 'verified' ? 'verified' : 'unverified',
+  };
+}
+
+function intToOptionalBool(value: number | null): boolean | null {
+  if (value === null || value === undefined) return null;
+  return value === 1;
+}
+
+function mapStationAmenityRow(row: StationAmenityRow): StationAmenityRecord {
+  const access = row.area_access;
+  const normalizedAccess: AmenityAreaAccess =
+    access === 'paid' || access === 'unpaid' || access === 'both'
+      ? access
+      : 'unknown';
+  return {
+    stationId: row.station_id,
+    hasFoodCourt: intToOptionalBool(row.has_food_court),
+    hasSnackShops: intToOptionalBool(row.has_snack_shops),
+    hasWashroom: intToOptionalBool(row.has_washroom),
+    hasAtm: intToOptionalBool(row.has_atm),
+    hasLift: intToOptionalBool(row.has_lift),
+    retailHubName: row.retail_hub_name,
+    areaAccess: normalizedAccess,
+    sourceAttribution: row.source_attribution,
+    lastVerifiedDate: row.last_verified_date,
   };
 }
 
@@ -595,6 +635,58 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
     return rows.map(mapStationPlatformRow);
   }
 
+  async getStationAmenities(
+    stationId: string,
+  ): Promise<StationAmenityRecord | null> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return null;
+    }
+
+    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_amenities';",
+    );
+    if (!tableExists) {
+      return null;
+    }
+
+    const row = await handle.db.getFirstAsync<StationAmenityRow>(
+      `SELECT station_id, has_food_court, has_snack_shops,
+              has_washroom, has_atm, has_lift,
+              retail_hub_name, area_access,
+              source_attribution, last_verified_date
+       FROM station_amenities
+       WHERE station_id = ?
+       LIMIT 1;`,
+      stationId,
+    );
+    return row ? mapStationAmenityRow(row) : null;
+  }
+
+  async listAllStationAmenities(): Promise<StationAmenityRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_amenities';",
+    );
+    if (!tableExists) {
+      return [];
+    }
+
+    const rows = await handle.db.getAllAsync<StationAmenityRow>(
+      `SELECT station_id, has_food_court, has_snack_shops,
+              has_washroom, has_atm, has_lift,
+              retail_hub_name, area_access,
+              source_attribution, last_verified_date
+       FROM station_amenities
+       ORDER BY station_id ASC;`,
+    );
+    return rows.map(mapStationAmenityRow);
+  }
+
   async getStationDetails(
     stationId: string,
   ): Promise<StationDetailsRecord | null> {
@@ -603,13 +695,15 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return null;
     }
 
-    const [boardingNodes, gates, facility, timings, platforms] = await Promise.all([
-      this.getBoardingNodesByStation(stationId),
-      this.getStationGates(stationId),
-      this.getStationFacility(stationId),
-      this.getStationTimings(stationId),
-      this.getStationPlatforms(stationId),
-    ]);
+    const [boardingNodes, gates, facility, timings, platforms, amenities] =
+      await Promise.all([
+        this.getBoardingNodesByStation(stationId),
+        this.getStationGates(stationId),
+        this.getStationFacility(stationId),
+        this.getStationTimings(stationId),
+        this.getStationPlatforms(stationId),
+        this.getStationAmenities(stationId),
+      ]);
 
     return {
       station,
@@ -618,6 +712,7 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       facility,
       timings,
       platforms,
+      amenities,
     };
   }
 

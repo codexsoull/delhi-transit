@@ -22,6 +22,42 @@ const EXCLUDED_FROM_GENERAL_SLABS: ReadonlySet<string> = new Set([
   'DMRC_ORANGE',
 ]);
 
+const INDIAN_NATIONAL_HOLIDAY_MONTH_DAYS: ReadonlySet<string> = new Set([
+  '01-26',
+  '08-15',
+  '10-02',
+]);
+
+/**
+ * Returns true on Indian National Holidays (26 Jan, 15 Aug, 2 Oct) when
+ * DMRC and NMRC apply Sunday / National Holiday tariff slabs.
+ */
+export function isIndianNationalHoliday(travelDateIso: string): boolean {
+  const match = /^\d{4}-(\d{2}-\d{2})$/.exec(travelDateIso.trim());
+  if (!match) return false;
+  return INDIAN_NATIONAL_HOLIDAY_MONTH_DAYS.has(match[1]!);
+}
+
+/**
+ * Resolves the default tariff DayType (SUNDAY_HOLIDAY on Sundays or National
+ * Holidays, otherwise WEEKDAY) from an ISO-8601 calendar date.
+ */
+export function resolveDefaultDayType(travelDateIso: string): DayType {
+  if (isIndianNationalHoliday(travelDateIso)) {
+    return 'SUNDAY_HOLIDAY';
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(travelDateIso.trim());
+  if (match) {
+    const utcDay = new Date(
+      Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+    ).getUTCDay();
+    if (utcDay === 0) {
+      return 'SUNDAY_HOLIDAY';
+    }
+  }
+  return 'WEEKDAY';
+}
+
 /**
  * Parses an exact decimal string (e.g. "40.00", "10.5", "2000") into a scaled
  * integer `BigInt` without ever passing through IEEE-754 floating point.
@@ -384,7 +420,8 @@ export function calculateRouteFare(
   rules: readonly FareRuleRecord[],
   request: FareRequest,
 ): FareCalculationResult {
-  const dayType: DayType = request.dayType ?? 'WEEKDAY';
+  const dayType: DayType =
+    request.dayType ?? resolveDefaultDayType(request.travelDateIso);
   const paymentMethod: PaymentMethod = request.paymentMethod ?? 'TOKEN';
   const isOffPeak = request.isOffPeak ?? false;
 

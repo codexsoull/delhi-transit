@@ -211,8 +211,14 @@ export function StationDetailsView() {
     if (structuredFacilities.structureType) {
       parts.push(structuredFacilities.structureType);
     }
-    if (structuredFacilities.hasWashroom === true) parts.push('Washroom');
+    if (
+      structuredFacilities.hasWashroom === true ||
+      details.amenities?.hasWashroom === true
+    ) {
+      parts.push('Washroom');
+    }
     if (details.facility?.hasParking === true) parts.push('Parking');
+    if (details.amenities?.hasFoodCourt === true) parts.push('Food court');
     return parts.length > 0 ? parts.join(' · ') : null;
   }, [details, structuredFacilities]);
 
@@ -817,6 +823,67 @@ export function StationDetailsView() {
                     </View>
                   ) : null}
 
+                  {details?.amenities &&
+                  (details.amenities.retailHubName ||
+                    details.amenities.hasFoodCourt === true ||
+                    details.amenities.hasSnackShops === true) ? (
+                    <View style={{ marginBottom: 8 }}>
+                      <AppText
+                        variant="label"
+                        tone="tertiary"
+                        style={styles.infoEyebrow}
+                      >
+                        FOOD & SHOPS
+                      </AppText>
+                      <Divider />
+                      {details.amenities.retailHubName ? (
+                        <>
+                          <View style={styles.kvRow}>
+                            <AppText variant="bodyMedium" tone="primary">
+                              Retail hub
+                            </AppText>
+                            <AppText variant="caption" tone="secondary">
+                              {details.amenities.retailHubName}
+                            </AppText>
+                          </View>
+                          <Divider />
+                        </>
+                      ) : null}
+                      {details.amenities.hasFoodCourt === true ? (
+                        <>
+                          <View style={styles.kvRow}>
+                            <AppText variant="bodyMedium" tone="primary">
+                              Food court
+                            </AppText>
+                            <AppText variant="caption" tone="secondary">
+                              {details.amenities.areaAccess === 'paid'
+                                ? 'Available · Paid area'
+                                : details.amenities.areaAccess === 'unpaid'
+                                  ? 'Available · Unpaid area'
+                                  : details.amenities.areaAccess === 'both'
+                                    ? 'Available · Paid & unpaid'
+                                    : 'Available'}
+                            </AppText>
+                          </View>
+                          <Divider />
+                        </>
+                      ) : null}
+                      {details.amenities.hasSnackShops === true ? (
+                        <>
+                          <View style={styles.kvRow}>
+                            <AppText variant="bodyMedium" tone="primary">
+                              Snack shops
+                            </AppText>
+                            <AppText variant="caption" tone="secondary">
+                              Available
+                            </AppText>
+                          </View>
+                          <Divider />
+                        </>
+                      ) : null}
+                    </View>
+                  ) : null}
+
                   <View>
                     <AppText
                       variant="label"
@@ -840,15 +907,48 @@ export function StationDetailsView() {
                       </>
                     ) : null}
 
-                    <View style={styles.kvRow}>
-                      <AppText variant="bodyMedium" tone="primary">
-                        Washrooms
-                      </AppText>
-                      <AppText variant="caption" tone="secondary">
-                        {structuredFacilities.washroomLabel ?? 'Not available'}
-                      </AppText>
-                    </View>
-                    <Divider />
+                    {structuredFacilities.hasWashroom === true ||
+                    details?.amenities?.hasWashroom === true ? (
+                      <>
+                        <View style={styles.kvRow}>
+                          <AppText variant="bodyMedium" tone="primary">
+                            Washrooms
+                          </AppText>
+                          <AppText variant="caption" tone="secondary">
+                            {structuredFacilities.washroomLabel ?? 'Available'}
+                          </AppText>
+                        </View>
+                        <Divider />
+                      </>
+                    ) : null}
+
+                    {details?.amenities?.hasAtm === true ? (
+                      <>
+                        <View style={styles.kvRow}>
+                          <AppText variant="bodyMedium" tone="primary">
+                            ATM
+                          </AppText>
+                          <AppText variant="caption" tone="secondary">
+                            Available
+                          </AppText>
+                        </View>
+                        <Divider />
+                      </>
+                    ) : null}
+
+                    {details?.amenities?.hasLift === true ? (
+                      <>
+                        <View style={styles.kvRow}>
+                          <AppText variant="bodyMedium" tone="primary">
+                            Lift / Elevator
+                          </AppText>
+                          <AppText variant="caption" tone="secondary">
+                            Available
+                          </AppText>
+                        </View>
+                        <Divider />
+                      </>
+                    ) : null}
 
                     <View style={styles.kvRow}>
                       <AppText variant="bodyMedium" tone="primary">

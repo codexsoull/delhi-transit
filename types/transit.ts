@@ -82,6 +82,9 @@ export interface RouteOptionViewModel {
   destinationLabel: string;
   durationLabel: string;
   fareLabel: string;
+  fareBreakdownLabel?: string | null;
+  fareOperatorNote?: string | null;
+  includesNmrc?: boolean;
   stopsLabel: string;
   changesLabel: string;
   walkDistanceLabel?: string | null;

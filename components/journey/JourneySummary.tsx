@@ -13,6 +13,7 @@ export interface JourneySummaryProps {
   durationLabel: string;
   fareLabel: string;
   farePillLabel?: string | null;
+  fareBreakdownLabel?: string | null;
   stopsLabel: string;
   changesLabel: string;
   walkDistanceLabel?: string | null;
@@ -31,6 +32,7 @@ export function JourneySummary({
   durationLabel,
   fareLabel,
   farePillLabel,
+  fareBreakdownLabel,
   stopsLabel,
   changesLabel,
   walkDistanceLabel,
@@ -71,6 +73,11 @@ export function JourneySummary({
           <AppText variant="caption" tone="secondary" tabular>
             {metaParts.join(' · ')}
           </AppText>
+          {fareBreakdownLabel ? (
+            <AppText variant="caption" tone="tertiary" tabular style={{ marginTop: 2 }}>
+              {fareBreakdownLabel}
+            </AppText>
+          ) : null}
           {isRecommended && recommendationReason ? (
             <AppText variant="caption" tone="tertiary" style={{ marginTop: 2 }}>
               {recommendationReason}

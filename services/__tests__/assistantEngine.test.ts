@@ -24,6 +24,7 @@ import {
   type OfflineStationRecord,
   type OfflineTransitGraph,
   type StationAliasRecord,
+  type StationAmenityRecord,
   type StationFacilityRecord,
   type StationGateRecord,
   type StationPlatformRecord,
@@ -136,6 +137,20 @@ function createSynthProvider(): AssistantDataProvider {
     { stationId: 'SYNTH_A', lineId: 'SYNTH_YELLOW', directionHeadsign: 'Synth Terminal', platformCode: '1', platformLabel: 'Platform 1', notes: null, verificationStatus: 'verified' },
     { stationId: 'SYNTH_B', lineId: 'SYNTH_YELLOW', directionHeadsign: 'Synth Terminal', platformCode: '2', platformLabel: 'Platform 2', notes: 'Upper concourse', verificationStatus: 'verified' },
   ];
+  const amenities: StationAmenityRecord[] = [
+    {
+      stationId: 'SYNTH_B',
+      hasFoodCourt: true,
+      hasSnackShops: true,
+      hasWashroom: true,
+      hasAtm: true,
+      hasLift: true,
+      retailHubName: 'Synth Epicuria Plaza',
+      areaAccess: 'unpaid',
+      sourceAttribution: 'OpenStreetMap contributors (ODbL)',
+      lastVerifiedDate: '2026-12-11',
+    },
+  ];
 
   return {
     graph: buildGraph(stations, nodes, edges),
@@ -145,6 +160,7 @@ function createSynthProvider(): AssistantDataProvider {
     gates,
     facilities,
     platforms,
+    amenities,
     async getStationTimings(stationId: string) {
       return timings.filter((t) => t.stationId === stationId);
     },
@@ -293,6 +309,33 @@ registerTest('Offline assistant engine computes grounded route, avoid-line detou
   assert(facResp.summaryText.includes('Gate 2'), 'includes parking entrance');
   assert(!facResp.summaryText.includes('40 Car'), 'numeric slot counts omitted from parking summary');
   assert(facResp.summaryText.includes('Underground'), 'surfaces station structure type');
+
+  const foodListResp = await answerAssistantQuery(
+    'Which stations have a food court?',
+    provider,
+  );
+  assertEqual(foodListResp.intent, 'FACILITIES', 'network food query classified as FACILITIES');
+  assert(
+    foodListResp.summaryText.includes('Synth Central (Synth Epicuria Plaza)'),
+    'lists verified food court station and retail hub',
+  );
+
+  const foodStationResp = await answerAssistantQuery(
+    'Does Synth Central have food courts?',
+    provider,
+  );
+  assertEqual(foodStationResp.intent, 'FACILITIES', 'station food query classified as FACILITIES');
+  assert(foodStationResp.summaryText.includes('Synth Epicuria Plaza'), 'surfaces station retail hub');
+  assert(foodStationResp.summaryText.includes('Unpaid area'), 'surfaces area access honestly');
+
+  const foodMissingResp = await answerAssistantQuery(
+    'Food near Synth Alpha',
+    provider,
+  );
+  assert(
+    foodMissingResp.summaryText.includes('not yet verified'),
+    'missing station food data answered honestly',
+  );
 
   const nearbyResp = await answerAssistantQuery(
     'Nearest metro station near me',

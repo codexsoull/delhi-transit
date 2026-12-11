@@ -440,14 +440,14 @@ export function parseAssistantIntent(
     };
   }
 
-  // Facilities / parking / washroom
+  // Facilities / parking / washroom / food courts / snacks / ATM / lift
   if (
-    /\b(parking|park|toilet|toilets|washroom|washrooms|restroom|elevated|underground|facility|facilities|amenities|cycle|motorcycle|two\s*wheeler)\b/.test(
+    /\b(parking|park|toilet|toilets|washroom|washrooms|restroom|elevated|underground|facility|facilities|amenities|cycle|motorcycle|two\s*wheeler|food\s*court|food\s*courts|food|snack|snacks|cafe|eat|eating|atm|atms|lift|lifts|elevator|elevators)\b/.test(
       lower,
     )
   ) {
     const stationQuery = extractStationAfterKeywords(query, [
-      /\b(does|is|are|have|has|any|parking|park|toilet|toilets|washroom|washrooms|restroom|elevated|underground|facility|facilities|amenities|available|at|in|for)\b/gi,
+      /\b(does|is|are|have|has|any|which|what|where|stations?|parking|park|toilet|toilets|washroom|washrooms|restroom|elevated|underground|facility|facilities|amenities|food\s*courts?|food|snacks?|cafes?|eat|eating|atms?|lifts?|elevators?|metro|available|near|at|in|for|with)\b/gi,
     ]);
     return {
       kind: 'FACILITIES',

@@ -72,6 +72,21 @@ function formatChangesLabel(totalChanges: number): string {
   return totalChanges === 1 ? '1 change' : `${totalChanges} changes`;
 }
 
+function formatOperatorDisplayName(
+  operatorId: string,
+  lineIds: readonly string[],
+): string {
+  if (operatorId === 'RAPID_METRO') return 'Rapid Metro';
+  if (operatorId === 'NMRC') return 'NMRC Aqua';
+  if (
+    operatorId === 'DMRC' &&
+    lineIds.some((lid) => lid === 'DMRC_AIRPORT' || lid === 'DMRC_ORANGE')
+  ) {
+    return 'Airport Express';
+  }
+  return operatorId;
+}
+
 function formatFareLabel(fare: FareCalculationResult): string {
   if (fare.status === 'CALCULATED' && fare.totalFarePaise !== null) {
     return formatPaiseForDisplay(fare.totalFarePaise, fare.currency);
@@ -80,6 +95,20 @@ function formatFareLabel(fare: FareCalculationResult): string {
     return 'Partial fare';
   }
   return 'Fare unavailable';
+}
+
+function formatFareBreakdownLabel(fare: FareCalculationResult): string | null {
+  if (fare.segments.length <= 1) {
+    return null;
+  }
+  const parts = fare.segments.map((seg) => {
+    const opName = formatOperatorDisplayName(seg.operatorId, seg.lineIds);
+    if (seg.status === 'CALCULATED' && seg.finalFarePaise !== null) {
+      return `${opName} ${formatPaiseForDisplay(seg.finalFarePaise, seg.currency)}`;
+    }
+    return `${opName} unavailable`;
+  });
+  return parts.join(' + ');
 }
 
 export interface RouteMapperMeta {
@@ -206,6 +235,14 @@ export function mapRouteResultToViewModel(
       ? `${Math.round(route.totalWalkDistanceM)} m transfer walk`
       : null;
 
+  const includesNmrc = route.legs.some(
+    (leg) => leg.operatorId === 'NMRC' || leg.lineId === 'NMRC_AQUA',
+  );
+  const fareBreakdownLabel = formatFareBreakdownLabel(fare);
+  const fareOperatorNote = includesNmrc
+    ? 'DMRC Smart Card is separate from NMRC QR / RuPay NCMC ticketing.'
+    : null;
+
   return {
     id: meta?.stableKey ?? `offline-route-${routeIndex}-${route.preference}`,
     isDevelopmentSample: false,
@@ -214,6 +251,9 @@ export function mapRouteResultToViewModel(
     destinationLabel,
     durationLabel: formatDurationMinutes(route.totalDurationSec),
     fareLabel: formatFareLabel(fare),
+    fareBreakdownLabel,
+    fareOperatorNote,
+    includesNmrc,
     stopsLabel: formatStopsLabel(route.totalStops),
     changesLabel: formatChangesLabel(totalChanges),
     walkDistanceLabel,

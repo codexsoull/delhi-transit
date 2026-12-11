@@ -156,16 +156,25 @@ export function AssistantView() {
     }
 
     try {
-      const [graph, fareRules, stations, aliases, gates, facilities, platforms] =
-        await Promise.all([
-          offlineTransitRepository.loadGraphSnapshot(),
-          offlineTransitRepository.getFareRules(),
-          offlineTransitRepository.listAllStations(),
-          offlineTransitRepository.listAllStationAliases(),
-          offlineTransitRepository.listAllStationGates(),
-          offlineTransitRepository.listAllStationFacilities(),
-          offlineTransitRepository.listAllStationPlatforms(),
-        ]);
+      const [
+        graph,
+        fareRules,
+        stations,
+        aliases,
+        gates,
+        facilities,
+        platforms,
+        amenities,
+      ] = await Promise.all([
+        offlineTransitRepository.loadGraphSnapshot(),
+        offlineTransitRepository.getFareRules(),
+        offlineTransitRepository.listAllStations(),
+        offlineTransitRepository.listAllStationAliases(),
+        offlineTransitRepository.listAllStationGates(),
+        offlineTransitRepository.listAllStationFacilities(),
+        offlineTransitRepository.listAllStationPlatforms(),
+        offlineTransitRepository.listAllStationAmenities(),
+      ]);
 
       setProvider({
         graph,
@@ -175,6 +184,7 @@ export function AssistantView() {
         gates,
         facilities,
         platforms,
+        amenities,
         getStationTimings: (stationId) =>
           offlineTransitRepository.getStationTimings(stationId),
       });

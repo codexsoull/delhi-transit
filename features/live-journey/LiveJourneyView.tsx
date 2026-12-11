@@ -22,6 +22,7 @@ import {
 import { getMetroLineToken, resolveMetroLineTokenId } from '@/constants/metroLines';
 import { toSmartSortMode } from '@/features/route-results/routeMapper';
 import { useTheme } from '@/hooks/useTheme';
+import { resolveDefaultDayType } from '@/services/fares/engine';
 import {
   buildLiveJourneyPlan,
   evaluateGpsJourneyProgress,
@@ -53,9 +54,10 @@ function getTodayDateAndDayType() {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
+  const travelDateIso = `${y}-${m}-${d}`;
   return {
-    travelDateIso: `${y}-${m}-${d}`,
-    dayType: now.getDay() === 0 ? ('SUNDAY_HOLIDAY' as const) : ('WEEKDAY' as const),
+    travelDateIso,
+    dayType: resolveDefaultDayType(travelDateIso),
   };
 }
 

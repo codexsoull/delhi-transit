@@ -16,10 +16,12 @@ from .schema import (
     REQUIRED_INDEXES,
     REQUIRED_INDEXES_V1_0,
     REQUIRED_INDEXES_V1_1,
+    REQUIRED_INDEXES_V1_2,
     REQUIRED_META_KEYS,
     REQUIRED_TABLES,
     REQUIRED_TABLES_V1_0,
     REQUIRED_TABLES_V1_1,
+    REQUIRED_TABLES_V1_2,
 )
 
 
@@ -135,6 +137,9 @@ def verify_sqlite_snapshot(
         elif schema_version == "1.1.0":
             req_tables = REQUIRED_TABLES_V1_1
             req_indexes = REQUIRED_INDEXES_V1_1
+        elif schema_version == "1.2.0":
+            req_tables = REQUIRED_TABLES_V1_2
+            req_indexes = REQUIRED_INDEXES_V1_2
         else:
             req_tables = REQUIRED_TABLES
             req_indexes = REQUIRED_INDEXES

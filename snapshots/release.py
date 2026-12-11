@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from etl.overlays.loader import (
     load_station_alias_overlay,
+    load_station_amenity_overlay,
     load_station_platform_overlay,
 )
 from etl.overlays.models import OverlayValidationError
@@ -29,6 +30,7 @@ from .cli import _load_supplementary_json
 from .compiler import _manifest_to_dict, compile_sqlite_snapshot
 from .models import (
     SnapshotAliasRecord,
+    SnapshotAmenityRecord,
     SnapshotBuildError,
     SnapshotFacilityRecord,
     SnapshotGateRecord,
@@ -114,6 +116,7 @@ def build_release_bundle(
     alias_overlay_path: Path | str | None = None,
     timings_json_path: Path | str | None = None,
     platform_overlay_path: Path | str | None = None,
+    amenities_overlay_path: Path | str | None = None,
     snapshot_url_base: str | None = None,
     compiled_at_utc: str = "",
 ) -> dict[str, Any]:
@@ -196,6 +199,34 @@ def build_release_bundle(
             )
         platforms = tuple(platform_records)
 
+    amenities: tuple[SnapshotAmenityRecord, ...] = ()
+    if amenities_overlay_path is not None:
+        try:
+            amen_ovl = load_station_amenity_overlay(Path(amenities_overlay_path))
+        except OverlayValidationError as exc:
+            raise SnapshotBuildError(f"Invalid amenities overlay: {exc}") from exc
+        amenity_records: list[SnapshotAmenityRecord] = []
+        for entry in amen_ovl.entries:
+            if entry.station_id not in known_stations:
+                raise SnapshotBuildError(
+                    f"Amenities overlay references unknown station_id '{entry.station_id}'."
+                )
+            amenity_records.append(
+                SnapshotAmenityRecord(
+                    station_id=entry.station_id,
+                    has_food_court=entry.has_food_court,
+                    has_snack_shops=entry.has_snack_shops,
+                    has_washroom=entry.has_washroom,
+                    has_atm=entry.has_atm,
+                    has_lift=entry.has_lift,
+                    retail_hub_name=entry.retail_hub_name,
+                    area_access=entry.area_access,
+                    source_attribution=entry.source_attribution,
+                    last_verified_date=entry.last_verified_date,
+                )
+            )
+        amenities = tuple(amenity_records)
+
     manifest = compile_sqlite_snapshot(
         graph,
         sqlite_path,
@@ -206,6 +237,7 @@ def build_release_bundle(
         station_facilities=facilities,
         station_timings=timings,
         station_platforms=platforms,
+        station_amenities=amenities,
         compiled_at_utc=compiled_at_utc,
     )
 
@@ -284,6 +316,11 @@ def main() -> int:
         help="Optional audited station platform overlay JSON path",
     )
     parser.add_argument(
+        "--amenities-overlay",
+        type=Path,
+        help="Optional station food court & amenity overlay JSON path",
+    )
+    parser.add_argument(
         "--snapshot-url-base",
         help="Optional HTTPS base URL (e.g. https://github.com/<owner>/<repo>/releases/download/<tag>)",
     )
@@ -299,6 +336,7 @@ def main() -> int:
             alias_overlay_path=args.alias_overlay,
             timings_json_path=args.timings_json,
             platform_overlay_path=args.platform_overlay,
+            amenities_overlay_path=args.amenities_overlay,
             snapshot_url_base=args.snapshot_url_base,
         )
     except (SnapshotBuildError, SnapshotVerificationError) as exc:

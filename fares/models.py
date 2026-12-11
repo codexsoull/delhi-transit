@@ -91,7 +91,7 @@ class FareRequest:
 
     route: RouteResult
     travel_date: date
-    day_type: DayType = DayType.WEEKDAY
+    day_type: DayType | None = None
     payment_method: PaymentMethod = PaymentMethod.TOKEN_QR
     is_off_peak: bool = False
 

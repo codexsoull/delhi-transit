@@ -16,6 +16,8 @@ from .models import (
     OverlayValidationError,
     StationAliasOverlay,
     StationAliasOverlayEntry,
+    StationAmenityOverlay,
+    StationAmenityOverlayEntry,
     StationPlatformOverlay,
     StationPlatformOverlayEntry,
     StationPlatformOverlayMetadata,
@@ -23,6 +25,7 @@ from .models import (
 
 VALID_VERIFICATION_STATUSES: frozenset[str] = frozenset({"verified", "unverified"})
 VALID_PLATFORM_HEADER_STATUSES: frozenset[str] = frozenset({"verified", "partial", "unverified"})
+VALID_AMENITY_AREA_ACCESS: frozenset[str] = frozenset({"paid", "unpaid", "both", "unknown"})
 
 
 def _require_non_empty_str(obj: dict[str, Any], field: str, context: str) -> str:
@@ -378,3 +381,139 @@ def load_station_platform_overlay(path: Path) -> StationPlatformOverlay:
         sorted(entries, key=lambda e: (e.station_id, e.line_id, e.direction_headsign))
     )
     return StationPlatformOverlay(metadata=metadata, entries=sorted_entries)
+
+
+def _optional_bool(item: dict[str, Any], field: str, ctx: str) -> bool | None:
+    value = item.get(field)
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    raise OverlayValidationError(f"{ctx}: '{field}' must be a boolean or null.")
+
+
+def load_station_amenity_overlay(path: Path) -> StationAmenityOverlay:
+    """Loads and validates a station amenity & retail overlay JSON file."""
+    raw = _read_json_object(path)
+    overlay_id = _require_non_empty_str(raw, "overlay_id", "amenity overlay metadata")
+    version = _require_non_empty_str(raw, "version", "amenity overlay metadata")
+    source_reference = _require_non_empty_str(
+        raw, "source_reference", "amenity overlay metadata"
+    )
+    updated_at_utc = _require_non_empty_str(
+        raw, "updated_at_utc", "amenity overlay metadata"
+    )
+    header_status = _require_non_empty_str(
+        raw, "verification_status", "amenity overlay metadata"
+    ).lower()
+    if header_status not in VALID_PLATFORM_HEADER_STATUSES:
+        raise OverlayValidationError(
+            f"amenity overlay metadata: verification_status '{header_status}' must be one of "
+            f"{sorted(VALID_PLATFORM_HEADER_STATUSES)}."
+        )
+
+    raw_entries = raw.get("entries")
+    if not isinstance(raw_entries, list):
+        raise OverlayValidationError("Amenity overlay field 'entries' must be a list.")
+
+    entries: list[StationAmenityOverlayEntry] = []
+    seen_stations: set[str] = set()
+    canonical_entries: list[dict[str, Any]] = []
+
+    for idx, item in enumerate(raw_entries):
+        ctx = f"amenity entry[{idx}]"
+        if not isinstance(item, dict):
+            raise OverlayValidationError(f"{ctx}: must be a JSON object.")
+
+        station_id = _require_non_empty_str(item, "station_id", ctx)
+        if station_id in seen_stations:
+            raise OverlayValidationError(
+                f"{ctx}: duplicate amenity entry for station_id '{station_id}'."
+            )
+        seen_stations.add(station_id)
+
+        has_food_court = _optional_bool(item, "has_food_court", ctx)
+        has_snack_shops = _optional_bool(item, "has_snack_shops", ctx)
+        has_washroom = _optional_bool(item, "has_washroom", ctx)
+        has_atm = _optional_bool(item, "has_atm", ctx)
+        has_lift = _optional_bool(item, "has_lift", ctx)
+
+        hub_raw = item.get("retail_hub_name")
+        if hub_raw is not None and not isinstance(hub_raw, str):
+            raise OverlayValidationError(
+                f"{ctx}: 'retail_hub_name' must be a string or null."
+            )
+        retail_hub_name = (
+            hub_raw.strip() if isinstance(hub_raw, str) and hub_raw.strip() else None
+        )
+
+        area_access_raw = item.get("area_access", "unknown")
+        if (
+            not isinstance(area_access_raw, str)
+            or area_access_raw.strip().lower() not in VALID_AMENITY_AREA_ACCESS
+        ):
+            raise OverlayValidationError(
+                f"{ctx}: 'area_access' must be one of {sorted(VALID_AMENITY_AREA_ACCESS)}."
+            )
+        area_access = area_access_raw.strip().lower()
+
+        source_attribution = _require_non_empty_str(item, "source_attribution", ctx)
+        verified_raw = item.get("last_verified_date")
+        if verified_raw is not None and not isinstance(verified_raw, str):
+            raise OverlayValidationError(
+                f"{ctx}: 'last_verified_date' must be a string or null."
+            )
+        last_verified_date = (
+            verified_raw.strip()
+            if isinstance(verified_raw, str) and verified_raw.strip()
+            else None
+        )
+
+        entries.append(
+            StationAmenityOverlayEntry(
+                station_id=station_id,
+                has_food_court=has_food_court,
+                has_snack_shops=has_snack_shops,
+                has_washroom=has_washroom,
+                has_atm=has_atm,
+                has_lift=has_lift,
+                retail_hub_name=retail_hub_name,
+                area_access=area_access,
+                source_attribution=source_attribution,
+                last_verified_date=last_verified_date,
+            )
+        )
+        canonical_entries.append(
+            {
+                "station_id": station_id,
+                "has_food_court": has_food_court,
+                "has_snack_shops": has_snack_shops,
+                "has_washroom": has_washroom,
+                "has_atm": has_atm,
+                "has_lift": has_lift,
+                "retail_hub_name": retail_hub_name,
+                "area_access": area_access,
+                "source_attribution": source_attribution,
+                "last_verified_date": last_verified_date,
+            }
+        )
+
+    canonical_entries.sort(key=lambda e: e["station_id"])
+    canonical_payload = {
+        "overlay_id": overlay_id,
+        "version": version,
+        "verification_status": header_status,
+        "source_reference": source_reference,
+        "updated_at_utc": updated_at_utc,
+        "entries": canonical_entries,
+    }
+    metadata = StationPlatformOverlayMetadata(
+        overlay_id=overlay_id,
+        version=version,
+        verification_status=header_status,
+        source_reference=source_reference,
+        updated_at_utc=updated_at_utc,
+        checksum_sha256=_canonical_sha256(canonical_payload),
+    )
+    sorted_entries = tuple(sorted(entries, key=lambda e: e.station_id))
+    return StationAmenityOverlay(metadata=metadata, entries=sorted_entries)

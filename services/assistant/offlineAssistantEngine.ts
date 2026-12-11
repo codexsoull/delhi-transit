@@ -854,15 +854,100 @@ async function handleTimingsIntent(
   ]);
 }
 
+function formatAmenityAccessLabel(access: string): string | null {
+  if (access === 'paid') return 'Paid area';
+  if (access === 'unpaid') return 'Unpaid area';
+  if (access === 'both') return 'Paid & unpaid areas';
+  return null;
+}
+
 function handleFacilitiesIntent(
   parsed: ParsedAssistantIntent,
   provider: AssistantDataProvider,
 ): AssistantResponse {
-  const stationMatch = resolveBestStation(parsed.stationQuery, provider);
+  const lowerQuery = parsed.rawQuery.toLowerCase();
+  const isFoodQuery =
+    /\b(food\s*courts?|food|snacks?|cafes?|eat|eating|retail|mall)\b/.test(
+      lowerQuery,
+    );
+  const isNetworkListQuery = /\b(which\s+stations?|list\s+stations?|stations?\s+(?:with|have|having))\b/.test(
+    lowerQuery,
+  );
+  const stationMatch = isNetworkListQuery
+    ? null
+    : resolveBestStation(parsed.stationQuery, provider);
+
+  const allAmenities = provider.amenities ?? [];
+  if (isFoodQuery && (!stationMatch || isNetworkListQuery)) {
+    const foodCourtMode = /\bfood\s*courts?\b/.test(lowerQuery) || !/\bsnacks?|cafes?\b/.test(lowerQuery);
+    const matchedAmenities = allAmenities
+      .filter((a) =>
+        foodCourtMode
+          ? a.hasFoodCourt === true
+          : a.hasFoodCourt === true || a.hasSnackShops === true,
+      )
+      .map((a) => {
+        const stationName =
+          provider.graph.stations.get(a.stationId)?.stationName ??
+          provider.stations.find((s) => s.stationId === a.stationId)
+            ?.stationName ??
+          a.stationId;
+        return { record: a, stationName };
+      })
+      .sort((a, b) => {
+        const hubA = a.record.retailHubName ? 0 : 1;
+        const hubB = b.record.retailHubName ? 0 : 1;
+        if (hubA !== hubB) return hubA - hubB;
+        return a.stationName.localeCompare(b.stationName);
+      });
+
+    if (matchedAmenities.length === 0) {
+      return buildOfflineResponse(
+        'FACILITIES',
+        'No stations with verified food court records are available in the active offline snapshot.',
+        [],
+        [],
+      );
+    }
+
+    const preview = matchedAmenities.slice(0, 6);
+    const lines = preview.map((item) => {
+      const hubPart = item.record.retailHubName
+        ? ` (${item.record.retailHubName})`
+        : '';
+      const accessPart = formatAmenityAccessLabel(item.record.areaAccess);
+      return `• ${item.stationName}${hubPart}${accessPart ? ` · ${accessPart}` : ''}`;
+    });
+    const moreNote =
+      matchedAmenities.length > preview.length
+        ? `\n(${matchedAmenities.length} stations total in snapshot via OpenStreetMap contributors.)`
+        : '';
+
+    return buildOfflineResponse(
+      'FACILITIES',
+      `Stations with ${foodCourtMode ? 'food courts' : 'food or snack options'}:\n${lines.join('\n')}${moreNote}`,
+      [
+        {
+          label: 'Stations Listed',
+          value: String(matchedAmenities.length),
+        },
+        ...preview.slice(0, 3).map((item) => ({
+          label: item.stationName,
+          value: item.record.retailHubName ?? 'Food court available',
+        })),
+      ],
+      preview.slice(0, 3).map((item) => ({
+        kind: 'OPEN_STATION' as const,
+        label: `Open ${item.stationName}`,
+        stationId: item.record.stationId,
+      })),
+    );
+  }
+
   if (!stationMatch) {
     return buildOfflineResponse(
       'FACILITIES',
-      'Which station do you want parking or washroom details for? Example: "Does Hauz Khas have parking?".',
+      'Which station do you want food court, parking, or washroom details for? Example: "Does Nehru Place have food courts?" or "Which stations have a food court?".',
       [],
       [],
     );
@@ -872,25 +957,71 @@ function handleFacilitiesIntent(
   const record =
     provider.facilities.find((f) => f.stationId === station.stationId) ?? null;
   const parsedFac = parseStructuredFacilities(record);
+  const amenity =
+    allAmenities.find((a) => a.stationId === station.stationId) ?? null;
+
+  if (
+    isFoodQuery &&
+    (!amenity ||
+      (!amenity.retailHubName &&
+        amenity.hasFoodCourt !== true &&
+        amenity.hasSnackShops !== true))
+  ) {
+    return buildOfflineResponse(
+      'FACILITIES',
+      `Food court and snack shop details are not yet verified for ${station.stationName} in this offline snapshot.`,
+      [{ label: 'Station', value: station.stationName }],
+      [
+        {
+          kind: 'OPEN_STATION',
+          label: `Open ${station.stationName}`,
+          stationId: station.stationId,
+        },
+      ],
+    );
+  }
 
   const facts: AssistantFactItem[] = [
     { label: 'Station', value: station.stationName },
   ];
+  if (amenity?.retailHubName) {
+    facts.push({ label: 'Retail Hub', value: amenity.retailHubName });
+  }
+  if (amenity?.hasFoodCourt === true) {
+    const accessLabel = formatAmenityAccessLabel(amenity.areaAccess);
+    facts.push({
+      label: 'Food Court',
+      value: accessLabel ? `Available (${accessLabel})` : 'Available',
+    });
+  }
+  if (amenity?.hasSnackShops === true) {
+    facts.push({ label: 'Snack Shops', value: 'Available' });
+  }
   if (parsedFac.structureType) {
     facts.push({ label: 'Type', value: parsedFac.structureType });
   }
-  if (parsedFac.hasWashroom !== null) {
+  if (parsedFac.hasWashroom === true || amenity?.hasWashroom === true) {
     facts.push({
       label: 'Washrooms',
-      value: parsedFac.washroomLabel ?? (parsedFac.hasWashroom ? 'Available' : 'Not listed'),
+      value: parsedFac.washroomLabel ?? 'Available',
+    });
+  } else if (parsedFac.hasWashroom === false) {
+    facts.push({
+      label: 'Washrooms',
+      value: parsedFac.washroomLabel ?? 'Not listed',
     });
   }
+  if (amenity?.hasAtm === true) {
+    facts.push({ label: 'ATM', value: 'Available' });
+  }
+  if (amenity?.hasLift === true) {
+    facts.push({ label: 'Lift / Elevator', value: 'Available' });
+  }
+
   const parkingLabel =
     parsedFac.hasParking === true
       ? 'Available'
-      : parsedFac.hasParking === false
-        ? 'Not available'
-        : 'Not available';
+      : 'Not available';
   facts.push({ label: 'Parking', value: parkingLabel });
 
   const parkingEntrance = parsedFac.parkingGateLocation
@@ -900,14 +1031,40 @@ function handleFacilitiesIntent(
     facts.push({ label: 'Parking Entrance', value: parkingEntrance });
   }
 
+  const detailBits: string[] = [];
+  if (amenity?.retailHubName) {
+    detailBits.push(amenity.retailHubName);
+  }
+  if (amenity?.hasFoodCourt === true) {
+    const accessLabel = formatAmenityAccessLabel(amenity.areaAccess);
+    detailBits.push(
+      accessLabel ? `Food court (${accessLabel})` : 'Food court available',
+    );
+  } else if (amenity?.hasSnackShops === true) {
+    detailBits.push('Snack shops / cafes nearby');
+  }
+  if (amenity?.hasAtm === true) {
+    detailBits.push('ATM available');
+  }
+  if (amenity?.hasLift === true) {
+    detailBits.push('Lift available');
+  }
+  if (parsedFac.hasWashroom === true || amenity?.hasWashroom === true) {
+    detailBits.push('Washrooms available');
+  }
+  if (record !== null || parsedFac.hasParking === true) {
+    detailBits.push(
+      `Parking ${parkingLabel.toLowerCase()}${parkingEntrance ? ` (${parkingEntrance})` : ''}`,
+    );
+  }
+  if (parsedFac.structureType) {
+    detailBits.push(parsedFac.structureType);
+  }
+
   const summary =
-    record === null
-      ? `No detailed facility or parking data is recorded for ${station.stationName} in the active snapshot.`
-      : `${station.stationName}: Parking ${parkingLabel.toLowerCase()}${
-          parkingEntrance ? ` (${parkingEntrance})` : ''
-        }${parsedFac.structureType ? ` · ${parsedFac.structureType}` : ''}${
-          parsedFac.hasWashroom === true ? ' · Washrooms available' : ''
-        }.`;
+    record === null && amenity === null
+      ? `No detailed facility or amenity data is recorded for ${station.stationName} in the active snapshot.`
+      : `${station.stationName}: ${detailBits.join(' · ')}.`;
 
   return buildOfflineResponse('FACILITIES', summary, facts, [
     {

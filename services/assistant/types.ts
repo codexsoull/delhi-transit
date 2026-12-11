@@ -14,6 +14,7 @@ import type {
   OfflineTransitGraph,
   PaymentMethod,
   StationAliasRecord,
+  StationAmenityRecord,
   StationFacilityRecord,
   StationGateRecord,
   StationPlatformRecord,
@@ -113,6 +114,7 @@ export interface AssistantDataProvider {
   readonly gates: readonly StationGateRecord[];
   readonly facilities: readonly StationFacilityRecord[];
   readonly platforms?: readonly StationPlatformRecord[];
+  readonly amenities?: readonly StationAmenityRecord[];
   getStationTimings(stationId: string): Promise<readonly StationTimingRecord[]>;
 }
 

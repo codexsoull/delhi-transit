@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-SNAPSHOT_SCHEMA_VERSION = "1.2.0"
-SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0", "1.2.0")
+SNAPSHOT_SCHEMA_VERSION = "1.3.0"
+SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0", "1.2.0", "1.3.0")
 
 SnapshotIssueSeverity = Literal["error", "warning"]
 
@@ -82,6 +82,22 @@ class SnapshotPlatformRecord:
     platform_label: str
     notes: str | None = None
     verification_status: str = "unverified"
+
+
+@dataclass(frozen=True)
+class SnapshotAmenityRecord:
+    """Station food-court, retail hub & amenity availability for SQLite schema 1.3.0."""
+
+    station_id: str
+    has_food_court: bool | None = None
+    has_snack_shops: bool | None = None
+    has_washroom: bool | None = None
+    has_atm: bool | None = None
+    has_lift: bool | None = None
+    retail_hub_name: str | None = None
+    area_access: str = "unknown"
+    source_attribution: str = "OpenStreetMap contributors (ODbL)"
+    last_verified_date: str | None = None
 
 
 @dataclass(frozen=True)

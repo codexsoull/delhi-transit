@@ -16,9 +16,13 @@ REQUIRED_TABLES_V1_1: tuple[str, ...] = REQUIRED_TABLES_V1_0 + (
     "station_facilities",
 )
 
-REQUIRED_TABLES: tuple[str, ...] = REQUIRED_TABLES_V1_1 + (
+REQUIRED_TABLES_V1_2: tuple[str, ...] = REQUIRED_TABLES_V1_1 + (
     "station_timings",
     "station_platforms",
+)
+
+REQUIRED_TABLES: tuple[str, ...] = REQUIRED_TABLES_V1_2 + (
+    "station_amenities",
 )
 
 REQUIRED_INDEXES_V1_0: tuple[str, ...] = (
@@ -32,10 +36,12 @@ REQUIRED_INDEXES_V1_1: tuple[str, ...] = REQUIRED_INDEXES_V1_0 + (
     "idx_station_gates_station",
 )
 
-REQUIRED_INDEXES: tuple[str, ...] = REQUIRED_INDEXES_V1_1 + (
+REQUIRED_INDEXES_V1_2: tuple[str, ...] = REQUIRED_INDEXES_V1_1 + (
     "idx_station_timings_station",
     "idx_station_platforms_station_line",
 )
+
+REQUIRED_INDEXES: tuple[str, ...] = REQUIRED_INDEXES_V1_2
 
 REQUIRED_META_KEYS: tuple[str, ...] = (
     "schema_version",
@@ -148,6 +154,19 @@ CREATE TABLE station_platforms (
   notes TEXT,
   verification_status TEXT NOT NULL CHECK (verification_status IN ('verified', 'unverified')),
   PRIMARY KEY (station_id, line_id, direction_headsign)
+);
+
+CREATE TABLE station_amenities (
+  station_id TEXT PRIMARY KEY NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
+  has_food_court INTEGER CHECK (has_food_court IS NULL OR has_food_court IN (0, 1)),
+  has_snack_shops INTEGER CHECK (has_snack_shops IS NULL OR has_snack_shops IN (0, 1)),
+  has_washroom INTEGER CHECK (has_washroom IS NULL OR has_washroom IN (0, 1)),
+  has_atm INTEGER CHECK (has_atm IS NULL OR has_atm IN (0, 1)),
+  has_lift INTEGER CHECK (has_lift IS NULL OR has_lift IN (0, 1)),
+  retail_hub_name TEXT,
+  area_access TEXT NOT NULL DEFAULT 'unknown' CHECK (area_access IN ('paid', 'unpaid', 'both', 'unknown')),
+  source_attribution TEXT NOT NULL,
+  last_verified_date TEXT
 );
 
 CREATE INDEX idx_stations_normalized_name

@@ -287,7 +287,7 @@ class TestFareCalculationEngine(unittest.TestCase):
         rs1 = load_fare_rules_from_json(ruleset_path)
         rs2 = load_fare_rules_from_json(ruleset_path)
         self.assertEqual(rs1, rs2)
-        self.assertEqual(len(rs1.rules), 12)
+        self.assertEqual(len(rs1.rules), 24)
         self.assertEqual(rs1.metadata.verification_status, "unverified")
 
         # Standard DMRC 15 km journey (12-21 km slab: Rs 43 weekday, Rs 32 Sunday)
@@ -429,6 +429,151 @@ class TestFareCalculationEngine(unittest.TestCase):
         )
         self.assertEqual(mixed_res.status, "PARTIAL")
         self.assertIsNone(mixed_res.total_fare_inr)
+
+    def test_nmrc_aqua_and_rapid_metro_and_national_holidays(self) -> None:
+        ruleset_path = Path(__file__).resolve().parents[1] / "data" / "dmrc_fare_rules_2025.json"
+        rs = load_fare_rules_from_json(ruleset_path)
+
+        def make_nmrc_route(stops: int) -> RouteResult:
+            return _make_route(
+                (
+                    RouteLeg(
+                        EdgeType.TRACK,
+                        "SYNTH_AQ1",
+                        "Aqua Origin",
+                        "SYNTH_AQ2",
+                        "Aqua Dest",
+                        "SYNTH_NAQ1",
+                        "SYNTH_NAQ2",
+                        "NMRC_AQUA",
+                        "Aqua",
+                        "NMRC",
+                        stops,
+                        stops * 120.0,
+                        stops * 1000.0,
+                        0.0,
+                        True,
+                        False,
+                        (),
+                    ),
+                )
+            )
+
+        expected_wd = {
+            1: Decimal("10.00"),
+            2: Decimal("15.00"),
+            3: Decimal("20.00"),
+            6: Decimal("20.00"),
+            7: Decimal("30.00"),
+            9: Decimal("30.00"),
+            10: Decimal("40.00"),
+            16: Decimal("40.00"),
+            17: Decimal("50.00"),
+            21: Decimal("50.00"),
+        }
+        for stops, expected in expected_wd.items():
+            res = calculate_route_fare(
+                rs, FareRequest(make_nmrc_route(stops), date(2026, 12, 7), DayType.WEEKDAY, PaymentMethod.TOKEN_QR)
+            )
+            self.assertEqual(res.status, "CALCULATED")
+            self.assertEqual(res.total_fare_inr, expected, f"NMRC WD {stops} stops")
+
+        # 10% Smart Card / NCMC discount on NMRC
+        nmrc_card = calculate_route_fare(
+            rs, FareRequest(make_nmrc_route(12), date(2026, 12, 7), DayType.WEEKDAY, PaymentMethod.SMART_CARD)
+        )
+        self.assertEqual(nmrc_card.total_fare_inr, Decimal("36.00"))
+
+        # Sunday & National Holiday slabs (day_type omitted defaults cleanly)
+        expected_sun = {
+            1: Decimal("10.00"),
+            2: Decimal("10.00"),
+            3: Decimal("15.00"),
+            6: Decimal("15.00"),
+            7: Decimal("20.00"),
+            9: Decimal("20.00"),
+            10: Decimal("30.00"),
+            16: Decimal("30.00"),
+            17: Decimal("40.00"),
+        }
+        for holiday in (date(2026, 12, 6), date(2026, 1, 26), date(2026, 8, 15), date(2026, 10, 2)):
+            for stops, expected in expected_sun.items():
+                res = calculate_route_fare(
+                    rs, FareRequest(make_nmrc_route(stops), holiday, None, PaymentMethod.TOKEN_QR)
+                )
+                self.assertEqual(res.status, "CALCULATED")
+                self.assertEqual(res.total_fare_inr, expected, f"NMRC holiday {holiday} {stops} stops")
+
+        # Combined DMRC + Rapid Metro via Sikanderpur
+        combined_route = _make_route(
+            (
+                RouteLeg(
+                    EdgeType.TRACK,
+                    "SYNTH_Y1",
+                    "Hauz Khas",
+                    "SYNTH_SK",
+                    "Sikanderpur",
+                    "SYNTH_NY1",
+                    "SYNTH_NSK_DMRC",
+                    "DMRC_YELLOW",
+                    "Yellow",
+                    "DMRC",
+                    8,
+                    900.0,
+                    15000.0,
+                    0.0,
+                    True,
+                    False,
+                    (),
+                ),
+                RouteLeg(
+                    EdgeType.INTERCHANGE,
+                    "SYNTH_SK",
+                    "Sikanderpur",
+                    "SYNTH_SK",
+                    "Sikanderpur",
+                    "SYNTH_NSK_DMRC",
+                    "SYNTH_NSK_RAPID",
+                    None,
+                    None,
+                    "DMRC",
+                    0,
+                    240.0,
+                    0.0,
+                    120.0,
+                    False,
+                    True,
+                    (),
+                ),
+                RouteLeg(
+                    EdgeType.TRACK,
+                    "SYNTH_SK",
+                    "Sikanderpur",
+                    "SYNTH_CC",
+                    "Cyber City",
+                    "SYNTH_NSK_RAPID",
+                    "SYNTH_NCC",
+                    "RAPID_METRO",
+                    "Rapid Metro",
+                    "RAPID_METRO",
+                    3,
+                    360.0,
+                    3200.0,
+                    0.0,
+                    True,
+                    False,
+                    (),
+                ),
+            )
+        )
+        combined = calculate_route_fare(
+            rs, FareRequest(combined_route, date(2026, 12, 7), DayType.WEEKDAY, PaymentMethod.TOKEN_QR)
+        )
+        self.assertEqual(combined.status, "CALCULATED")
+        self.assertEqual(len(combined.segments), 2)
+        self.assertEqual(combined.segments[0].final_fare_inr, Decimal("43.00"))
+        self.assertEqual(combined.segments[1].final_fare_inr, Decimal("20.00"))
+        self.assertEqual(combined.total_fare_inr, Decimal("63.00"))
 
 
 if __name__ == "__main__":

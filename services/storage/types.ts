@@ -6,8 +6,8 @@
  * can run directly in Node.js without native binaries.
  */
 
-export const SNAPSHOT_SCHEMA_VERSION = '1.2.0' as const;
-export const SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS = ['1.0.0', '1.1.0', '1.2.0'] as const;
+export const SNAPSHOT_SCHEMA_VERSION = '1.3.0' as const;
+export const SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS = ['1.0.0', '1.1.0', '1.2.0', '1.3.0'] as const;
 
 export function isSupportedSnapshotSchemaVersion(version: string): boolean {
   return (SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS as readonly string[]).includes(version);
@@ -177,6 +177,21 @@ export interface StationTimingRecord {
   readonly tripCount: number;
 }
 
+export type AmenityAreaAccess = 'paid' | 'unpaid' | 'both' | 'unknown';
+
+export interface StationAmenityRecord {
+  readonly stationId: string;
+  readonly hasFoodCourt: boolean | null;
+  readonly hasSnackShops: boolean | null;
+  readonly hasWashroom: boolean | null;
+  readonly hasAtm: boolean | null;
+  readonly hasLift: boolean | null;
+  readonly retailHubName: string | null;
+  readonly areaAccess: AmenityAreaAccess;
+  readonly sourceAttribution: string;
+  readonly lastVerifiedDate: string | null;
+}
+
 export interface StationDetailsRecord {
   readonly station: OfflineStationRecord;
   readonly boardingNodes: readonly BoardingNodeRecord[];
@@ -184,6 +199,7 @@ export interface StationDetailsRecord {
   readonly facility: StationFacilityRecord | null;
   readonly timings?: readonly StationTimingRecord[];
   readonly platforms?: readonly StationPlatformRecord[];
+  readonly amenities?: StationAmenityRecord | null;
 }
 
 export interface LandmarkStationMatch {
@@ -216,6 +232,8 @@ export interface TransitRepository {
   getStationTimings(stationId: string): Promise<StationTimingRecord[]>;
   getStationPlatforms(stationId: string): Promise<StationPlatformRecord[]>;
   listAllStationPlatforms(): Promise<StationPlatformRecord[]>;
+  getStationAmenities(stationId: string): Promise<StationAmenityRecord | null>;
+  listAllStationAmenities(): Promise<StationAmenityRecord[]>;
   getStationDetails(stationId: string): Promise<StationDetailsRecord | null>;
   loadGraphSnapshot(): Promise<OfflineTransitGraph>;
   getFareRules(): Promise<FareRuleRecord[]>;

@@ -471,6 +471,14 @@ export function ProfileSettingsView() {
                           {truncateHash(activeMetadata.graphChecksumSha256)}
                         </AppText>
                       </View>
+                      <View style={styles.metaRow}>
+                        <AppText variant="caption" tone="tertiary">
+                          Amenities
+                        </AppText>
+                        <AppText variant="caption" tone="secondary">
+                          © OpenStreetMap contributors (ODbL)
+                        </AppText>
+                      </View>
                     </View>
                   ) : null}
                 </View>

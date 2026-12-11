@@ -11,7 +11,9 @@ import {
   calculateRouteFare,
   formatPaiseForDisplay,
   formatPaiseToInr,
+  isIndianNationalHoliday,
   parseInrToPaise,
+  resolveDefaultDayType,
 } from '../fares/engine';
 import {
   corridorSignature,
@@ -542,6 +544,237 @@ registerTest('DMRC weekday vs Sunday slabs, 10% Smart Card discount, and Airport
   assertEqual(mixedFare.status, 'PARTIAL', 'DMRC + Airport Express yields PARTIAL');
   assertEqual(mixedFare.totalFarePaise, null, 'PARTIAL never returns guessed total');
   assertEqual(mixedFare.segments[1]!.status, 'UNAVAILABLE', 'Airport Express segment is UNAVAILABLE');
+});
+
+registerTest('NMRC Aqua slabs, Rapid Metro flat fare, combined Sikanderpur trip & National Holidays', () => {
+  const graph = buildSyntheticGraph([], [], []);
+  const dmrcSlabs: FareRuleRecord[] = [
+    {
+      ruleId: 'SYNTH_DMRC_WK_12_21',
+      operatorId: 'DMRC',
+      lineId: null,
+      ruleType: 'DISTANCE_SLAB',
+      dayType: 'WEEKDAY',
+      minValue: '12000',
+      maxValue: '21000',
+      baseFareInr: '43.00',
+      smartCardDiscountPct: '10.00',
+      offPeakDiscountPct: '10.00',
+      validFrom: '2025-08-25',
+      validTo: null,
+      currency: 'INR',
+    },
+  ];
+  const ncrRules: readonly FareRuleRecord[] = [
+    ...dmrcSlabs,
+    ...[
+      ['NMRC_WD_1', 'WEEKDAY', '1', '1', '10.00'],
+      ['NMRC_WD_2', 'WEEKDAY', '2', '2', '15.00'],
+      ['NMRC_WD_3_6', 'WEEKDAY', '3', '6', '20.00'],
+      ['NMRC_WD_7_9', 'WEEKDAY', '7', '9', '30.00'],
+      ['NMRC_WD_10_16', 'WEEKDAY', '10', '16', '40.00'],
+      ['NMRC_WD_17_PLUS', 'WEEKDAY', '17', null, '50.00'],
+      ['NMRC_SUN_1_2', 'SUNDAY_HOLIDAY', '1', '2', '10.00'],
+      ['NMRC_SUN_3_6', 'SUNDAY_HOLIDAY', '3', '6', '15.00'],
+      ['NMRC_SUN_7_9', 'SUNDAY_HOLIDAY', '7', '9', '20.00'],
+      ['NMRC_SUN_10_16', 'SUNDAY_HOLIDAY', '10', '16', '30.00'],
+      ['NMRC_SUN_17_PLUS', 'SUNDAY_HOLIDAY', '17', null, '40.00'],
+    ].map(([ruleId, dayType, minValue, maxValue, baseFareInr]) => ({
+      ruleId: ruleId!,
+      operatorId: 'NMRC',
+      lineId: null,
+      ruleType: 'STATION_COUNT_SLAB' as const,
+      dayType: dayType as 'WEEKDAY' | 'SUNDAY_HOLIDAY',
+      minValue,
+      maxValue,
+      baseFareInr: baseFareInr!,
+      smartCardDiscountPct: '10.00',
+      offPeakDiscountPct: '0.00',
+      validFrom: '2020-01-01',
+      validTo: null,
+      currency: 'INR',
+    })),
+    {
+      ruleId: 'RAPID_FLAT_20',
+      operatorId: 'RAPID_METRO',
+      lineId: null,
+      ruleType: 'FLAT_FARE',
+      dayType: 'ALL',
+      minValue: null,
+      maxValue: null,
+      baseFareInr: '20.00',
+      smartCardDiscountPct: '0.00',
+      offPeakDiscountPct: '0.00',
+      validFrom: '2020-01-01',
+      validTo: null,
+      currency: 'INR',
+    },
+  ];
+
+  assertEqual(isIndianNationalHoliday('2026-01-26'), true, '26 Jan is National Holiday');
+  assertEqual(isIndianNationalHoliday('2026-08-15'), true, '15 Aug is National Holiday');
+  assertEqual(isIndianNationalHoliday('2026-10-02'), true, '2 Oct is National Holiday');
+  assertEqual(resolveDefaultDayType('2026-01-26'), 'SUNDAY_HOLIDAY', 'Republic Day resolves Sunday/Holiday');
+  assertEqual(resolveDefaultDayType('2026-12-07'), 'WEEKDAY', 'Monday resolves WEEKDAY');
+
+  const nmrcRoute = (stops: number) => ({
+    originStationId: 'SYNTH_AQ1',
+    destinationStationId: 'SYNTH_AQ2',
+    preference: 'FASTEST' as const,
+    totalDurationSec: stops * 120,
+    totalTrackDistanceM: stops * 1000,
+    totalWalkDistanceM: 0,
+    totalStops: stops,
+    interchangeCount: 0,
+    walkingTransferCount: 0,
+    operatorChangeCount: 0,
+    separateTicketCount: 0,
+    provenance: graph.metadata,
+    legs: [
+      {
+        legType: 'TRACK' as const,
+        fromStationId: 'SYNTH_AQ1',
+        fromStationName: 'Aqua Origin',
+        toStationId: 'SYNTH_AQ2',
+        toStationName: 'Aqua Dest',
+        fromNodeId: 'N_AQ1',
+        toNodeId: 'N_AQ2',
+        lineId: 'NMRC_AQUA',
+        lineCode: 'AQUA',
+        operatorId: 'NMRC',
+        stopCount: stops,
+        durationSec: stops * 120,
+        distanceM: stops * 1000,
+        walkDistanceM: 0,
+        isPaidArea: true,
+        requiresNewTicket: false,
+        intermediateStationIds: [],
+      },
+    ],
+  });
+
+  const wdCases: readonly [number, bigint][] = [
+    [1, 1000n],
+    [2, 1500n],
+    [3, 2000n],
+    [6, 2000n],
+    [7, 3000n],
+    [9, 3000n],
+    [10, 4000n],
+    [16, 4000n],
+    [17, 5000n],
+    [20, 5000n],
+  ];
+  for (const [stops, expectedPaise] of wdCases) {
+    const res = calculateRouteFare(ncrRules, {
+      route: nmrcRoute(stops),
+      travelDateIso: '2026-12-07',
+      paymentMethod: 'TOKEN',
+    });
+    assertEqual(res.status, 'CALCULATED', `NMRC WD ${stops} status`);
+    assertEqual(res.totalFarePaise, expectedPaise, `NMRC WD ${stops} fare`);
+  }
+
+  // National holiday auto-detection + 10% Smart Card/NCMC discount
+  const holidayToken = calculateRouteFare(ncrRules, {
+    route: nmrcRoute(6),
+    travelDateIso: '2026-08-15',
+    paymentMethod: 'TOKEN',
+  });
+  assertEqual(holidayToken.totalFarePaise, 1500n, 'NMRC holiday 6 stops ₹15');
+
+  const wdCard = calculateRouteFare(ncrRules, {
+    route: nmrcRoute(12),
+    travelDateIso: '2026-12-07',
+    paymentMethod: 'SMART_CARD',
+  });
+  assertEqual(wdCard.totalFarePaise, 3600n, 'NMRC Smart Card 10% off ₹40 -> ₹36');
+
+  // Combined DMRC + Rapid Metro trip via Sikanderpur (paid area false + new ticket)
+  const dmrcPlusRapid = {
+    originStationId: 'SYNTH_Y1',
+    destinationStationId: 'SYNTH_CC',
+    preference: 'FASTEST' as const,
+    totalDurationSec: 1500,
+    totalTrackDistanceM: 18200,
+    totalWalkDistanceM: 120,
+    totalStops: 11,
+    interchangeCount: 1,
+    walkingTransferCount: 0,
+    operatorChangeCount: 1,
+    separateTicketCount: 1,
+    provenance: graph.metadata,
+    legs: [
+      {
+        legType: 'TRACK' as const,
+        fromStationId: 'SYNTH_Y1',
+        fromStationName: 'Hauz Khas',
+        toStationId: 'SYNTH_SK',
+        toStationName: 'Sikanderpur',
+        fromNodeId: 'N_Y1',
+        toNodeId: 'N_SK_Y',
+        lineId: 'DMRC_YELLOW',
+        lineCode: 'YELLOW',
+        operatorId: 'DMRC',
+        stopCount: 8,
+        durationSec: 900,
+        distanceM: 15000,
+        walkDistanceM: 0,
+        isPaidArea: true,
+        requiresNewTicket: false,
+        intermediateStationIds: [],
+      },
+      {
+        legType: 'INTERCHANGE' as const,
+        fromStationId: 'SYNTH_SK',
+        fromStationName: 'Sikanderpur',
+        toStationId: 'SYNTH_SK',
+        toStationName: 'Sikanderpur',
+        fromNodeId: 'N_SK_Y',
+        toNodeId: 'N_SK_R',
+        lineId: null,
+        lineCode: null,
+        operatorId: 'DMRC',
+        stopCount: 0,
+        durationSec: 240,
+        distanceM: 0,
+        walkDistanceM: 120,
+        isPaidArea: false,
+        requiresNewTicket: true,
+        intermediateStationIds: [],
+      },
+      {
+        legType: 'TRACK' as const,
+        fromStationId: 'SYNTH_SK',
+        fromStationName: 'Sikanderpur',
+        toStationId: 'SYNTH_CC',
+        toStationName: 'Cyber City',
+        fromNodeId: 'N_SK_R',
+        toNodeId: 'N_CC',
+        lineId: 'RAPID_METRO',
+        lineCode: 'RAPID',
+        operatorId: 'RAPID_METRO',
+        stopCount: 3,
+        durationSec: 360,
+        distanceM: 3200,
+        walkDistanceM: 0,
+        isPaidArea: true,
+        requiresNewTicket: false,
+        intermediateStationIds: [],
+      },
+    ],
+  };
+
+  const combined = calculateRouteFare(ncrRules, {
+    route: dmrcPlusRapid,
+    travelDateIso: '2026-12-07',
+    paymentMethod: 'TOKEN',
+  });
+  assertEqual(combined.status, 'CALCULATED', 'DMRC + Rapid Metro combined status');
+  assertEqual(combined.segments.length, 2, 'Two separate tickets across Sikanderpur');
+  assertEqual(combined.segments[0]!.finalFarePaise, 4300n, 'DMRC leg ₹43');
+  assertEqual(combined.segments[1]!.finalFarePaise, 2000n, 'Rapid Metro leg ₹20');
+  assertEqual(combined.totalFarePaise, 6300n, 'Combined total ₹63');
 });
 
 registerTest('Snapshot metadata contract validation (schema_version === "1.0.0")', () => {

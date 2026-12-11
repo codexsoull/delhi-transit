@@ -31,6 +31,23 @@ EXCLUDED_FROM_GENERAL_SLABS: frozenset[str] = frozenset(
     {"DMRC_AIRPORT", "DMRC_ORANGE"}
 )
 
+# Indian National Holidays receiving DMRC/NMRC Sunday & Holiday tariffs.
+INDIAN_NATIONAL_HOLIDAY_MONTH_DAYS: frozenset[tuple[int, int]] = frozenset(
+    {(1, 26), (8, 15), (10, 2)}
+)
+
+
+def is_indian_national_holiday(travel_date: date) -> bool:
+    """Returns True on Republic Day (26 Jan), Independence Day (15 Aug), or Gandhi Jayanti (2 Oct)."""
+    return (travel_date.month, travel_date.day) in INDIAN_NATIONAL_HOLIDAY_MONTH_DAYS
+
+
+def resolve_default_day_type(travel_date: date) -> DayType:
+    """Resolves Sunday / National Holiday vs Mon-Sat weekday tariff day type."""
+    if travel_date.weekday() == 6 or is_indian_national_holiday(travel_date):
+        return DayType.SUNDAY_HOLIDAY
+    return DayType.WEEKDAY
+
 
 @dataclass(frozen=True)
 class _BillableSegment:
@@ -254,6 +271,11 @@ def calculate_route_fare(
             fare_provenance=ruleset.metadata,
         )
 
+    effective_day_type = (
+        request.day_type
+        if request.day_type is not None
+        else resolve_default_day_type(request.travel_date)
+    )
     billable_segments = _split_billable_segments(request.route)
     segment_results: list[TicketSegmentFare] = []
 
@@ -262,7 +284,7 @@ def calculate_route_fare(
             ruleset,
             seg,
             request.travel_date,
-            request.day_type,
+            effective_day_type,
         )
         if rule is None:
             segment_results.append(
