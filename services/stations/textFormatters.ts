@@ -119,3 +119,33 @@ export function formatMetroLineName(
   }
   return `${words.join(' ')} Line`;
 }
+
+/**
+ * Formats compact line pill / filter chip names in consistent Title Case
+ * (`Blue`, `Green`, `Grey`, `Rapid Metro`, `Airport Express`).
+ */
+export function formatMetroLineShortLabel(
+  lineCode: string | null | undefined,
+  lineId?: string | null,
+): string {
+  const combined = `${lineCode ?? ''} ${lineId ?? ''}`.toLowerCase();
+  if (combined.includes('airport') || combined.includes('orange')) {
+    return 'Airport Express';
+  }
+  if (combined.includes('rapid')) {
+    return 'Rapid Metro';
+  }
+
+  const rawCode = (lineCode ?? '').trim();
+  if (!rawCode) {
+    return lineId?.trim() || 'Transit';
+  }
+
+  const words = rawCode
+    .replace(/[_-]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 0 && w.toLowerCase() !== 'line')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+
+  return words.length > 0 ? words.join(' ') : 'Transit';
+}

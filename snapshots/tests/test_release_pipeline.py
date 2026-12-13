@@ -187,6 +187,20 @@ class TestSnapshotReleasePipeline(unittest.TestCase):
                 snapshot_url_base="http://192.168.1.10:8080/releases",
             )
 
+    def test_dataset_version_id_override_in_release_bundle(self) -> None:
+        out_dir = self.tmp_dir / "release_prod"
+        summary = build_release_bundle(
+            graph_json_path=self.graph_json,
+            release_tag="v1.0.0",
+            dataset_version_id="synth_prod_v1.0.0",
+            output_dir=out_dir,
+        )
+        self.assertEqual(summary["dataset_version_id"], "synth_prod_v1.0.0")
+        manifest_doc = json.loads(
+            (out_dir / "delhi_transit_v1.0.0.manifest.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(manifest_doc["dataset_version_id"], "synth_prod_v1.0.0")
+
 
 if __name__ == "__main__":
     unittest.main()

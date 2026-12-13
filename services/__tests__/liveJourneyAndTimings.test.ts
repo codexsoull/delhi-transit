@@ -18,6 +18,7 @@ import { resolveBoardingPlatform } from '../stations/platformResolver';
 import {
   formatGateLandmark,
   formatMetroLineName,
+  formatMetroLineShortLabel,
 } from '../stations/textFormatters';
 import { formatScheduleTimeHHMM } from '../stations/timeFormatter';
 import {
@@ -276,6 +277,13 @@ registerTest('formatDistance, formatGateLandmark & formatMetroLineName preserve 
 
   assertEqual(formatMetroLineName('VIOLET', 'SYNTH_VIOLET'), 'Violet Line', 'upper line code -> Violet Line');
   assertEqual(formatMetroLineName('ORANGE', 'DMRC_AIRPORT'), 'Airport Express', 'airport line formatted');
+
+  assertEqual(formatMetroLineShortLabel('BLUE', 'DMRC_BLUE'), 'Blue', 'short pill Blue');
+  assertEqual(formatMetroLineShortLabel('GREEN', 'DMRC_GREEN'), 'Green', 'short pill Green');
+  assertEqual(formatMetroLineShortLabel('GREY', 'DMRC_GREY'), 'Grey', 'short pill Grey');
+  assertEqual(formatMetroLineShortLabel('RAPID', 'RAPID_METRO'), 'Rapid Metro', 'short pill Rapid Metro');
+  assertEqual(formatMetroLineShortLabel('AQUA', 'NMRC_AQUA'), 'Aqua', 'short pill Aqua');
+  assertEqual(formatMetroLineShortLabel('ORANGE', 'DMRC_AIRPORT'), 'Airport Express', 'short pill Airport Express');
 });
 
 registerTest('buildLiveJourneyPlan & evaluateStopAlerts attach verified boarding and transfer platforms', () => {

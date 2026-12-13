@@ -22,7 +22,9 @@ import {
   compareSnapshotVersions,
   evaluateSnapshotUpdate,
   formatCompiledAtUtc,
+  formatSnapshotProvenanceLabel,
   formatSnapshotSyncErrorMessage,
+  isPreviewSnapshotDataset,
   parseSnapshotManifest,
   resolveOfficialManifestUrl,
   shouldInstallBundledSnapshot,
@@ -667,6 +669,29 @@ registerTest('Bundled bootstrap upgrades, OTA downgrade blocking, timestamp & of
     ),
     'No internet connection. Connect to Wi-Fi or mobile data to check for updates.',
     'maps Java DNS failure to friendly offline copy',
+  );
+
+  // Preview pill visibility & provenance label
+  assertEqual(isPreviewSnapshotDataset(null), false, 'null metadata -> no Preview badge');
+  assertEqual(
+    isPreviewSnapshotDataset({ ...installedV13, datasetVersionId: 'dmrc_preview_14a' }),
+    true,
+    'preview dataset shows Preview badge',
+  );
+  assertEqual(
+    isPreviewSnapshotDataset({ ...installedV13, datasetVersionId: 'dmrc_ncr_v1.0.0' }),
+    false,
+    'production dataset hides Preview badge',
+  );
+  assertEqual(
+    formatSnapshotProvenanceLabel({ ...installedV13, verificationStatus: 'unverified' }),
+    'OTD GTFS + Verified Overlays',
+    'v1.3.0 provenance label avoids raw unverified string',
+  );
+  assertEqual(
+    formatSnapshotProvenanceLabel({ ...installedV13, verificationStatus: 'verified' }),
+    'Verified',
+    'verified provenance label',
   );
 });
 

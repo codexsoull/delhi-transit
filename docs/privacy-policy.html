@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Delhi Transit</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0a0a0b;
+      --surface: #141416;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f5f5f7;
+      --muted: #a1a1aa;
+      --accent: #a78bfa;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #faf9f6;
+        --surface: #ffffff;
+        --border: rgba(17, 17, 19, 0.1);
+        --text: #111113;
+        --muted: #52525b;
+        --accent: #6d28d9;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 20px 64px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.75rem;
+      letter-spacing: -0.02em;
+    }
+    .meta {
+      margin: 0 0 24px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    h2 {
+      margin: 26px 0 8px;
+      font-size: 1.1rem;
+      letter-spacing: -0.01em;
+    }
+    p, li {
+      color: var(--muted);
+      font-size: 0.96rem;
+    }
+    ul { padding-left: 20px; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .disclaimer {
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <article class="card">
+      <h1>Privacy Policy — Delhi Transit</h1>
+      <p class="meta">Effective Date: December 2026 &middot; Offline Metro Companion for Delhi NCR</p>
+
+      <p>
+        <strong>Delhi Transit</strong> is built to work 100% offline. We do not require user accounts,
+        we do not collect personal information, and we do not include any third-party analytics,
+        crash-tracking telemetry, or advertising SDKs.
+      </p>
+
+      <h2>1. Data Stored Locally on Your Device</h2>
+      <p>
+        All route searches, pinned journeys, favorite stations, theme preferences, and your installed
+        SQLite metro snapshot remain strictly inside the app's private storage on your device and are
+        never uploaded to any server.
+      </p>
+
+      <h2>2. Optional Foreground Location Access</h2>
+      <p>
+        If you grant foreground location permission (<code>ACCESS_FINE_LOCATION</code> /
+        <code>ACCESS_COARSE_LOCATION</code>), your GPS coordinates are processed strictly in memory
+        on your device to highlight nearby metro stations and estimate progress during Live Guidance.
+        Background location access is explicitly blocked, and location coordinates are never logged
+        or transmitted remotely.
+      </p>
+
+      <h2>3. Optional User-Triggered Network Actions</h2>
+      <ul>
+        <li>
+          <strong>Check for Updates (Settings):</strong> Connects only when you tap update checks to
+          download verified public transit snapshot files from GitHub Releases
+          (<code>github.com/codexsoull/delhi-transit</code>).
+        </li>
+        <li>
+          <strong>Buy QR Ticket:</strong> Opens the official DMRC WhatsApp ticketing deep link
+          (<code>wa.me/919650855800</code>) in your device's external WhatsApp or browser app when you
+          explicitly tap it.
+        </li>
+        <li>
+          <strong>Optional AI Enhancement (Ask):</strong> The Ask screen answers routes, fares,
+          timings, exit gates, platforms, and amenities completely offline. Only if you choose to
+          save your own Google Gemini API key in Ask settings does the app send that specific question
+          directly to Google's Gemini API.
+        </li>
+      </ul>
+
+      <h2>4. Open Data Attributions</h2>
+      <ul>
+        <li>
+          Public Delhi NCR transit schedules &amp; station data sourced via
+          <a href="https://otd.delhi.gov.in/" rel="noopener noreferrer">Open Transit Data (OTD Delhi)</a>.
+        </li>
+        <li>
+          Station food courts, snack shops, washrooms, ATMs, and lift metadata sourced via
+          <a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer">&copy; OpenStreetMap contributors (ODbL)</a>.
+        </li>
+      </ul>
+
+      <h2>5. Contact &amp; Support</h2>
+      <p>
+        For privacy questions, corrections, or feedback, please open an issue on the project repository:
+        <a href="https://github.com/codexsoull/delhi-transit/issues" rel="noopener noreferrer">
+          github.com/codexsoull/delhi-transit/issues
+        </a>.
+      </p>
+
+      <p class="disclaimer">
+        <strong>Independent App Disclaimer:</strong> Delhi Transit is an independent open-data project
+        and is not affiliated with, endorsed by, or officially connected with Delhi Metro Rail Corporation
+        (DMRC), Noida Metro Rail Corporation (NMRC), or Rapid Metro Gurugram.
+      </p>
+    </article>
+  </main>
+</body>
+</html>

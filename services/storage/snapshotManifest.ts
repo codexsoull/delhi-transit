@@ -458,6 +458,35 @@ export function formatSnapshotSyncErrorMessage(error: unknown): string {
 }
 
 /**
+ * Returns true only when the installed dataset represents a preview/dev build
+ * (so production `dmrc_ncr_v1.0.0` releases never show a `Preview` badge).
+ */
+export function isPreviewSnapshotDataset(
+  metadata: SnapshotMetadata | null,
+): boolean {
+  if (!metadata) {
+    return false;
+  }
+  return /(preview|dev)/i.test(metadata.datasetVersionId);
+}
+
+/**
+ * Formats an accurate human-readable provenance summary for Settings -> Data details
+ * without exposing raw internal `"unverified"` status strings.
+ */
+export function formatSnapshotProvenanceLabel(
+  metadata: SnapshotMetadata,
+): string {
+  if (metadata.verificationStatus === 'verified') {
+    return 'Verified';
+  }
+  if (compareSemver(metadata.schemaVersion, '1.2.0') >= 0) {
+    return 'OTD GTFS + Verified Overlays';
+  }
+  return 'OTD GTFS';
+}
+
+/**
  * Evaluates whether a candidate manifest should be installed, skipped as
  * up-to-date, or blocked due to schema incompatibility or verification downgrade.
  */

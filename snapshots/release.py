@@ -9,6 +9,7 @@ and `release_summary.json` into a gitignored output directory.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import re
@@ -118,6 +119,7 @@ def build_release_bundle(
     platform_overlay_path: Path | str | None = None,
     amenities_overlay_path: Path | str | None = None,
     snapshot_url_base: str | None = None,
+    dataset_version_id: str | None = None,
     compiled_at_utc: str = "",
 ) -> dict[str, Any]:
     """Builds, verifies, and checksums a reproducible snapshot release directory."""
@@ -139,6 +141,14 @@ def build_release_bundle(
     summary_path = out_dir / "release_summary.json"
 
     graph = load_graph_snapshot(Path(graph_json_path))
+    if dataset_version_id is not None and dataset_version_id.strip():
+        graph = dataclasses.replace(
+            graph,
+            metadata=dataclasses.replace(
+                graph.metadata,
+                dataset_version_id=dataset_version_id.strip(),
+            ),
+        )
     fare_ruleset = (
         load_fare_rules_from_json(Path(fares_json_path))
         if fares_json_path is not None
@@ -324,6 +334,10 @@ def main() -> int:
         "--snapshot-url-base",
         help="Optional HTTPS base URL (e.g. https://github.com/<owner>/<repo>/releases/download/<tag>)",
     )
+    parser.add_argument(
+        "--dataset-version-id",
+        help="Optional dataset_version_id override for production releases (e.g. dmrc_ncr_v1.0.0)",
+    )
     args = parser.parse_args()
 
     try:
@@ -338,6 +352,7 @@ def main() -> int:
             platform_overlay_path=args.platform_overlay,
             amenities_overlay_path=args.amenities_overlay,
             snapshot_url_base=args.snapshot_url_base,
+            dataset_version_id=args.dataset_version_id,
         )
     except (SnapshotBuildError, SnapshotVerificationError) as exc:
         print(f"[ERROR] {exc}")

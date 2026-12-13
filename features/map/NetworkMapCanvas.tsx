@@ -28,6 +28,7 @@ import {
   type SchematicLayout,
   type SchematicStationPoint,
 } from '@/services/network/schematicLayout';
+import { formatMetroLineShortLabel } from '@/services/stations/textFormatters';
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 6;
@@ -723,7 +724,7 @@ export function NetworkMapCanvas({
                           color: token.textOnColor,
                         }}
                       >
-                        {info?.code ?? token.label}
+                        {formatMetroLineShortLabel(info?.code, lid)}
                       </AppText>
                     </View>
                   );

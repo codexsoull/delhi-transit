@@ -28,6 +28,7 @@ import {
   subscribeToSnapshotChanges,
 } from '@/services/storage/database';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
+import { formatMetroLineShortLabel } from '@/services/stations/textFormatters';
 import type { SnapshotState } from '@/services/storage/types';
 
 type MapMode = 'map' | 'lines' | 'places';
@@ -290,7 +291,7 @@ export function MapView() {
                     tone={selected ? 'primary' : 'secondary'}
                     style={{ fontWeight: selected ? '600' : '500' }}
                   >
-                    {line.lineCode}
+                    {formatMetroLineShortLabel(line.lineCode, line.lineId)}
                   </AppText>
                   <AppText variant="caption" tone="tertiary">
                     {`(${line.stationCount})`}
@@ -341,7 +342,7 @@ export function MapView() {
               <TextInput
                 value={filterQuery}
                 onChangeText={setFilterQuery}
-                placeholder={`Filter stations on ${activeLine.lineCode}...`}
+                placeholder={`Filter stations on ${formatMetroLineShortLabel(activeLine.lineCode, activeLine.lineId)}...`}
                 placeholderTextColor={theme.colors.textTertiary}
                 style={[
                   styles.filterInput,

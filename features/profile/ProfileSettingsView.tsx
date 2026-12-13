@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -38,7 +40,9 @@ import type { SnapshotDownloadState } from '@/services/storage/snapshotDownloade
 import { getLastBundledBootstrapDiagnostics } from '@/services/storage/bundledSnapshotBootstrap';
 import {
   formatCompiledAtUtc,
+  formatSnapshotProvenanceLabel,
   formatSnapshotSyncErrorMessage,
+  isPreviewSnapshotDataset,
 } from '@/services/storage/snapshotManifest';
 import type { SnapshotState } from '@/services/storage/types';
 
@@ -222,7 +226,6 @@ export function ProfileSettingsView() {
 
   const activeMetadata =
     snapshotState?.status === 'ready' ? snapshotState.metadata : null;
-  const isVerified = activeMetadata?.verificationStatus === 'verified';
 
   return (
     <SafeAreaView
@@ -360,7 +363,7 @@ export function ProfileSettingsView() {
                         : 'Download metro data to plan journeys and inspect stations offline.'}
                   </AppText>
                 </View>
-                {activeMetadata && !isVerified ? (
+                {isPreviewSnapshotDataset(activeMetadata) ? (
                   <Badge label="Preview" tone="neutral" />
                 ) : null}
               </View>
@@ -428,8 +431,12 @@ export function ProfileSettingsView() {
                         <AppText variant="caption" tone="tertiary">
                           Verification
                         </AppText>
-                        <AppText variant="caption" tone="secondary">
-                          {activeMetadata.verificationStatus}
+                        <AppText
+                          variant="caption"
+                          tone="secondary"
+                          style={styles.metaValueRight}
+                        >
+                          {formatSnapshotProvenanceLabel(activeMetadata)}
                         </AppText>
                       </View>
                       <View style={styles.metaRow}>
@@ -474,7 +481,11 @@ export function ProfileSettingsView() {
                         <AppText variant="caption" tone="tertiary">
                           Amenities
                         </AppText>
-                        <AppText variant="caption" tone="secondary">
+                        <AppText
+                          variant="caption"
+                          tone="secondary"
+                          style={styles.metaValueRight}
+                        >
                           © OpenStreetMap contributors (ODbL)
                         </AppText>
                       </View>
@@ -581,6 +592,32 @@ export function ProfileSettingsView() {
                   {appVersion}
                 </AppText>
               </View>
+              <Divider />
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="Open Privacy Policy"
+                onPress={() => {
+                  Linking.openURL(
+                    'https://codexsoull.github.io/delhi-transit/privacy-policy.html',
+                  ).catch(() => {
+                    Alert.alert(
+                      'Privacy Policy',
+                      'Visit https://codexsoull.github.io/delhi-transit/privacy-policy.html in your browser.',
+                    );
+                  });
+                }}
+                style={({ pressed }) => [
+                  styles.infoRow,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <AppText variant="bodyMedium">Privacy Policy</AppText>
+                <Ionicons
+                  name="open-outline"
+                  size={16}
+                  color={theme.colors.textTertiary}
+                />
+              </Pressable>
             </Card>
           </View>
         </View>
