@@ -7,6 +7,11 @@
  */
 
 import {
+  buildSnapshotCacheKey,
+  filterCachedStations,
+  SnapshotRepositoryCache,
+} from '../storage/repositoryCache';
+import {
   downloadAndInstallSnapshot,
   sha256Hex,
   SnapshotDownloadError,
@@ -28,6 +33,7 @@ import {
   parseSnapshotManifest,
   resolveOfficialManifestUrl,
   shouldInstallBundledSnapshot,
+  shouldSkipBundledAssetIo,
   SnapshotManifestError,
   SnapshotUrlError,
   validateDownloadUrl,
@@ -693,6 +699,110 @@ registerTest('Bundled bootstrap upgrades, OTA downgrade blocking, timestamp & of
     'Verified',
     'verified provenance label',
   );
+
+  // Fast-path asset I/O skip gate
+  assertEqual(
+    shouldSkipBundledAssetIo(installedV13, bundledV13, false),
+    true,
+    'skips bundled .sqlite read/SHA-256 when installed matches bundled',
+  );
+  assertEqual(
+    shouldSkipBundledAssetIo(
+      { ...installedV13, compiledAtUtc: '2026-12-20T00:00:00Z' },
+      bundledV13,
+      false,
+    ),
+    true,
+    'skips bundled .sqlite read/SHA-256 when installed is newer',
+  );
+  assertEqual(
+    shouldSkipBundledAssetIo(null, bundledV13, true),
+    true,
+    'skips bundled .sqlite read/SHA-256 when suppressed by user removal',
+  );
+  assertEqual(
+    shouldSkipBundledAssetIo(null, bundledV13, false),
+    false,
+    'runs asset load/verify only on fresh install',
+  );
+  assertEqual(
+    shouldSkipBundledAssetIo(installedV11, bundledV13, false),
+    false,
+    'runs asset load/verify on upgrade',
+  );
+});
+
+registerTest('SnapshotRepositoryCache deduplicates queries, caches reads & invalidates on snapshot change', async () => {
+  const cache = new SnapshotRepositoryCache();
+  const key1 = buildSnapshotCacheKey('snap_v1.sqlite', {
+    schemaVersion: '1.3.0',
+    datasetVersionId: 'SYNTH_V1',
+    verificationStatus: 'unverified',
+    graphChecksumSha256: '1'.repeat(64),
+    rulesetChecksumSha256: null,
+    operatorIds: ['SYNTH'],
+    compiledAtUtc: '2026-12-13T00:00:00Z',
+  });
+  const key2 = buildSnapshotCacheKey('snap_v1.sqlite', {
+    schemaVersion: '1.3.0',
+    datasetVersionId: 'SYNTH_V1',
+    verificationStatus: 'unverified',
+    graphChecksumSha256: '2'.repeat(64),
+    rulesetChecksumSha256: null,
+    operatorIds: ['SYNTH'],
+    compiledAtUtc: '2026-12-14T00:00:00Z',
+  });
+
+  let loadCalls = 0;
+  const loader = async () => {
+    loadCalls += 1;
+    return [
+      {
+        stationId: '518',
+        stationName: 'Delta 1',
+        normalizedName: 'delta 1',
+        latitude: 28.481,
+        longitude: 77.515,
+        operatorId: 'NMRC',
+      },
+      {
+        stationId: '234',
+        stationName: 'Noida Sec-52',
+        normalizedName: 'noida sec-52',
+        latitude: 28.5868,
+        longitude: 77.3727,
+        operatorId: 'DMRC',
+      },
+    ];
+  };
+
+  // Concurrent + sequential hits share 1 single loader invocation
+  const [r1, r2] = await Promise.all([
+    cache.getOrLoad(key1, 'stations', loader),
+    cache.getOrLoad(key1, 'stations', loader),
+  ]);
+  const r3 = await cache.getOrLoad(key1, 'stations', loader);
+  assertEqual(loadCalls, 1, 'cache deduplicates concurrent & repeated reads');
+  assertEqual(r1.length, 2, 'returns cached stations');
+  assertEqual(r2, r1, 'concurrent callers receive exact cached reference');
+  assertEqual(r3, r1, 'subsequent callers receive cached reference');
+
+  // Synchronous in-memory station + alias filter
+  const aliases = [
+    { stationId: '518', aliasName: 'Delta-1' },
+    { stationId: '518', aliasName: 'Delta 1 Greater Noida' },
+  ];
+  assertEqual(filterCachedStations('delta 1', r3, aliases)[0]?.stationId, '518', 'delta 1 match');
+  assertEqual(filterCachedStations('delta-1', r3, aliases)[0]?.stationId, '518', 'delta-1 alias match');
+  assertEqual(
+    filterCachedStations('delta 1 greater noida', r3, aliases)[0]?.stationId,
+    '518',
+    'delta 1 greater noida alias match',
+  );
+
+  // Snapshot upgrade/key change invalidates cache cleanly
+  await cache.getOrLoad(key2, 'stations', loader);
+  assertEqual(loadCalls, 2, 'key change invalidates cache and reloads once');
 });
 
 async function runAll(): Promise<void> {

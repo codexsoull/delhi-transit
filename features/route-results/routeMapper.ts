@@ -171,14 +171,13 @@ export function mapRouteResultToViewModel(
 
     const walkMin = Math.max(1, Math.round(leg.durationSec / 60));
     const walkMeters = Math.round(leg.walkDistanceM);
+    const requiresSeparateTicket =
+      leg.requiresNewTicket === true || leg.isPaidArea === false;
     const walkTypeNote =
       leg.legType === 'WALK'
-        ? `Walk to ${leg.toStationName} (~${walkMin} min, ${walkMeters} m)`
+        ? `${requiresSeparateTicket ? 'Exit & walk' : 'Walk'} to ${leg.toStationName} (~${walkMin} min, ${walkMeters} m)`
         : `Interchange (~${walkMin} min walk, ${walkMeters} m)`;
-    const ticketSuffix =
-      leg.requiresNewTicket === true || leg.isPaidArea === false
-        ? ' • Separate ticket'
-        : '';
+    const ticketSuffix = requiresSeparateTicket ? ' • Separate ticket' : '';
 
     const followingTrack = route.legs
       .slice(idx + 1)

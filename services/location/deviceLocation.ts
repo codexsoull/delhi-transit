@@ -17,6 +17,19 @@ async function readBestCoordinates(): Promise<LocationLookupResult> {
       };
     }
 
+    const lastKnown = await Location.getLastKnownPositionAsync({
+      maxAge: 120_000,
+    }).catch(() => null);
+    if (lastKnown) {
+      return {
+        status: 'granted',
+        coords: {
+          latitude: lastKnown.coords.latitude,
+          longitude: lastKnown.coords.longitude,
+        },
+      };
+    }
+
     const current = await Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });

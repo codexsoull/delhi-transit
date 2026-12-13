@@ -41,7 +41,9 @@ REQUIRED_INDEXES_V1_2: tuple[str, ...] = REQUIRED_INDEXES_V1_1 + (
     "idx_station_platforms_station_line",
 )
 
-REQUIRED_INDEXES: tuple[str, ...] = REQUIRED_INDEXES_V1_2
+REQUIRED_INDEXES: tuple[str, ...] = REQUIRED_INDEXES_V1_2 + (
+    "idx_station_aliases_station",
+)
 
 REQUIRED_META_KEYS: tuple[str, ...] = (
     "schema_version",
@@ -171,6 +173,9 @@ CREATE TABLE station_amenities (
 
 CREATE INDEX idx_stations_normalized_name
   ON stations (normalized_name);
+
+CREATE INDEX idx_station_aliases_station
+  ON station_aliases (station_id);
 
 CREATE INDEX idx_boarding_nodes_station
   ON boarding_nodes (station_id);

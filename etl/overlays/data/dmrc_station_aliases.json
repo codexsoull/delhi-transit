@@ -94,6 +94,9 @@
     { "raw_alias": "Terminal 3 Airport", "canonical_station_id": "154", "source_reference": "DELHI_LANDMARK_ALIAS_154_T3_FULL" },
     { "raw_alias": "Airport T1", "canonical_station_id": "191", "source_reference": "DELHI_LANDMARK_ALIAS_191_T1" },
     { "raw_alias": "NSP", "canonical_station_id": "16", "source_reference": "DELHI_LANDMARK_ALIAS_16_NSP" },
-    { "raw_alias": "INA Market", "canonical_station_id": "56", "source_reference": "DELHI_LANDMARK_ALIAS_56_INA" }
+    { "raw_alias": "INA Market", "canonical_station_id": "56", "source_reference": "DELHI_LANDMARK_ALIAS_56_INA" },
+    { "raw_alias": "Delta-1", "canonical_station_id": "518", "source_reference": "NMRC_ALIAS_518_HYPHEN" },
+    { "raw_alias": "Delta 1 Greater Noida", "canonical_station_id": "518", "source_reference": "NMRC_ALIAS_518_GN" },
+    { "raw_alias": "Noida Sector 52", "canonical_station_id": "234", "source_reference": "DMRC_ALIAS_234_SECTOR52" }
   ]
 }

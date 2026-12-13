@@ -548,3 +548,19 @@ export function evaluateSnapshotUpdate(
 
   return 'UPDATE_AVAILABLE';
 }
+
+/**
+ * Pure fast-path gate used by bundled snapshot bootstrap to avoid loading or
+ * hashing the bundled `.sqlite` binary when the installed snapshot is already
+ * current or newer (or user-removed).
+ */
+export function shouldSkipBundledAssetIo(
+  currentMetadata: SnapshotMetadata | null,
+  bundledManifest: SnapshotManifestPayload,
+  suppressed: boolean,
+): boolean {
+  if (!currentMetadata && suppressed) {
+    return true;
+  }
+  return !shouldInstallBundledSnapshot(currentMetadata, bundledManifest);
+}

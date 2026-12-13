@@ -483,6 +483,21 @@ registerTest('DMRC weekday vs Sunday slabs, 10% Smart Card discount, and Airport
       currency: 'INR',
     },
     {
+      ruleId: 'SYNTH_DMRC_WK_21_32',
+      operatorId: 'DMRC',
+      lineId: null,
+      ruleType: 'DISTANCE_SLAB',
+      dayType: 'WEEKDAY',
+      minValue: '21000',
+      maxValue: '32000',
+      baseFareInr: '54.00',
+      smartCardDiscountPct: '10.00',
+      offPeakDiscountPct: '10.00',
+      validFrom: '2025-08-25',
+      validTo: null,
+      currency: 'INR',
+    },
+    {
       ruleId: 'SYNTH_DMRC_SUN_12_21',
       operatorId: 'DMRC',
       lineId: null,
@@ -558,6 +573,21 @@ registerTest('NMRC Aqua slabs, Rapid Metro flat fare, combined Sikanderpur trip 
       minValue: '12000',
       maxValue: '21000',
       baseFareInr: '43.00',
+      smartCardDiscountPct: '10.00',
+      offPeakDiscountPct: '10.00',
+      validFrom: '2025-08-25',
+      validTo: null,
+      currency: 'INR',
+    },
+    {
+      ruleId: 'SYNTH_DMRC_WK_21_32',
+      operatorId: 'DMRC',
+      lineId: null,
+      ruleType: 'DISTANCE_SLAB',
+      dayType: 'WEEKDAY',
+      minValue: '21000',
+      maxValue: '32000',
+      baseFareInr: '54.00',
       smartCardDiscountPct: '10.00',
       offPeakDiscountPct: '10.00',
       validFrom: '2025-08-25',
@@ -775,6 +805,45 @@ registerTest('NMRC Aqua slabs, Rapid Metro flat fare, combined Sikanderpur trip 
   assertEqual(combined.segments[0]!.finalFarePaise, 4300n, 'DMRC leg ₹43');
   assertEqual(combined.segments[1]!.finalFarePaise, 2000n, 'Rapid Metro leg ₹20');
   assertEqual(combined.totalFarePaise, 6300n, 'Combined total ₹63');
+
+  // Cross-operator DMRC -> NMRC Aqua route via Noida Sec-52 <-> Noida Sector 51 WALK transfer
+  const dmrcNmrcGraph = buildSyntheticGraph(
+    [
+      { stationId: '137', stationName: 'Tughlakabad Station', normalizedName: 'tughlakabad station', latitude: 28.502, longitude: 77.299, operatorId: 'DMRC' },
+      { stationId: '234', stationName: 'Noida Sec-52', normalizedName: 'noida sec-52', latitude: 28.587, longitude: 77.373, operatorId: 'DMRC' },
+      { stationId: '500', stationName: 'Noida Sector 51', normalizedName: 'noida sector 51', latitude: 28.586, longitude: 77.375, operatorId: 'NMRC' },
+      { stationId: '518', stationName: 'Delta 1', normalizedName: 'delta 1', latitude: 28.481, longitude: 77.515, operatorId: 'NMRC' },
+    ],
+    [
+      { nodeId: 'DMRC_VIOLET__137', stationId: '137', lineId: 'DMRC_VIOLET', lineCode: 'VIOLET', operatorId: 'DMRC', sequenceOrder: 1, latitude: 28.502, longitude: 77.299 },
+      { nodeId: 'DMRC_BLUE__234', stationId: '234', lineId: 'DMRC_BLUE', lineCode: 'BLUE', operatorId: 'DMRC', sequenceOrder: 2, latitude: 28.587, longitude: 77.373 },
+      { nodeId: 'NMRC_AQUA__500', stationId: '500', lineId: 'NMRC_AQUA', lineCode: 'AQUA', operatorId: 'NMRC', sequenceOrder: 1, latitude: 28.586, longitude: 77.375 },
+      { nodeId: 'NMRC_AQUA__518', stationId: '518', lineId: 'NMRC_AQUA', lineCode: 'AQUA', operatorId: 'NMRC', sequenceOrder: 19, latitude: 28.481, longitude: 77.515 },
+    ],
+    [
+      { edgeId: 'T_DMRC', fromNodeId: 'DMRC_VIOLET__137', toNodeId: 'DMRC_BLUE__234', edgeType: 'TRACK', lineId: 'DMRC_BLUE', durationSec: 2692, distanceM: 24092, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+      { edgeId: 'WALK__DMRC_BLUE__234__NMRC_AQUA__500', fromNodeId: 'DMRC_BLUE__234', toNodeId: 'NMRC_AQUA__500', edgeType: 'WALK', lineId: null, durationSec: 360, distanceM: null, walkDistanceM: 300, isTransfer: true, isOperatorChange: true, isPaidArea: false, requiresNewTicket: true },
+      { edgeId: 'T_NMRC', fromNodeId: 'NMRC_AQUA__500', toNodeId: 'NMRC_AQUA__518', edgeType: 'TRACK', lineId: 'NMRC_AQUA', durationSec: 2160, distanceM: 25904, walkDistanceM: null, isTransfer: false, isOperatorChange: false, isPaidArea: true, requiresNewTicket: false },
+    ],
+  );
+  const aquaRoute = findRoute(dmrcNmrcGraph, {
+    originStationId: '137',
+    destinationStationId: '518',
+    preference: 'FASTEST',
+  });
+  assertEqual(aquaRoute.walkingTransferCount, 1, 'Noida Sec-52 -> Sector 51 WALK transfer');
+  assertEqual(aquaRoute.operatorChangeCount, 1, 'Cross-operator DMRC -> NMRC change');
+  assertEqual(aquaRoute.separateTicketCount, 1, 'Separate ticket required');
+  const aquaFare = calculateRouteFare(ncrRules, {
+    route: aquaRoute,
+    travelDateIso: '2026-12-14',
+    paymentMethod: 'TOKEN',
+  });
+  assertEqual(aquaFare.status, 'CALCULATED', 'Combined DMRC + NMRC fare CALCULATED');
+  assertEqual(aquaFare.segments.length, 2, 'Combined DMRC + NMRC has 2 ticket segments');
+  assertEqual(aquaFare.segments[0]!.finalFarePaise, 5400n, 'DMRC segment ₹54');
+  assertEqual(aquaFare.segments[1]!.finalFarePaise, 1000n, 'NMRC 1-hop synthetic segment ₹10');
+  assertEqual(aquaFare.totalFarePaise, 6400n, 'Combined fare summed cleanly');
 });
 
 registerTest('Snapshot metadata contract validation (schema_version === "1.0.0")', () => {

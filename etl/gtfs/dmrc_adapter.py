@@ -39,6 +39,49 @@ class CorridorSpec:
     operator_id: str
 
 
+@dataclass(frozen=True)
+class CrossStationWalkSpec:
+    """Verified out-of-system pedestrian transfer between two nearby stations."""
+
+    from_station_id: str
+    from_line_id: str
+    to_station_id: str
+    to_line_id: str
+    duration_sec: float
+    walk_distance_m: float
+    is_operator_change: bool
+    is_paid_area: bool
+    requires_new_ticket: bool
+
+
+CROSS_STATION_WALK_TRANSFERS: tuple[CrossStationWalkSpec, ...] = (
+    # Dedicated skywalk/walkway connecting DMRC Blue Line & NMRC Aqua Line
+    CrossStationWalkSpec(
+        from_station_id="234",  # Noida Sec-52
+        from_line_id="DMRC_BLUE",
+        to_station_id="500",  # Noida Sector 51
+        to_line_id="NMRC_AQUA",
+        duration_sec=360.0,
+        walk_distance_m=300.0,
+        is_operator_change=True,
+        is_paid_area=False,
+        requires_new_ticket=True,
+    ),
+    # Travellator skywalk connecting Airport Express & Pink Line
+    CrossStationWalkSpec(
+        from_station_id="156",  # Dhaula Kuan
+        from_line_id="DMRC_AIRPORT",
+        to_station_id="181",  # Durgabai Deshmukh South Campus
+        to_line_id="DMRC_PINK",
+        duration_sec=900.0,
+        walk_distance_m=1200.0,
+        is_operator_change=False,
+        is_paid_area=False,
+        requires_new_ticket=True,
+    ),
+)
+
+
 DEFAULT_CORRIDOR_MAP: dict[str, CorridorSpec] = {
     "RED": CorridorSpec("DMRC_RED", "RED", "DMRC"),
     "YELLOW": CorridorSpec("DMRC_YELLOW", "YELLOW", "DMRC"),
@@ -441,6 +484,34 @@ def adapt_gtfs_to_graph(
                     )
                 )
                 interchange_edge_count += 1
+
+    # 8b. Build verified cross-station out-of-system WALK links when both endpoints exist
+    for spec in CROSS_STATION_WALK_TRANSFERS:
+        if (spec.from_line_id, spec.from_station_id) not in corridor_seq_map:
+            continue
+        if (spec.to_line_id, spec.to_station_id) not in corridor_seq_map:
+            continue
+        pairs = (
+            (spec.from_line_id, spec.from_station_id, spec.to_line_id, spec.to_station_id),
+            (spec.to_line_id, spec.to_station_id, spec.from_line_id, spec.from_station_id),
+        )
+        for src_line, src_sid, dst_line, dst_sid in pairs:
+            edges.append(
+                GraphEdge(
+                    edge_id=f"WALK__{src_line}__{src_sid}__{dst_line}__{dst_sid}",
+                    from_node_id=f"{src_line}__{src_sid}",
+                    to_node_id=f"{dst_line}__{dst_sid}",
+                    edge_type=EdgeType.WALK,
+                    duration_sec=spec.duration_sec,
+                    distance_m=None,
+                    walk_distance_m=spec.walk_distance_m,
+                    line_id=None,
+                    is_transfer=True,
+                    is_operator_change=spec.is_operator_change,
+                    is_paid_area=spec.is_paid_area,
+                    requires_new_ticket=spec.requires_new_ticket,
+                )
+            )
 
     dataset = load_from_records(
         dataset_version_id=provenance.dataset_version,

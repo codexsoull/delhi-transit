@@ -13,7 +13,7 @@ import {
 import { verifyBundledSnapshotBytes } from '@/services/storage/snapshotDownloader';
 import {
   parseSnapshotManifest,
-  shouldInstallBundledSnapshot,
+  shouldSkipBundledAssetIo,
 } from '@/services/storage/snapshotManifest';
 
 export type BundledBootstrapResult =
@@ -114,15 +114,14 @@ async function runBundledBootstrap(): Promise<BundledBootstrapResult> {
     const userDb = await getDatabase();
     const manifest = parseSnapshotManifest(BUNDLED_SNAPSHOT_ASSET.manifest);
     const currentMetadata = await readInstalledSnapshotMetadata();
+    const suppressed = !currentMetadata
+      ? await isBundledBootstrapSuppressed(userDb)
+      : false;
 
-    if (!currentMetadata && (await isBundledBootstrapSuppressed(userDb))) {
-      recordDiagnostics('suppressed');
-      return { status: 'suppressed' };
-    }
-
-    if (!shouldInstallBundledSnapshot(currentMetadata, manifest)) {
-      recordDiagnostics('already_installed');
-      return { status: 'already_installed' };
+    if (shouldSkipBundledAssetIo(currentMetadata, manifest, suppressed)) {
+      const resultStatus = suppressed ? 'suppressed' : 'already_installed';
+      recordDiagnostics(resultStatus);
+      return { status: resultStatus };
     }
 
     const asset = Asset.fromModule(BUNDLED_SNAPSHOT_ASSET.assetModule);

@@ -1,4 +1,14 @@
-import { getActiveSnapshotHandle } from '@/services/storage/database';
+import {
+  getActiveSnapshotHandle,
+  subscribeToSnapshotChanges,
+  type SnapshotHandle,
+} from '@/services/storage/database';
+import {
+  buildSnapshotCacheKey,
+  filterCachedStations,
+  indexByStation,
+  SnapshotRepositoryCache,
+} from '@/services/storage/repositoryCache';
 import {
   normalizeSearchQuery,
   type AmenityAreaAccess,
@@ -169,11 +179,6 @@ interface StationAmenityRow {
   last_verified_date: string | null;
 }
 
-interface LandmarkStationRow extends StationRow {
-  gate_name: string;
-  landmark: string;
-}
-
 function mapStationGateRow(row: StationGateRow): StationGateRecord {
   return {
     gateId: row.gate_id,
@@ -267,9 +272,107 @@ function mapFareRuleRow(row: FareRuleRow): FareRuleRecord {
 
 /**
  * Read-only `expo-sqlite` implementation of `TransitRepository` backed by the
- * Milestone 10A schema and indexes.
+ * Milestone 10A schema and indexes, with snapshot-keyed in-memory caching.
  */
 export class ExpoSqliteTransitRepository implements TransitRepository {
+  private readonly cache = new SnapshotRepositoryCache();
+  private unsubSnapshotChanges: (() => void) | null = null;
+
+  private ensureCacheSubscription(): void {
+    if (!this.unsubSnapshotChanges) {
+      this.unsubSnapshotChanges = subscribeToSnapshotChanges(() => {
+        this.cache.clear();
+      });
+    }
+  }
+
+  private cacheKey(handle: SnapshotHandle): string {
+    this.ensureCacheSubscription();
+    return buildSnapshotCacheKey(handle.databaseName, handle.metadata);
+  }
+
+  private async getTableNames(handle: SnapshotHandle): Promise<Set<string>> {
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'tableNames', async () => {
+      const rows = await handle.db.getAllAsync<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table';",
+      );
+      return new Set(rows.map((r) => r.name));
+    });
+  }
+
+  private async getStationsMap(
+    handle: SnapshotHandle,
+  ): Promise<ReadonlyMap<string, OfflineStationRecord>> {
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'stationById', async () => {
+      const stations = await this.listAllStations();
+      const map = new Map<string, OfflineStationRecord>();
+      for (const s of stations) {
+        map.set(s.stationId, s);
+      }
+      return map;
+    });
+  }
+
+  private async getNodesByStationMap(
+    handle: SnapshotHandle,
+  ): Promise<ReadonlyMap<string, readonly BoardingNodeRecord[]>> {
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'nodesByStation', async () => {
+      const nodes = await this.listAllBoardingNodes();
+      return indexByStation(nodes, (n) => n.stationId);
+    });
+  }
+
+  private async getGatesByStationMap(
+    handle: SnapshotHandle,
+  ): Promise<ReadonlyMap<string, readonly StationGateRecord[]>> {
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'gatesByStation', async () => {
+      const gates = await this.listAllStationGates();
+      return indexByStation(gates, (g) => g.stationId);
+    });
+  }
+
+  private async getFacilityByStationMap(
+    handle: SnapshotHandle,
+  ): Promise<ReadonlyMap<string, StationFacilityRecord>> {
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'facilityByStation', async () => {
+      const facilities = await this.listAllStationFacilities();
+      const map = new Map<string, StationFacilityRecord>();
+      for (const f of facilities) {
+        map.set(f.stationId, f);
+      }
+      return map;
+    });
+  }
+
+  private async getPlatformsByStationMap(
+    handle: SnapshotHandle,
+  ): Promise<ReadonlyMap<string, readonly StationPlatformRecord[]>> {
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'platformsByStation', async () => {
+      const platforms = await this.listAllStationPlatforms();
+      return indexByStation(platforms, (p) => p.stationId);
+    });
+  }
+
+  private async getAmenityByStationMap(
+    handle: SnapshotHandle,
+  ): Promise<ReadonlyMap<string, StationAmenityRecord>> {
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'amenityByStation', async () => {
+      const amenities = await this.listAllStationAmenities();
+      const map = new Map<string, StationAmenityRecord>();
+      for (const a of amenities) {
+        map.set(a.stationId, a);
+      }
+      return map;
+    });
+  }
+
   async getMetadata(): Promise<SnapshotMetadata | null> {
     const handle = await getActiveSnapshotHandle();
     return handle ? handle.metadata : null;
@@ -281,46 +384,11 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    const normalized = normalizeSearchQuery(query);
-    const boundedLimit = Math.max(1, Math.min(limit, 100));
-
-    if (normalized.length === 0) {
-      const rows = await handle.db.getAllAsync<StationRow>(
-        `SELECT station_id, station_name, normalized_name, latitude, longitude, operator_id
-         FROM stations
-         ORDER BY normalized_name ASC, station_id ASC
-         LIMIT ?;`,
-        boundedLimit,
-      );
-      return rows.map(mapStationRow);
-    }
-
-    const prefixPattern = `${normalized}%`;
-    const containsPattern = `%${normalized}%`;
-
-    // Leverages `idx_stations_normalized_name` and `station_aliases`.
-    const rows = await handle.db.getAllAsync<StationRow>(
-      `SELECT DISTINCT s.station_id, s.station_name, s.normalized_name, s.latitude, s.longitude, s.operator_id
-       FROM stations s
-       LEFT JOIN station_aliases a ON a.station_id = s.station_id
-       WHERE s.normalized_name LIKE ? OR a.normalized_alias LIKE ?
-       ORDER BY
-         CASE
-           WHEN s.normalized_name LIKE ? THEN 0
-           WHEN a.normalized_alias LIKE ? THEN 1
-           ELSE 2
-         END,
-         s.normalized_name ASC,
-         s.station_id ASC
-       LIMIT ?;`,
-      containsPattern,
-      containsPattern,
-      prefixPattern,
-      prefixPattern,
-      boundedLimit,
-    );
-
-    return rows.map(mapStationRow);
+    const [stations, aliases] = await Promise.all([
+      this.listAllStations(),
+      this.listAllStationAliases(),
+    ]);
+    return filterCachedStations(query, stations, aliases, limit);
   }
 
   async searchStationsByGateLandmark(
@@ -337,52 +405,46 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    // Graceful 1.0.0 compatibility: return [] if station_gates table does not exist.
-    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_gates';",
-    );
-    if (!tableExists) {
+    const tables = await this.getTableNames(handle);
+    if (!tables.has('station_gates')) {
       return [];
     }
 
+    const [stationsMap, gates] = await Promise.all([
+      this.getStationsMap(handle),
+      this.listAllStationGates(),
+    ]);
+
     const boundedLimit = Math.max(1, Math.min(limit, 50));
-    const prefixPattern = `${normalized}%`;
-    const containsPattern = `%${normalized}%`;
-
-    const rows = await handle.db.getAllAsync<LandmarkStationRow>(
-      `SELECT s.station_id, s.station_name, s.normalized_name, s.latitude, s.longitude, s.operator_id,
-              g.gate_name, g.landmark
-       FROM station_gates g
-       JOIN stations s ON s.station_id = g.station_id
-       WHERE g.landmark IS NOT NULL AND LOWER(g.landmark) LIKE ?
-       ORDER BY
-         CASE WHEN LOWER(g.landmark) LIKE ? THEN 0 ELSE 1 END,
-         s.normalized_name ASC,
-         g.gate_name ASC
-       LIMIT ?;`,
-      containsPattern,
-      prefixPattern,
-      boundedLimit * 3,
-    );
-
+    const matches: { match: LandmarkStationMatch; isPrefix: boolean }[] = [];
     const seenStations = new Set<string>();
-    const matches: LandmarkStationMatch[] = [];
-    for (const row of rows) {
-      if (seenStations.has(row.station_id)) {
-        continue;
-      }
-      seenStations.add(row.station_id);
+
+    for (const gate of gates) {
+      if (!gate.landmark) continue;
+      const lowerLandmark = gate.landmark.toLowerCase();
+      if (!lowerLandmark.includes(normalized)) continue;
+      if (seenStations.has(gate.stationId)) continue;
+      const station = stationsMap.get(gate.stationId);
+      if (!station) continue;
+      seenStations.add(gate.stationId);
       matches.push({
-        station: mapStationRow(row),
-        gateName: row.gate_name,
-        landmark: row.landmark,
+        match: {
+          station,
+          gateName: gate.gateName,
+          landmark: gate.landmark,
+        },
+        isPrefix: lowerLandmark.startsWith(normalized),
       });
-      if (matches.length >= boundedLimit) {
-        break;
-      }
     }
 
-    return matches;
+    matches.sort((a, b) => {
+      if (a.isPrefix !== b.isPrefix) return a.isPrefix ? -1 : 1;
+      if (a.match.station.normalizedName < b.match.station.normalizedName) return -1;
+      if (a.match.station.normalizedName > b.match.station.normalizedName) return 1;
+      return a.match.gateName.localeCompare(b.match.gateName);
+    });
+
+    return matches.slice(0, boundedLimit).map((item) => item.match);
   }
 
   async listAllStations(): Promise<OfflineStationRecord[]> {
@@ -391,12 +453,15 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    const rows = await handle.db.getAllAsync<StationRow>(
-      `SELECT station_id, station_name, normalized_name, latitude, longitude, operator_id
-       FROM stations
-       ORDER BY normalized_name ASC, station_id ASC;`,
-    );
-    return rows.map(mapStationRow);
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'stations', async () => {
+      const rows = await handle.db.getAllAsync<StationRow>(
+        `SELECT station_id, station_name, normalized_name, latitude, longitude, operator_id
+         FROM stations
+         ORDER BY normalized_name ASC, station_id ASC;`,
+      );
+      return rows.map(mapStationRow);
+    });
   }
 
   async listAllBoardingNodes(): Promise<BoardingNodeRecord[]> {
@@ -405,12 +470,15 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    const rows = await handle.db.getAllAsync<BoardingNodeRow>(
-      `SELECT node_id, station_id, line_id, line_code, operator_id, sequence_order, latitude, longitude
-       FROM boarding_nodes
-       ORDER BY operator_id ASC, line_code ASC, sequence_order ASC, node_id ASC;`,
-    );
-    return rows.map(mapBoardingNodeRow);
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'boardingNodes', async () => {
+      const rows = await handle.db.getAllAsync<BoardingNodeRow>(
+        `SELECT node_id, station_id, line_id, line_code, operator_id, sequence_order, latitude, longitude
+         FROM boarding_nodes
+         ORDER BY operator_id ASC, line_code ASC, sequence_order ASC, node_id ASC;`,
+      );
+      return rows.map(mapBoardingNodeRow);
+    });
   }
 
   async listAllStationAliases(): Promise<StationAliasRecord[]> {
@@ -419,25 +487,26 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_aliases';",
-    );
-    if (!tableExists) {
+    const tables = await this.getTableNames(handle);
+    if (!tables.has('station_aliases')) {
       return [];
     }
 
-    const rows = await handle.db.getAllAsync<{
-      station_id: string;
-      alias_name: string;
-    }>(
-      `SELECT station_id, alias_name
-       FROM station_aliases
-       ORDER BY station_id ASC, normalized_alias ASC;`,
-    );
-    return rows.map((row) => ({
-      stationId: row.station_id,
-      aliasName: row.alias_name,
-    }));
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'aliases', async () => {
+      const rows = await handle.db.getAllAsync<{
+        station_id: string;
+        alias_name: string;
+      }>(
+        `SELECT station_id, alias_name
+         FROM station_aliases
+         ORDER BY station_id ASC, normalized_alias ASC;`,
+      );
+      return rows.map((row) => ({
+        stationId: row.station_id,
+        aliasName: row.alias_name,
+      }));
+    });
   }
 
   async listAllStationGates(): Promise<StationGateRecord[]> {
@@ -446,19 +515,20 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_gates';",
-    );
-    if (!tableExists) {
+    const tables = await this.getTableNames(handle);
+    if (!tables.has('station_gates')) {
       return [];
     }
 
-    const rows = await handle.db.getAllAsync<StationGateRow>(
-      `SELECT gate_id, station_id, gate_name, landmark, latitude, longitude, is_accessible
-       FROM station_gates
-       ORDER BY station_id ASC, gate_name ASC, gate_id ASC;`,
-    );
-    return rows.map(mapStationGateRow);
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'gates', async () => {
+      const rows = await handle.db.getAllAsync<StationGateRow>(
+        `SELECT gate_id, station_id, gate_name, landmark, latitude, longitude, is_accessible
+         FROM station_gates
+         ORDER BY station_id ASC, gate_name ASC, gate_id ASC;`,
+      );
+      return rows.map(mapStationGateRow);
+    });
   }
 
   async listAllStationFacilities(): Promise<StationFacilityRecord[]> {
@@ -467,19 +537,20 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_facilities';",
-    );
-    if (!tableExists) {
+    const tables = await this.getTableNames(handle);
+    if (!tables.has('station_facilities')) {
       return [];
     }
 
-    const rows = await handle.db.getAllAsync<StationFacilityRow>(
-      `SELECT station_id, has_parking, parking_details, raw_attributes_json
-       FROM station_facilities
-       ORDER BY station_id ASC;`,
-    );
-    return rows.map(mapStationFacilityRow);
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'facilities', async () => {
+      const rows = await handle.db.getAllAsync<StationFacilityRow>(
+        `SELECT station_id, has_parking, parking_details, raw_attributes_json
+         FROM station_facilities
+         ORDER BY station_id ASC;`,
+      );
+      return rows.map(mapStationFacilityRow);
+    });
   }
 
   async getStationById(stationId: string): Promise<OfflineStationRecord | null> {
@@ -488,13 +559,8 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return null;
     }
 
-    const row = await handle.db.getFirstAsync<StationRow>(
-      `SELECT station_id, station_name, normalized_name, latitude, longitude, operator_id
-       FROM stations
-       WHERE station_id = ?;`,
-      stationId,
-    );
-    return row ? mapStationRow(row) : null;
+    const map = await this.getStationsMap(handle);
+    return map.get(stationId) ?? null;
   }
 
   async getBoardingNodesByStation(stationId: string): Promise<BoardingNodeRecord[]> {
@@ -503,15 +569,8 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    // Leverages `idx_boarding_nodes_station`.
-    const rows = await handle.db.getAllAsync<BoardingNodeRow>(
-      `SELECT node_id, station_id, line_id, line_code, operator_id, sequence_order, latitude, longitude
-       FROM boarding_nodes
-       WHERE station_id = ?
-       ORDER BY line_code ASC, sequence_order ASC, node_id ASC;`,
-      stationId,
-    );
-    return rows.map(mapBoardingNodeRow);
+    const map = await this.getNodesByStationMap(handle);
+    return [...(map.get(stationId) ?? [])];
   }
 
   async getStationGates(stationId: string): Promise<StationGateRecord[]> {
@@ -520,22 +579,8 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    // Graceful 1.0.0 compatibility: return [] if station_gates table does not exist.
-    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_gates';",
-    );
-    if (!tableExists) {
-      return [];
-    }
-
-    const rows = await handle.db.getAllAsync<StationGateRow>(
-      `SELECT gate_id, station_id, gate_name, landmark, latitude, longitude, is_accessible
-       FROM station_gates
-       WHERE station_id = ?
-       ORDER BY gate_name ASC, gate_id ASC;`,
-      stationId,
-    );
-    return rows.map(mapStationGateRow);
+    const map = await this.getGatesByStationMap(handle);
+    return [...(map.get(stationId) ?? [])];
   }
 
   async getStationFacility(
@@ -546,21 +591,8 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return null;
     }
 
-    // Graceful 1.0.0 compatibility: return null if station_facilities table does not exist.
-    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_facilities';",
-    );
-    if (!tableExists) {
-      return null;
-    }
-
-    const row = await handle.db.getFirstAsync<StationFacilityRow>(
-      `SELECT station_id, has_parking, parking_details, raw_attributes_json
-       FROM station_facilities
-       WHERE station_id = ?;`,
-      stationId,
-    );
-    return row ? mapStationFacilityRow(row) : null;
+    const map = await this.getFacilityByStationMap(handle);
+    return map.get(stationId) ?? null;
   }
 
   async getStationTimings(stationId: string): Promise<StationTimingRecord[]> {
@@ -569,11 +601,8 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    // Graceful 1.0.0 / 1.1.0 compatibility: return [] if station_timings table absent.
-    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_timings';",
-    );
-    if (!tableExists) {
+    const tables = await this.getTableNames(handle);
+    if (!tables.has('station_timings')) {
       return [];
     }
 
@@ -594,23 +623,8 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    // Graceful 1.0.0 / 1.1.0 / pre-M15 1.2.0 compatibility: return [] if absent.
-    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_platforms';",
-    );
-    if (!tableExists) {
-      return [];
-    }
-
-    const rows = await handle.db.getAllAsync<StationPlatformRow>(
-      `SELECT station_id, line_id, direction_headsign,
-              platform_code, platform_label, notes, verification_status
-       FROM station_platforms
-       WHERE station_id = ?
-       ORDER BY line_id ASC, direction_headsign ASC;`,
-      stationId,
-    );
-    return rows.map(mapStationPlatformRow);
+    const map = await this.getPlatformsByStationMap(handle);
+    return [...(map.get(stationId) ?? [])];
   }
 
   async listAllStationPlatforms(): Promise<StationPlatformRecord[]> {
@@ -619,20 +633,21 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_platforms';",
-    );
-    if (!tableExists) {
+    const tables = await this.getTableNames(handle);
+    if (!tables.has('station_platforms')) {
       return [];
     }
 
-    const rows = await handle.db.getAllAsync<StationPlatformRow>(
-      `SELECT station_id, line_id, direction_headsign,
-              platform_code, platform_label, notes, verification_status
-       FROM station_platforms
-       ORDER BY station_id ASC, line_id ASC, direction_headsign ASC;`,
-    );
-    return rows.map(mapStationPlatformRow);
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'platforms', async () => {
+      const rows = await handle.db.getAllAsync<StationPlatformRow>(
+        `SELECT station_id, line_id, direction_headsign,
+                platform_code, platform_label, notes, verification_status
+         FROM station_platforms
+         ORDER BY station_id ASC, line_id ASC, direction_headsign ASC;`,
+      );
+      return rows.map(mapStationPlatformRow);
+    });
   }
 
   async getStationAmenities(
@@ -643,24 +658,8 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return null;
     }
 
-    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_amenities';",
-    );
-    if (!tableExists) {
-      return null;
-    }
-
-    const row = await handle.db.getFirstAsync<StationAmenityRow>(
-      `SELECT station_id, has_food_court, has_snack_shops,
-              has_washroom, has_atm, has_lift,
-              retail_hub_name, area_access,
-              source_attribution, last_verified_date
-       FROM station_amenities
-       WHERE station_id = ?
-       LIMIT 1;`,
-      stationId,
-    );
-    return row ? mapStationAmenityRow(row) : null;
+    const map = await this.getAmenityByStationMap(handle);
+    return map.get(stationId) ?? null;
   }
 
   async listAllStationAmenities(): Promise<StationAmenityRecord[]> {
@@ -669,22 +668,23 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    const tableExists = await handle.db.getFirstAsync<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'station_amenities';",
-    );
-    if (!tableExists) {
+    const tables = await this.getTableNames(handle);
+    if (!tables.has('station_amenities')) {
       return [];
     }
 
-    const rows = await handle.db.getAllAsync<StationAmenityRow>(
-      `SELECT station_id, has_food_court, has_snack_shops,
-              has_washroom, has_atm, has_lift,
-              retail_hub_name, area_access,
-              source_attribution, last_verified_date
-       FROM station_amenities
-       ORDER BY station_id ASC;`,
-    );
-    return rows.map(mapStationAmenityRow);
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'amenities', async () => {
+      const rows = await handle.db.getAllAsync<StationAmenityRow>(
+        `SELECT station_id, has_food_court, has_snack_shops,
+                has_washroom, has_atm, has_lift,
+                retail_hub_name, area_access,
+                source_attribution, last_verified_date
+         FROM station_amenities
+         ORDER BY station_id ASC;`,
+      );
+      return rows.map(mapStationAmenityRow);
+    });
   }
 
   async getStationDetails(
@@ -722,64 +722,57 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       throw new Error('No active offline transit snapshot is installed.');
     }
 
-    const [stationRows, nodeRows, edgeRows] = await Promise.all([
-      handle.db.getAllAsync<StationRow>(
-        `SELECT station_id, station_name, normalized_name, latitude, longitude, operator_id
-         FROM stations
-         ORDER BY station_id ASC;`,
-      ),
-      handle.db.getAllAsync<BoardingNodeRow>(
-        `SELECT node_id, station_id, line_id, line_code, operator_id, sequence_order, latitude, longitude
-         FROM boarding_nodes
-         ORDER BY node_id ASC;`,
-      ),
-      // Ordered by `idx_graph_edges_from_node` for deterministic adjacency lists.
-      handle.db.getAllAsync<GraphEdgeRow>(
-        `SELECT edge_id, from_node_id, to_node_id, edge_type, line_id,
-                duration_sec, distance_m, walk_distance_m,
-                is_transfer, is_operator_change, is_paid_area, requires_new_ticket
-         FROM graph_edges
-         ORDER BY from_node_id ASC, edge_id ASC;`,
-      ),
-    ]);
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'graphSnapshot', async () => {
+      const [stationList, nodeList, edgeRows] = await Promise.all([
+        this.listAllStations(),
+        this.listAllBoardingNodes(),
+        // Ordered by `idx_graph_edges_from_node` for deterministic adjacency lists.
+        handle.db.getAllAsync<GraphEdgeRow>(
+          `SELECT edge_id, from_node_id, to_node_id, edge_type, line_id,
+                  duration_sec, distance_m, walk_distance_m,
+                  is_transfer, is_operator_change, is_paid_area, requires_new_ticket
+           FROM graph_edges
+           ORDER BY from_node_id ASC, edge_id ASC;`,
+        ),
+      ]);
 
-    const stations = new Map<string, OfflineStationRecord>();
-    for (const row of stationRows) {
-      const station = mapStationRow(row);
-      stations.set(station.stationId, station);
-    }
-
-    const nodes = new Map<string, BoardingNodeRecord>();
-    const stationNodesMutable = new Map<string, string[]>();
-    for (const row of nodeRows) {
-      const node = mapBoardingNodeRow(row);
-      nodes.set(node.nodeId, node);
-      const list = stationNodesMutable.get(node.stationId);
-      if (list) {
-        list.push(node.nodeId);
-      } else {
-        stationNodesMutable.set(node.stationId, [node.nodeId]);
+      const stations = new Map<string, OfflineStationRecord>();
+      for (const station of stationList) {
+        stations.set(station.stationId, station);
       }
-    }
 
-    const adjacencyMutable = new Map<string, GraphEdgeRecord[]>();
-    for (const row of edgeRows) {
-      const edge = mapGraphEdgeRow(row);
-      const outgoing = adjacencyMutable.get(edge.fromNodeId);
-      if (outgoing) {
-        outgoing.push(edge);
-      } else {
-        adjacencyMutable.set(edge.fromNodeId, [edge]);
+      const nodes = new Map<string, BoardingNodeRecord>();
+      const stationNodesMutable = new Map<string, string[]>();
+      for (const node of nodeList) {
+        nodes.set(node.nodeId, node);
+        const list = stationNodesMutable.get(node.stationId);
+        if (list) {
+          list.push(node.nodeId);
+        } else {
+          stationNodesMutable.set(node.stationId, [node.nodeId]);
+        }
       }
-    }
 
-    return {
-      metadata: handle.metadata,
-      stations,
-      nodes,
-      stationNodes: stationNodesMutable,
-      adjacency: adjacencyMutable,
-    };
+      const adjacencyMutable = new Map<string, GraphEdgeRecord[]>();
+      for (const row of edgeRows) {
+        const edge = mapGraphEdgeRow(row);
+        const outgoing = adjacencyMutable.get(edge.fromNodeId);
+        if (outgoing) {
+          outgoing.push(edge);
+        } else {
+          adjacencyMutable.set(edge.fromNodeId, [edge]);
+        }
+      }
+
+      return {
+        metadata: handle.metadata,
+        stations,
+        nodes,
+        stationNodes: stationNodesMutable,
+        adjacency: adjacencyMutable,
+      };
+    });
   }
 
   async getFareRules(): Promise<FareRuleRecord[]> {
@@ -788,16 +781,19 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    // Leverages `idx_fare_rules_lookup`.
-    const rows = await handle.db.getAllAsync<FareRuleRow>(
-      `SELECT rule_id, operator_id, line_id, rule_type, day_type,
-              min_value, max_value, base_fare_inr,
-              smart_card_discount_pct, off_peak_discount_pct,
-              valid_from, valid_to, currency
-       FROM fare_rules
-       ORDER BY operator_id ASC, line_id ASC, day_type ASC, rule_id ASC;`,
-    );
-    return rows.map(mapFareRuleRow);
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'fareRules', async () => {
+      // Leverages `idx_fare_rules_lookup`.
+      const rows = await handle.db.getAllAsync<FareRuleRow>(
+        `SELECT rule_id, operator_id, line_id, rule_type, day_type,
+                min_value, max_value, base_fare_inr,
+                smart_card_discount_pct, off_peak_discount_pct,
+                valid_from, valid_to, currency
+         FROM fare_rules
+         ORDER BY operator_id ASC, line_id ASC, day_type ASC, rule_id ASC;`,
+      );
+      return rows.map(mapFareRuleRow);
+    });
   }
 }
 

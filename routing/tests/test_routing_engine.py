@@ -279,6 +279,58 @@ class TestCoreRoutingEngine(unittest.TestCase):
             find_route(graph, RouteRequest("SYNTH_A", "SYNTH_B"))
         self.assertIn("E_IC_NULL", str(ctx.exception))
 
+    def test_cross_operator_walk_transfer_routes_and_preserves_separate_ticket_metadata(self) -> None:
+        from datetime import date
+        from decimal import Decimal
+        from pathlib import Path
+        from fares.engine import calculate_route_fare
+        from fares.loader import load_fare_rules_from_json
+        from fares.models import DayType, FareRequest, PaymentMethod
+
+        route = find_route(
+            self.graph,
+            RouteRequest("SYNTH_ST_START", "SYNTH_ST_END", RoutePreference.FEWEST_CHANGES),
+        )
+        self.assertEqual(route.walking_transfer_count, 1)
+        self.assertEqual(route.operator_change_count, 1)
+        walk_legs = [leg for leg in route.legs if leg.leg_type == EdgeType.WALK]
+        self.assertEqual(len(walk_legs), 1)
+        self.assertTrue(walk_legs[0].requires_new_ticket)
+        self.assertFalse(walk_legs[0].is_paid_area)
+
+        # If the compiled NCR preview graph exists locally (non-CI dev workspace),
+        # verify full 262-station single-component invariant and Tughlakabad -> Delta 1.
+        preview_path = Path("etl/reports/dmrc_preview_14a_graph.json")
+        fares_path = Path("fares/data/dmrc_fare_rules_2025.json")
+        if preview_path.is_file() and fares_path.is_file():
+            from graph.serializer import load_graph_snapshot
+            from graph.validator import validate_transit_graph
+
+            ncr_graph = load_graph_snapshot(preview_path)
+            ncr_report = validate_transit_graph(ncr_graph)
+            self.assertEqual(len(ncr_graph.station_nodes), 262)
+            self.assertEqual(ncr_report.components.weakly_connected_count, 1)
+            self.assertEqual(ncr_report.components.strongly_connected_count, 1)
+
+            ruleset = load_fare_rules_from_json(fares_path)
+            for orig, dst in (("137", "518"), ("50", "516")):
+                res = find_route(ncr_graph, RouteRequest(orig, dst, RoutePreference.FASTEST))
+                self.assertEqual(res.walking_transfer_count, 1)
+                self.assertEqual(res.operator_change_count, 1)
+                fare = calculate_route_fare(
+                    ruleset,
+                    FareRequest(
+                        route=res,
+                        travel_date=date(2026, 12, 14),
+                        day_type=DayType.WEEKDAY,
+                        payment_method=PaymentMethod.TOKEN_QR,
+                    ),
+                )
+                self.assertEqual(fare.status, "CALCULATED")
+                self.assertIsNotNone(fare.total_fare_inr)
+                self.assertGreater(fare.total_fare_inr or Decimal("0"), Decimal("0"))
+                self.assertEqual(len(fare.segments), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

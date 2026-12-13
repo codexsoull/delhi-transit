@@ -276,6 +276,89 @@ class TestDMRCCorridorAdapter(unittest.TestCase):
         self.assertTrue(len(s2_to_east) >= 1)
         self.assertEqual(s2_to_east[0].last_train_time, "00:01")
 
+    def test_cross_station_walk_transfer_links_blue_and_aqua_into_single_component(self) -> None:
+        files = {
+            "agency.txt": (
+                "agency_id,agency_name,agency_url,agency_timezone\n"
+                "DMRC,DMRC,https://example.invalid/dmrc,Asia/Kolkata\n"
+            ),
+            "stops.txt": (
+                "stop_id,stop_code,stop_name,stop_lat,stop_lon\n"
+                "233,233,Noida Sec-34,28.5802,77.3635\n"
+                "234,234,Noida Sec-52,28.5868,77.3727\n"
+                "500,500,Noida Sector 51,28.5855,77.3754\n"
+                "518,518,Delta 1,28.4810,77.5150\n"
+            ),
+            "routes.txt": (
+                "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+                "0,,BLUE_1,BLUE_34 to 52,1\n"
+                "1,,BLUE_2,BLUE_52 to 34,1\n"
+                "2,,AQUA_1,AQUA_51 to Delta 1,1\n"
+                "3,,AQUA_2,AQUA_Delta 1 to 51,1\n"
+            ),
+            "calendar.txt": (
+                "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+                "WK,1,1,1,1,1,1,1,20260101,20261231\n"
+            ),
+            "trips.txt": (
+                "route_id,service_id,trip_id\n"
+                "0,WK,TB1\n"
+                "1,WK,TB2\n"
+                "2,WK,TA1\n"
+                "3,WK,TA2\n"
+            ),
+            "stop_times.txt": (
+                "trip_id,arrival_time,departure_time,stop_id,stop_sequence,shape_dist_traveled\n"
+                "TB1,08:00:00,08:00:30,233,1,0.0\n"
+                "TB1,08:03:00,08:03:00,234,2,1200.0\n"
+                "TB2,08:10:00,08:10:30,234,1,0.0\n"
+                "TB2,08:13:00,08:13:00,233,2,1200.0\n"
+                "TA1,08:20:00,08:20:30,500,1,0.0\n"
+                "TA1,08:25:00,08:25:00,518,2,2500.0\n"
+                "TA2,08:30:00,08:30:30,518,1,0.0\n"
+                "TA2,08:35:00,08:35:00,500,2,2500.0\n"
+            ),
+        }
+        archive = build_gtfs_zip(self.tmp_dir / "synth_blue_aqua.zip", files)
+        feed = parse_gtfs_zip(archive)
+        provenance = ProvenanceMetadata(
+            source_id="SYNTH_NCR",
+            dataset_version="synth-ncr-walk",
+            checksum_sha256=feed.checksum_sha256,
+            license_reference="Synthetic Test License",
+        )
+
+        # Both operators together -> single connected component via Noida Sec-52 <-> Sector 51 WALK
+        graph, _, report = adapt_gtfs_to_graph(
+            feed,
+            provenance,
+            include_operators=("DMRC", "NMRC"),
+        )
+        self.assertEqual(report.components.weakly_connected_count, 1)
+        self.assertEqual(report.components.strongly_connected_count, 1)
+        walk_edges = [
+            e for edges in graph.adjacency.values() for e in edges if e.edge_type == EdgeType.WALK
+        ]
+        self.assertEqual(len(walk_edges), 2)
+        for we in walk_edges:
+            self.assertEqual(we.duration_sec, 360.0)
+            self.assertEqual(we.walk_distance_m, 300.0)
+            self.assertTrue(we.is_operator_change)
+            self.assertFalse(we.is_paid_area)
+            self.assertTrue(we.requires_new_ticket)
+
+        # DMRC-only scope -> omits NMRC WALK edges without crashing
+        dmrc_graph, _, dmrc_report = adapt_gtfs_to_graph(
+            feed,
+            provenance,
+            include_operators=("DMRC",),
+        )
+        self.assertEqual(dmrc_report.components.weakly_connected_count, 1)
+        dmrc_walks = [
+            e for edges in dmrc_graph.adjacency.values() for e in edges if e.edge_type == EdgeType.WALK
+        ]
+        self.assertEqual(dmrc_walks, [])
+
 
 if __name__ == "__main__":
     unittest.main()

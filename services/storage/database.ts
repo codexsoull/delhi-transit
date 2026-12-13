@@ -12,6 +12,7 @@ import {
 const USER_DATABASE_NAME = 'delhi_transit.db';
 const META_ACTIVE_SNAPSHOT_KEY = 'active_transit_snapshot_name';
 const META_ACTIVE_SNAPSHOT_DIR_KEY = 'active_transit_snapshot_dir';
+const META_ACTIVE_SNAPSHOT_META_JSON_KEY = 'active_transit_snapshot_meta_json';
 const META_PREVIOUS_SNAPSHOT_KEY = 'previous_transit_snapshot_name';
 const META_BUNDLED_SUPPRESSED_KEY = 'bundled_snapshot_user_removed';
 
@@ -144,18 +145,54 @@ export async function isBundledBootstrapSuppressed(
   return flag === '1';
 }
 
+function parseCachedSnapshotMetadata(raw: string | null): SnapshotMetadata | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<SnapshotMetadata>;
+    if (
+      typeof parsed?.schemaVersion === 'string' &&
+      typeof parsed?.datasetVersionId === 'string' &&
+      typeof parsed?.verificationStatus === 'string' &&
+      typeof parsed?.graphChecksumSha256 === 'string' &&
+      Array.isArray(parsed?.operatorIds) &&
+      typeof parsed?.compiledAtUtc === 'string'
+    ) {
+      return {
+        schemaVersion: parsed.schemaVersion,
+        datasetVersionId: parsed.datasetVersionId,
+        verificationStatus: parsed.verificationStatus,
+        graphChecksumSha256: parsed.graphChecksumSha256,
+        rulesetChecksumSha256:
+          typeof parsed.rulesetChecksumSha256 === 'string'
+            ? parsed.rulesetChecksumSha256
+            : null,
+        operatorIds: parsed.operatorIds,
+        compiledAtUtc: parsed.compiledAtUtc,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 async function validateSnapshotDatabase(
   db: SQLite.SQLiteDatabase,
+  options: { readonly runQuickCheck?: boolean } = {},
 ): Promise<SnapshotMetadata> {
   await db.execAsync('PRAGMA query_only = ON;');
 
-  const quickCheck = await db.getFirstAsync<{ quick_check: string }>(
-    'PRAGMA quick_check;',
-  );
-  if (!quickCheck || quickCheck.quick_check.toLowerCase() !== 'ok') {
-    throw new SnapshotValidationError(
-      `SQLite PRAGMA quick_check failed: ${quickCheck?.quick_check ?? 'unknown error'}.`,
+  if (options.runQuickCheck !== false) {
+    const quickCheck = await db.getFirstAsync<{ quick_check: string }>(
+      'PRAGMA quick_check;',
     );
+    if (!quickCheck || quickCheck.quick_check.toLowerCase() !== 'ok') {
+      throw new SnapshotValidationError(
+        `SQLite PRAGMA quick_check failed: ${quickCheck?.quick_check ?? 'unknown error'}.`,
+      );
+    }
   }
 
   const tableRows = await db.getAllAsync<{ name: string }>(
@@ -233,13 +270,24 @@ export async function getActiveSnapshotHandle(): Promise<SnapshotHandle | null> 
   );
 
   try {
-    const metadata = await validateSnapshotDatabase(snapshotDb);
+    // Skip redundant full-file PRAGMA quick_check on normal cold-start opens;
+    // candidates are verified with quick_check + SHA-256 at install time.
+    const metadata = await validateSnapshotDatabase(snapshotDb, {
+      runQuickCheck: false,
+    });
     activeSnapshotHandle = {
       db: snapshotDb,
       databaseName: activeName,
       directory: activeDir ?? undefined,
       metadata,
     };
+    await userDb
+      .runAsync(
+        'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?);',
+        META_ACTIVE_SNAPSHOT_META_JSON_KEY,
+        JSON.stringify(metadata),
+      )
+      .catch(() => undefined);
     return activeSnapshotHandle;
   } catch (error) {
     try {
@@ -259,10 +307,19 @@ export async function readInstalledSnapshotMetadata(): Promise<SnapshotMetadata 
   if (Platform.OS === 'web') {
     return null;
   }
+  if (activeSnapshotHandle) {
+    return activeSnapshotHandle.metadata;
+  }
   const userDb = await getDatabase();
   const activeName = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_KEY);
   if (!activeName) {
     return null;
+  }
+  const cachedMeta = parseCachedSnapshotMetadata(
+    await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_META_JSON_KEY),
+  );
+  if (cachedMeta) {
+    return cachedMeta;
   }
   const activeDir = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_DIR_KEY);
   let snapshotDb: SQLite.SQLiteDatabase | null = null;
@@ -272,7 +329,17 @@ export async function readInstalledSnapshotMetadata(): Promise<SnapshotMetadata 
       { useNewConnection: true },
       activeDir ?? undefined,
     );
-    return await validateSnapshotDatabase(snapshotDb);
+    const meta = await validateSnapshotDatabase(snapshotDb, {
+      runQuickCheck: false,
+    });
+    await userDb
+      .runAsync(
+        'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?);',
+        META_ACTIVE_SNAPSHOT_META_JSON_KEY,
+        JSON.stringify(meta),
+      )
+      .catch(() => undefined);
+    return meta;
   } catch {
     return null;
   } finally {
@@ -383,6 +450,12 @@ export async function installSnapshotAtomically(
       candidateDatabaseName,
     );
 
+    await userDb.runAsync(
+      'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?);',
+      META_ACTIVE_SNAPSHOT_META_JSON_KEY,
+      JSON.stringify(validatedMetadata),
+    );
+
     if (directory) {
       await userDb.runAsync(
         'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?);',
@@ -425,9 +498,10 @@ export async function removeActiveSnapshot(): Promise<void> {
 
   await userDb.withTransactionAsync(async () => {
     await userDb.runAsync(
-      'DELETE FROM app_meta WHERE key IN (?, ?);',
+      'DELETE FROM app_meta WHERE key IN (?, ?, ?);',
       META_ACTIVE_SNAPSHOT_KEY,
       META_ACTIVE_SNAPSHOT_DIR_KEY,
+      META_ACTIVE_SNAPSHOT_META_JSON_KEY,
     );
     await userDb.runAsync(
       'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?);',

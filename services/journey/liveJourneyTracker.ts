@@ -436,11 +436,15 @@ export function evaluateStopAlerts(
       const platPart = cp.transfer.toPlatformLabel
         ? ` · ${cp.transfer.toPlatformLabel}`
         : '';
+      const walkPrefix =
+        cp.transfer.transferType === 'WALK'
+          ? `Exit station & walk (~${Math.max(1, Math.round(cp.transfer.walkDurationSec / 60))} min) · `
+          : '';
       newAlerts.push({
         key,
         kind: 'AT_INTERCHANGE',
         title: `Change trains at ${cp.stationName}`,
-        message: `Board ${toLineName}${platPart} (${cp.transfer.toDirectionLabel})${
+        message: `${walkPrefix}Board ${toLineName}${platPart} (${cp.transfer.toDirectionLabel})${
           cp.transfer.requiresNewTicket ? ' · Separate ticket required' : ''
         }.`,
       });

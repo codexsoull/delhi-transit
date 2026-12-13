@@ -65,10 +65,14 @@ export function StationPickerModal({
     gates: [],
     facilities: [],
   });
-  const [emptyStateRows, setEmptyStateRows] = useState<PickerRowItem[]>([]);
+  const [allNodesState, setAllNodesState] = useState<readonly BoardingNodeRecord[]>([]);
+  const [favoriteIdsState, setFavoriteIdsState] = useState<readonly string[]>([]);
+  const [nearbyItems, setNearbyItems] = useState<
+    readonly { readonly station: OfflineStationRecord; readonly subtitle: string }[]
+  >([]);
   const [loading, setLoading] = useState(false);
 
-  // Preload stations, boarding nodes, aliases, gates, facilities, nearby & favorites on open
+  // Load station corpus immediately (cached in memory) without blocking on GPS
   useEffect(() => {
     if (!visible) {
       return;
@@ -76,7 +80,8 @@ export function StationPickerModal({
 
     let cancelled = false;
     setQuery('');
-    setLoading(true);
+    setNearbyItems([]);
+    setLoading(corpus.stations.length === 0);
 
     (async () => {
       try {
@@ -87,7 +92,6 @@ export function StationPickerModal({
           allGates,
           allFacilities,
           favorites,
-          grantedLocation,
         ] = await Promise.all([
           offlineTransitRepository.listAllStations(),
           offlineTransitRepository.listAllBoardingNodes(),
@@ -95,7 +99,6 @@ export function StationPickerModal({
           offlineTransitRepository.listAllStationGates().catch(() => []),
           offlineTransitRepository.listAllStationFacilities().catch(() => []),
           expoUserDataRepository.listFavoriteStations().catch(() => []),
-          getLocationIfAlreadyGranted().catch(() => null),
         ]);
 
         if (cancelled) return;
@@ -106,6 +109,8 @@ export function StationPickerModal({
           gates: allGates,
           facilities: allFacilities,
         });
+        setAllNodesState(allNodes);
+        setFavoriteIdsState(favorites.map((fav) => fav.stationId));
 
         const nextLineMap = new Map<
           string,
@@ -121,85 +126,29 @@ export function StationPickerModal({
           entry.lineCodes.push(node.lineCode);
         }
         setLineMap(nextLineMap);
+        setLoading(false);
 
-        const stationById = new Map<string, OfflineStationRecord>();
-        for (const stn of allStations) {
-          stationById.set(stn.stationId, stn);
-        }
-
-        const rows: PickerRowItem[] = [];
-
-        if (grantedLocation && grantedLocation.status === 'granted') {
-          const nearby = findNearbyStations(
-            grantedLocation.coords,
-            allStations,
-            allNodes,
-            { limit: 3 },
-          ).filter((n) => n.station.stationId !== excludeStationId);
-
-          if (nearby.length > 0) {
-            rows.push({
-              kind: 'header',
-              key: 'hdr-nearby',
-              title: 'NEARBY STATIONS',
-            });
-            for (const item of nearby) {
-              rows.push({
-                kind: 'station',
-                key: `nearby-${item.station.stationId}`,
+        // Fetch location asynchronously in the background so initial render never stalls.
+        getLocationIfAlreadyGranted()
+          .then((grantedLocation) => {
+            if (cancelled || !grantedLocation || grantedLocation.status !== 'granted') {
+              return;
+            }
+            const nearby = findNearbyStations(
+              grantedLocation.coords,
+              allStations,
+              allNodes,
+              { limit: 3 },
+            ).filter((n) => n.station.stationId !== excludeStationId);
+            setNearbyItems(
+              nearby.map((item) => ({
                 station: item.station,
                 subtitle: `${item.formattedDistance} away`,
-              });
-            }
-          }
-        }
-
-        const validFavorites = favorites
-          .map((fav) => stationById.get(fav.stationId))
-          .filter(
-            (stn): stn is OfflineStationRecord =>
-              stn !== undefined && stn.stationId !== excludeStationId,
-          );
-
-        if (validFavorites.length > 0) {
-          rows.push({
-            kind: 'header',
-            key: 'hdr-favorites',
-            title: 'FAVORITE STATIONS',
-          });
-          for (const stn of validFavorites) {
-            rows.push({
-              kind: 'station',
-              key: `fav-${stn.stationId}`,
-              station: stn,
-            });
-          }
-        }
-
-        const remaining = allStations.filter(
-          (stn) => stn.stationId !== excludeStationId,
-        );
-        if (remaining.length > 0) {
-          rows.push({
-            kind: 'header',
-            key: 'hdr-all',
-            title: 'ALL STATIONS',
-          });
-          for (const stn of remaining) {
-            rows.push({
-              kind: 'station',
-              key: `all-${stn.stationId}`,
-              station: stn,
-            });
-          }
-        }
-
-        setEmptyStateRows(rows);
+              })),
+            );
+          })
+          .catch(() => undefined);
       } catch {
-        if (!cancelled) {
-          setEmptyStateRows([]);
-        }
-      } finally {
         if (!cancelled) {
           setLoading(false);
         }
@@ -210,6 +159,87 @@ export function StationPickerModal({
       cancelled = true;
     };
   }, [excludeStationId, visible]);
+
+  const emptyStateRows = useMemo<PickerRowItem[]>(() => {
+    const allStations = corpus.stations;
+    if (allStations.length === 0 && allNodesState.length === 0) {
+      return [];
+    }
+
+    const stationById = new Map<string, OfflineStationRecord>();
+    for (const stn of allStations) {
+      stationById.set(stn.stationId, stn);
+    }
+
+    const rows: PickerRowItem[] = [];
+
+    const filteredNearby = nearbyItems.filter(
+      (item) => item.station.stationId !== excludeStationId,
+    );
+    if (filteredNearby.length > 0) {
+      rows.push({
+        kind: 'header',
+        key: 'hdr-nearby',
+        title: 'NEARBY STATIONS',
+      });
+      for (const item of filteredNearby) {
+        rows.push({
+          kind: 'station',
+          key: `nearby-${item.station.stationId}`,
+          station: item.station,
+          subtitle: item.subtitle,
+        });
+      }
+    }
+
+    const validFavorites = favoriteIdsState
+      .map((favId) => stationById.get(favId))
+      .filter(
+        (stn): stn is OfflineStationRecord =>
+          stn !== undefined && stn.stationId !== excludeStationId,
+      );
+
+    if (validFavorites.length > 0) {
+      rows.push({
+        kind: 'header',
+        key: 'hdr-favorites',
+        title: 'FAVORITE STATIONS',
+      });
+      for (const stn of validFavorites) {
+        rows.push({
+          kind: 'station',
+          key: `fav-${stn.stationId}`,
+          station: stn,
+        });
+      }
+    }
+
+    const remaining = allStations.filter(
+      (stn) => stn.stationId !== excludeStationId,
+    );
+    if (remaining.length > 0) {
+      rows.push({
+        kind: 'header',
+        key: 'hdr-all',
+        title: 'ALL STATIONS',
+      });
+      for (const stn of remaining) {
+        rows.push({
+          kind: 'station',
+          key: `all-${stn.stationId}`,
+          station: stn,
+        });
+      }
+    }
+
+    return rows;
+  }, [
+    allNodesState.length,
+    corpus.stations,
+    excludeStationId,
+    favoriteIdsState,
+    nearbyItems,
+  ]);
 
   // Synchronous typo-tolerant fuzzy search over stations, aliases, gates & facilities
   const searchRows = useMemo<PickerRowItem[]>(() => {
