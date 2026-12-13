@@ -15,7 +15,10 @@ import {
   type SnapshotTransport,
   type StagedFileVerification,
 } from '@/services/storage/snapshotDownloader';
-import { resolveOfficialManifestUrl } from '@/services/storage/snapshotManifest';
+import {
+  appendCacheBustParam,
+  resolveOfficialManifestUrl,
+} from '@/services/storage/snapshotManifest';
 
 /**
  * Resolves the build-time official snapshot release feed URL from
@@ -43,8 +46,13 @@ export function createExpoSnapshotSyncAdapters(): {
 
   const transport: SnapshotTransport = {
     async fetchJson(url: string): Promise<unknown> {
-      const response = await fetch(url, {
-        headers: { Accept: 'application/json' },
+      const response = await fetch(appendCacheBustParam(url, Date.now()), {
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+          'Cache-Control': 'no-cache, no-store',
+          Pragma: 'no-cache',
+        },
       });
       if (!response.ok) {
         throw new SnapshotDownloadError(
@@ -55,7 +63,13 @@ export function createExpoSnapshotSyncAdapters(): {
     },
 
     async downloadBytes(url: string): Promise<Uint8Array> {
-      const response = await fetch(url);
+      const response = await fetch(appendCacheBustParam(url, Date.now()), {
+        cache: 'no-store',
+        headers: {
+          'Cache-Control': 'no-cache, no-store',
+          Pragma: 'no-cache',
+        },
+      });
       if (!response.ok) {
         throw new SnapshotDownloadError(
           `Failed to download snapshot (${response.status} ${response.statusText}).`,
@@ -115,9 +129,8 @@ export function createExpoSnapshotSyncAdapters(): {
         );
       }
 
-      // Materialize verified SQLite bytes onto disk inside expo-sqlite's
-      // database directory via deserialize + backup, then run the atomic
-      // PRAGMA quick_check + snapshot_meta v1.0.0 swap.
+      // Clear any stale temp file before materializing verified SQLite bytes.
+      await SQLite.deleteDatabaseAsync(stagedDbName).catch(() => undefined);
       const memoryDb = await SQLite.deserializeDatabaseAsync(bytes);
       const destDb = await SQLite.openDatabaseAsync(stagedDbName, {
         useNewConnection: true,

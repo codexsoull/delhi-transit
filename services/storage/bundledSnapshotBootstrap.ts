@@ -10,7 +10,7 @@ import {
   installSnapshotAtomically,
   isBundledBootstrapSuppressed,
 } from '@/services/storage/database';
-import { sha256Hex } from '@/services/storage/snapshotDownloader';
+import { verifyBundledSnapshotBytes } from '@/services/storage/snapshotDownloader';
 import { parseSnapshotManifest } from '@/services/storage/snapshotManifest';
 
 export type BundledBootstrapResult =
@@ -49,20 +49,12 @@ async function runBundledBootstrap(): Promise<BundledBootstrapResult> {
 
   const buffer = await new File(asset.localUri).arrayBuffer();
   const bytes = new Uint8Array(buffer);
-
-  if (bytes.byteLength !== manifest.sqlite_size_bytes) {
-    throw new Error(
-      `Bundled snapshot size mismatch (expected ${manifest.sqlite_size_bytes}, got ${bytes.byteLength}).`,
-    );
-  }
-  const actualSha = sha256Hex(bytes);
-  if (actualSha !== manifest.sqlite_sha256) {
-    throw new Error('Bundled snapshot SHA-256 verification failed.');
-  }
+  verifyBundledSnapshotBytes(bytes, manifest);
 
   const safeName = manifest.snapshot_filename.replace(/[^A-Za-z0-9._-]/g, '_');
   const stagedDbName = `bundled_${safeName}`;
 
+  await SQLite.deleteDatabaseAsync(stagedDbName).catch(() => undefined);
   const memoryDb = await SQLite.deserializeDatabaseAsync(bytes);
   const destDb = await SQLite.openDatabaseAsync(stagedDbName, {
     useNewConnection: true,

@@ -271,6 +271,19 @@ export function resolveSnapshotDownloadUrl(
 }
 
 /**
+ * Appends a fresh `_ts` query parameter to prevent stale HTTP/CDN caching
+ * between a `.manifest.json` and its `.sqlite` payload.
+ */
+export function appendCacheBustParam(
+  url: string,
+  nonce: string | number = Date.now(),
+): string {
+  const parsed = new URL(url);
+  parsed.searchParams.set('_ts', String(nonce));
+  return parsed.toString();
+}
+
+/**
  * Resolves a build-time official snapshot manifest URL from an environment
  * variable (`EXPO_PUBLIC_SNAPSHOT_MANIFEST_URL`).
  *

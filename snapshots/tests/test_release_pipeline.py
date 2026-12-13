@@ -154,13 +154,22 @@ class TestSnapshotReleasePipeline(unittest.TestCase):
         report = verify_sqlite_snapshot(sqlite_path, manifest_path)
         self.assertTrue(report.is_valid, f"Unexpected errors: {report.errors}")
 
-        # Verify SHA256SUMS.txt exact parity
-        actual_sqlite_sha = hashlib.sha256(sqlite_path.read_bytes()).hexdigest()
+        # Verify closed .sqlite file on disk matches manifest size, SHA-256, and leaves no WAL/SHM/tmp files
+        sqlite_bytes = sqlite_path.read_bytes()
+        actual_sqlite_sha = hashlib.sha256(sqlite_bytes).hexdigest()
         actual_manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        self.assertEqual(manifest_doc["sqlite_size_bytes"], len(sqlite_bytes))
+        self.assertEqual(manifest_doc["sqlite_sha256"], actual_sqlite_sha)
         sums_lines = sums_path.read_text(encoding="utf-8").strip().splitlines()
         self.assertEqual(len(sums_lines), 2)
         self.assertIn(f"{actual_manifest_sha}  {manifest_path.name}", sums_lines)
         self.assertIn(f"{actual_sqlite_sha}  {sqlite_path.name}", sums_lines)
+        leftover_names = [
+            p.name
+            for p in out_dir.iterdir()
+            if p.name.endswith(("-wal", "-shm", "-journal", ".tmp")) or p.name.startswith(".")
+        ]
+        self.assertEqual(leftover_names, [])
 
     def test_rejects_unsafe_release_tag_and_non_https_url_base(self) -> None:
         with self.assertRaises(SnapshotBuildError):

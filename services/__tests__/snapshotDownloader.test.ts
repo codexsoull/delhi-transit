@@ -11,12 +11,14 @@ import {
   sha256Hex,
   SnapshotDownloadError,
   SnapshotIntegrityError,
+  verifyBundledSnapshotBytes,
   type SnapshotDownloadState,
   type SnapshotFileSystem,
   type SnapshotInstaller,
   type SnapshotTransport,
 } from '../storage/snapshotDownloader';
 import {
+  appendCacheBustParam,
   evaluateSnapshotUpdate,
   parseSnapshotManifest,
   resolveOfficialManifestUrl,
@@ -500,6 +502,64 @@ registerTest('Network failure preserves existing active snapshot and leaves zero
     'SYNTH_VER_OLD',
     'previous active snapshot untouched',
   );
+});
+
+registerTest('Cache-busting helper, integrity error context & bundled snapshot byte verification', async () => {
+  assertEqual(
+    appendCacheBustParam('http://192.168.1.3:8787/dev_lan.manifest.json', 12345),
+    'http://192.168.1.3:8787/dev_lan.manifest.json?_ts=12345',
+    'appends _ts query parameter cleanly',
+  );
+  assertEqual(
+    appendCacheBustParam('https://example.org/manifest.json?channel=preview&_ts=1', 999),
+    'https://example.org/manifest.json?channel=preview&_ts=999',
+    'preserves existing params and refreshes _ts',
+  );
+
+  const manifestObj = createValidSynthManifest();
+  const parsedManifest = parseSnapshotManifest(manifestObj);
+  const validInfo = verifyBundledSnapshotBytes(SYNTH_SQLITE_BYTES, parsedManifest);
+  assertEqual(validInfo.sizeBytes, SYNTH_SQLITE_BYTES.byteLength, 'bundled size verified');
+  assertEqual(validInfo.sha256Hex, SYNTH_SQLITE_SHA256, 'bundled SHA-256 verified');
+
+  assertThrowsSync(
+    () => verifyBundledSnapshotBytes(new Uint8Array([1, 2, 3]), parsedManifest),
+    SnapshotIntegrityError,
+    'bundled byte-size mismatch rejects before sqlite deserialization',
+  );
+
+  const tampered = new Uint8Array(SYNTH_SQLITE_BYTES);
+  tampered[0] = (tampered[0]! ^ 0xff) & 0xff;
+  assertThrowsSync(
+    () => verifyBundledSnapshotBytes(tampered, parsedManifest),
+    SnapshotIntegrityError,
+    'bundled SHA-256 tamper rejects before sqlite deserialization',
+  );
+
+  const mock = createMockPipeline({
+    manifestPayload: manifestObj,
+    downloadBytes: new Uint8Array([9, 8, 7]),
+  });
+  let caughtMessage = '';
+  try {
+    await downloadAndInstallSnapshot('https://snapshots.example.org/releases/manifest.json', {
+      transport: mock.transport,
+      fileSystem: mock.fileSystem,
+      installer: mock.installer,
+      allowInsecureLocalDev: false,
+    });
+  } catch (err) {
+    caughtMessage = err instanceof Error ? err.message : String(err);
+  }
+  assert(
+    caughtMessage.includes('https://snapshots.example.org/releases/manifest.json'),
+    'size mismatch diagnostic includes manifest URL',
+  );
+  assert(
+    caughtMessage.includes(parsedManifest.snapshot_filename),
+    'size mismatch diagnostic includes snapshot filename',
+  );
+  assertEqual(mock.stagedFiles.size, 0, 'temp staged file deleted after mismatch');
 });
 
 async function runAll(): Promise<void> {

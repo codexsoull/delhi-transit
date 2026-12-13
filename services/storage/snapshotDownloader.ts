@@ -45,6 +45,31 @@ export interface StagedFileVerification {
   readonly sha256Hex: string;
 }
 
+/**
+ * Verifies raw bundled SQLite bytes against the paired manifest's exact byte
+ * size and SHA-256 checksum before opening or copying into SQLite storage.
+ */
+export function verifyBundledSnapshotBytes(
+  bytes: Uint8Array,
+  manifest: SnapshotManifestPayload,
+): StagedFileVerification {
+  if (bytes.byteLength !== manifest.sqlite_size_bytes) {
+    throw new SnapshotIntegrityError(
+      `Bundled snapshot size mismatch: expected ${manifest.sqlite_size_bytes} bytes, got ${bytes.byteLength} bytes (file: ${manifest.snapshot_filename}, dataset: ${manifest.dataset_version_id}, schema: ${manifest.schema_version}).`,
+    );
+  }
+  const actualSha = sha256Hex(bytes);
+  if (actualSha !== manifest.sqlite_sha256) {
+    throw new SnapshotIntegrityError(
+      `Bundled snapshot SHA-256 mismatch: expected ${manifest.sqlite_sha256}, got ${actualSha} (file: ${manifest.snapshot_filename}, dataset: ${manifest.dataset_version_id}, schema: ${manifest.schema_version}).`,
+    );
+  }
+  return {
+    sizeBytes: bytes.byteLength,
+    sha256Hex: actualSha,
+  };
+}
+
 export interface SnapshotTransport {
   fetchJson(url: string): Promise<unknown>;
   downloadBytes(url: string): Promise<Uint8Array>;
@@ -261,13 +286,13 @@ export async function downloadAndInstallSnapshot(
 
     if (inspection.sizeBytes !== manifest.sqlite_size_bytes) {
       throw new SnapshotIntegrityError(
-        `Snapshot size mismatch: expected ${manifest.sqlite_size_bytes} bytes, got ${inspection.sizeBytes} bytes.`,
+        `Snapshot size mismatch: expected ${manifest.sqlite_size_bytes} bytes, got ${inspection.sizeBytes} bytes (manifest: ${validatedManifestUrl}, file: ${manifest.snapshot_filename}, dataset: ${manifest.dataset_version_id}, schema: ${manifest.schema_version}).`,
       );
     }
 
     if (inspection.sha256Hex !== manifest.sqlite_sha256) {
       throw new SnapshotIntegrityError(
-        `Snapshot SHA-256 checksum mismatch: expected ${manifest.sqlite_sha256}, got ${inspection.sha256Hex}.`,
+        `Snapshot SHA-256 checksum mismatch: expected ${manifest.sqlite_sha256}, got ${inspection.sha256Hex} (manifest: ${validatedManifestUrl}, file: ${manifest.snapshot_filename}, dataset: ${manifest.dataset_version_id}, schema: ${manifest.schema_version}).`,
       );
     }
 
