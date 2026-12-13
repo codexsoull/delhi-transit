@@ -26,6 +26,7 @@ from snapshots.verifier import verify_sqlite_snapshot  # noqa: E402
 RELEASES_ROOT = REPO_ROOT / "etl" / "reports" / "releases"
 ASSETS_SNAPSHOT_DIR = REPO_ROOT / "assets" / "snapshots"
 TARGET_SQLITE_PATH = ASSETS_SNAPSHOT_DIR / "default_snapshot.sqlite"
+TARGET_MANIFEST_PATH = ASSETS_SNAPSHOT_DIR / "default_snapshot.manifest.json"
 TARGET_REGISTRY_PATH = ASSETS_SNAPSHOT_DIR / "bundledSnapshot.ts"
 
 NULL_REGISTRY_TS = """import type { SnapshotManifestPayload } from '@/services/storage/snapshotManifest';
@@ -71,6 +72,8 @@ def clear_bundled_snapshot() -> None:
     ASSETS_SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
     if TARGET_SQLITE_PATH.exists():
         TARGET_SQLITE_PATH.unlink()
+    if TARGET_MANIFEST_PATH.exists():
+        TARGET_MANIFEST_PATH.unlink()
     TARGET_REGISTRY_PATH.write_text(NULL_REGISTRY_TS, encoding="utf-8")
 
 
@@ -96,8 +99,8 @@ def sync_bundled_snapshot(release_dir: Path) -> dict[str, object]:
     manifest_doc = json.loads(manifest_src.read_text(encoding="utf-8"))
     ASSETS_SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(sqlite_src, TARGET_SQLITE_PATH)
+    shutil.copy2(manifest_src, TARGET_MANIFEST_PATH)
 
-    manifest_literal = json.dumps(manifest_doc, indent=2)
     registry_ts = (
         "import type { SnapshotManifestPayload } from '@/services/storage/snapshotManifest';\n\n"
         "export interface BundledSnapshotAsset {\n"
@@ -108,7 +111,8 @@ def sync_bundled_snapshot(release_dir: Path) -> dict[str, object]:
         "export const BUNDLED_SNAPSHOT_ASSET: BundledSnapshotAsset | null = {\n"
         "  // eslint-disable-next-line @typescript-eslint/no-require-imports\n"
         "  assetModule: require('./default_snapshot.sqlite') as number,\n"
-        f"  manifest: {manifest_literal},\n"
+        "  // eslint-disable-next-line @typescript-eslint/no-require-imports\n"
+        "  manifest: require('./default_snapshot.manifest.json') as SnapshotManifestPayload,\n"
         "};\n"
     )
     TARGET_REGISTRY_PATH.write_text(registry_ts, encoding="utf-8")
@@ -116,6 +120,7 @@ def sync_bundled_snapshot(release_dir: Path) -> dict[str, object]:
     return {
         "source_release_dir": str(release_dir),
         "bundled_sqlite": str(TARGET_SQLITE_PATH),
+        "bundled_manifest": str(TARGET_MANIFEST_PATH),
         "dataset_version_id": manifest_doc.get("dataset_version_id"),
         "schema_version": manifest_doc.get("schema_version"),
         "sqlite_sha256": manifest_doc.get("sqlite_sha256"),

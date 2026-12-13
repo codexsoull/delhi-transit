@@ -19,9 +19,13 @@ import {
 } from '../storage/snapshotDownloader';
 import {
   appendCacheBustParam,
+  compareSnapshotVersions,
   evaluateSnapshotUpdate,
+  formatCompiledAtUtc,
+  formatSnapshotSyncErrorMessage,
   parseSnapshotManifest,
   resolveOfficialManifestUrl,
+  shouldInstallBundledSnapshot,
   SnapshotManifestError,
   SnapshotUrlError,
   validateDownloadUrl,
@@ -560,6 +564,110 @@ registerTest('Cache-busting helper, integrity error context & bundled snapshot b
     'size mismatch diagnostic includes snapshot filename',
   );
   assertEqual(mock.stagedFiles.size, 0, 'temp staged file deleted after mismatch');
+});
+
+registerTest('Bundled bootstrap upgrades, OTA downgrade blocking, timestamp & offline error formatting', () => {
+  const installedV11: SnapshotMetadata = {
+    schemaVersion: '1.1.0',
+    datasetVersionId: 'DMRC_OLD',
+    verificationStatus: 'unverified',
+    graphChecksumSha256: '1'.repeat(64),
+    rulesetChecksumSha256: '2'.repeat(64),
+    operatorIds: ['DMRC'],
+    compiledAtUtc: '2026-12-06T17:18:39.488234+00:00',
+  };
+  const installedV13: SnapshotMetadata = {
+    schemaVersion: '1.3.0',
+    datasetVersionId: 'DMRC_NEW',
+    verificationStatus: 'unverified',
+    graphChecksumSha256: '3'.repeat(64),
+    rulesetChecksumSha256: '4'.repeat(64),
+    operatorIds: ['DMRC', 'NMRC', 'RAPID_METRO'],
+    compiledAtUtc: '2026-12-13T07:15:39.488234+00:00',
+  };
+
+  const remoteV11 = parseSnapshotManifest(
+    createValidSynthManifest({
+      schema_version: '1.1.0',
+      compiled_at_utc: '2026-12-06T17:18:39.488234+00:00',
+      verification_status: 'unverified',
+    }),
+  );
+  const bundledV13 = parseSnapshotManifest(
+    createValidSynthManifest({
+      schema_version: '1.3.0',
+      compiled_at_utc: '2026-12-13T07:15:39.488234+00:00',
+      verification_status: 'unverified',
+    }),
+  );
+
+  // Version ordering
+  assert(
+    compareSnapshotVersions(
+      { schemaVersion: '1.3.0', compiledAtUtc: '2026-12-13T07:15:00Z' },
+      { schemaVersion: '1.1.0', compiledAtUtc: '2026-12-06T17:18:00Z' },
+    ) > 0,
+    '1.3.0 > 1.1.0',
+  );
+  assert(
+    compareSnapshotVersions(
+      { schemaVersion: '1.3.0', compiledAtUtc: '2026-12-14T00:00:00Z' },
+      { schemaVersion: '1.3.0', compiledAtUtc: '2026-12-13T07:15:00Z' },
+    ) > 0,
+    'same schema compares compiledAtUtc chronologically',
+  );
+
+  // Bundled bootstrap & auto-upgrade
+  assertEqual(shouldInstallBundledSnapshot(null, bundledV13), true, 'fresh install installs bundled 1.3.0');
+  assertEqual(
+    shouldInstallBundledSnapshot(installedV11, bundledV13),
+    true,
+    'stale installed 1.1.0 auto-upgrades to bundled 1.3.0',
+  );
+  assertEqual(
+    shouldInstallBundledSnapshot(installedV13, bundledV13),
+    false,
+    'equal bundled version skips redundant reinstall',
+  );
+  assertEqual(
+    shouldInstallBundledSnapshot(
+      { ...installedV13, compiledAtUtc: '2026-12-20T00:00:00Z' },
+      bundledV13,
+    ),
+    false,
+    'bundled bootstrap never downgrades newer installed OTA snapshot',
+  );
+
+  // OTA downgrade blocking
+  assertEqual(
+    evaluateSnapshotUpdate(installedV13, remoteV11),
+    'UP_TO_DATE',
+    'OTA downgrade 1.3.0 -> 1.1.0 blocked as UP_TO_DATE',
+  );
+  assertEqual(
+    evaluateSnapshotUpdate(
+      { ...installedV13, compiledAtUtc: '2026-12-20T00:00:00Z' },
+      bundledV13,
+    ),
+    'UP_TO_DATE',
+    'OTA downgrade to older compiled_at_utc blocked as UP_TO_DATE',
+  );
+
+  // Timestamp & offline error formatting
+  assertEqual(
+    formatCompiledAtUtc('2026-12-13T07:15:39.488234+00:00'),
+    '13 Dec 2026, 07:15 UTC',
+    'formats ISO UTC cleanly',
+  );
+  assertEqual(
+    formatSnapshotSyncErrorMessage(
+      new Error(
+        'fetch failed: java.net.UnknownHostException: Unable to resolve host "github.com": No address associated with hostname',
+      ),
+    ),
+    'No internet connection. Connect to Wi-Fi or mobile data to check for updates.',
+    'maps Java DNS failure to friendly offline copy',
+  );
 });
 
 async function runAll(): Promise<void> {

@@ -12,7 +12,12 @@ function RootNavigator() {
   const { theme } = useTheme();
 
   useEffect(() => {
-    ensureBundledSnapshotInstalled().catch(() => undefined);
+    ensureBundledSnapshotInstalled().catch((err) => {
+      console.warn(
+        '[DelhiTransit] Initial snapshot bootstrap skipped/failed:',
+        err instanceof Error ? err.message : String(err),
+      );
+    });
   }, []);
 
   return (

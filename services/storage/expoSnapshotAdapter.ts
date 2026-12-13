@@ -159,6 +159,7 @@ export function createExpoSnapshotSyncAdapters(): {
 export interface DeviceDownloadOptions {
   readonly allowInsecureLocalDev?: boolean;
   readonly allowUnverifiedDowngrade?: boolean;
+  readonly allowVersionDowngrade?: boolean;
   readonly onStateChange?: (state: SnapshotDownloadState) => void;
 }
 
@@ -171,6 +172,7 @@ export async function downloadAndInstallSnapshotOnDevice(
     ...adapters,
     allowInsecureLocalDev: options.allowInsecureLocalDev ?? __DEV__,
     allowUnverifiedDowngrade: options.allowUnverifiedDowngrade ?? false,
+    allowVersionDowngrade: options.allowVersionDowngrade ?? false,
     onStateChange: options.onStateChange,
   });
 }

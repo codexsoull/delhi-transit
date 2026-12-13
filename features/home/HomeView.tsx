@@ -39,6 +39,7 @@ import {
   downloadAndInstallSnapshotOnDevice,
   getOfficialSnapshotManifestUrl,
 } from '@/services/storage/expoSnapshotAdapter';
+import { formatSnapshotSyncErrorMessage } from '@/services/storage/snapshotManifest';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import {
   SNAPSHOT_SCHEMA_VERSION,
@@ -350,11 +351,7 @@ export function HomeView() {
       });
       await refreshHomeState();
     } catch (err) {
-      setOnboardingError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to download metro data. Check Settings.',
-      );
+      setOnboardingError(formatSnapshotSyncErrorMessage(err));
     } finally {
       setOnboardingBusy(false);
     }

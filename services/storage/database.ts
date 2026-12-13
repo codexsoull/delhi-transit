@@ -37,6 +37,7 @@ export interface InstallSnapshotOptions {
 
 let userDbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let activeSnapshotHandle: SnapshotHandle | null = null;
+let bundledBootstrapAttemptedThisSession = false;
 const snapshotChangeListeners = new Set<() => void>();
 
 /**
@@ -206,7 +207,9 @@ export async function getActiveSnapshotHandle(): Promise<SnapshotHandle | null> 
 
   const userDb = await getDatabase();
   let activeName = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_KEY);
-  if (!activeName) {
+
+  if (!bundledBootstrapAttemptedThisSession) {
+    bundledBootstrapAttemptedThisSession = true;
     try {
       const { ensureBundledSnapshotInstalled } = await import(
         '@/services/storage/bundledSnapshotBootstrap'
@@ -214,9 +217,10 @@ export async function getActiveSnapshotHandle(): Promise<SnapshotHandle | null> 
       await ensureBundledSnapshotInstalled();
       activeName = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_KEY);
     } catch {
-      // Never block app launch if bundled bootstrap fails cleanly.
+      // Diagnostic status/error is recorded inside bundledSnapshotBootstrap.ts.
     }
   }
+
   if (!activeName) {
     return null;
   }
@@ -244,6 +248,37 @@ export async function getActiveSnapshotHandle(): Promise<SnapshotHandle | null> 
       // Ignore close error after validation failure.
     }
     throw error;
+  }
+}
+
+/**
+ * Reads `SnapshotMetadata` from the currently pointed snapshot database without
+ * going through `ensureBundledSnapshotInstalled` (safe for bootstrap auto-upgrade checks).
+ */
+export async function readInstalledSnapshotMetadata(): Promise<SnapshotMetadata | null> {
+  if (Platform.OS === 'web') {
+    return null;
+  }
+  const userDb = await getDatabase();
+  const activeName = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_KEY);
+  if (!activeName) {
+    return null;
+  }
+  const activeDir = await getAppMetaValue(userDb, META_ACTIVE_SNAPSHOT_DIR_KEY);
+  let snapshotDb: SQLite.SQLiteDatabase | null = null;
+  try {
+    snapshotDb = await SQLite.openDatabaseAsync(
+      activeName,
+      { useNewConnection: true },
+      activeDir ?? undefined,
+    );
+    return await validateSnapshotDatabase(snapshotDb);
+  } catch {
+    return null;
+  } finally {
+    if (snapshotDb) {
+      await snapshotDb.closeAsync().catch(() => undefined);
+    }
   }
 }
 

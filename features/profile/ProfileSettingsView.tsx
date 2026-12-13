@@ -35,6 +35,11 @@ import {
   getOfficialSnapshotManifestUrl,
 } from '@/services/storage/expoSnapshotAdapter';
 import type { SnapshotDownloadState } from '@/services/storage/snapshotDownloader';
+import { getLastBundledBootstrapDiagnostics } from '@/services/storage/bundledSnapshotBootstrap';
+import {
+  formatCompiledAtUtc,
+  formatSnapshotSyncErrorMessage,
+} from '@/services/storage/snapshotManifest';
 import type { SnapshotState } from '@/services/storage/types';
 
 const APPEARANCE_OPTIONS: readonly {
@@ -136,11 +141,7 @@ export function ProfileSettingsView() {
       await refreshSnapshotState();
     } catch (error) {
       setStatusMessage(null);
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : 'Unable to download offline metro data.',
-      );
+      setErrorMessage(formatSnapshotSyncErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -172,11 +173,7 @@ export function ProfileSettingsView() {
       await refreshSnapshotState();
     } catch (error) {
       setStatusMessage(null);
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : 'Failed to download or verify local preview data.',
-      );
+      setErrorMessage(formatSnapshotSyncErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -198,11 +195,7 @@ export function ProfileSettingsView() {
       await refreshSnapshotState();
     } catch (error) {
       setStatusMessage(null);
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : 'Failed to sync LAN snapshot from PC.',
-      );
+      setErrorMessage(formatSnapshotSyncErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -459,8 +452,14 @@ export function ProfileSettingsView() {
                         <AppText variant="caption" tone="tertiary">
                           Compiled (UTC)
                         </AppText>
-                        <AppText variant="caption" tone="secondary" tabular>
-                          {activeMetadata.compiledAtUtc}
+                        <AppText
+                          variant="caption"
+                          tone="secondary"
+                          tabular
+                          numberOfLines={1}
+                          style={styles.metaValueRight}
+                        >
+                          {formatCompiledAtUtc(activeMetadata.compiledAtUtc)}
                         </AppText>
                       </View>
                       <View style={styles.metaRow}>
@@ -479,6 +478,20 @@ export function ProfileSettingsView() {
                           © OpenStreetMap contributors (ODbL)
                         </AppText>
                       </View>
+                      {getLastBundledBootstrapDiagnostics().lastError ? (
+                        <View style={styles.metaRow}>
+                          <AppText variant="caption" tone="tertiary">
+                            Bootstrap
+                          </AppText>
+                          <AppText
+                            variant="caption"
+                            tone="secondary"
+                            style={styles.metaValueRight}
+                          >
+                            {getLastBundledBootstrapDiagnostics().lastError}
+                          </AppText>
+                        </View>
+                      ) : null}
                     </View>
                   ) : null}
                 </View>
@@ -629,6 +642,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
+  },
+  metaValueRight: {
+    flex: 1,
+    textAlign: 'right',
   },
   urlInput: {
     marginTop: 12,

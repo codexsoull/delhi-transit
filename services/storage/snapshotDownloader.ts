@@ -98,6 +98,7 @@ export interface DownloadAndInstallOptions {
   readonly installer: SnapshotInstaller;
   readonly allowInsecureLocalDev: boolean;
   readonly allowUnverifiedDowngrade?: boolean;
+  readonly allowVersionDowngrade?: boolean;
   readonly onStateChange?: (state: SnapshotDownloadState) => void;
 }
 
@@ -241,6 +242,7 @@ export async function downloadAndInstallSnapshot(
     const currentMetadata = await options.installer.getCurrentMetadata();
     const decision = evaluateSnapshotUpdate(currentMetadata, manifest, {
       allowUnverifiedDowngrade: options.allowUnverifiedDowngrade,
+      allowVersionDowngrade: options.allowVersionDowngrade,
     });
 
     if (decision === 'UP_TO_DATE' && currentMetadata) {

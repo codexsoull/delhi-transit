@@ -306,6 +306,157 @@ export function resolveOfficialManifestUrl(
   return validateDownloadUrl(trimmed, { allowInsecureLocalDev: false });
 }
 
+const MONTH_SHORT_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+export interface ComparableSnapshotVersion {
+  readonly schemaVersion: string;
+  readonly compiledAtUtc: string;
+}
+
+/**
+ * Compares two numeric semantic version strings (`major.minor.patch`).
+ * Returns >0 if `a > b`, <0 if `a < b`, and 0 if equal.
+ */
+export function compareSemver(a: string, b: string): number {
+  const partsA = a.trim().split('.').map((part) => {
+    const n = Number.parseInt(part, 10);
+    return Number.isFinite(n) ? n : 0;
+  });
+  const partsB = b.trim().split('.').map((part) => {
+    const n = Number.parseInt(part, 10);
+    return Number.isFinite(n) ? n : 0;
+  });
+  const len = Math.max(partsA.length, partsB.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const va = partsA[i] ?? 0;
+    const vb = partsB[i] ?? 0;
+    if (va !== vb) {
+      return va > vb ? 1 : -1;
+    }
+  }
+  return 0;
+}
+
+function parseTimestampMs(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Compares `candidate` against `current` by semantic `schemaVersion` first and
+ * `compiledAtUtc` chronologically second.
+ * Returns >0 if `candidate` is strictly newer, <0 if older, 0 if equal.
+ */
+export function compareSnapshotVersions(
+  candidate: ComparableSnapshotVersion,
+  current: ComparableSnapshotVersion,
+): number {
+  const schemaCmp = compareSemver(candidate.schemaVersion, current.schemaVersion);
+  if (schemaCmp !== 0) {
+    return schemaCmp;
+  }
+
+  const candMs = parseTimestampMs(candidate.compiledAtUtc);
+  const currMs = parseTimestampMs(current.compiledAtUtc);
+  if (candMs !== null && currMs !== null && candMs !== currMs) {
+    return candMs > currMs ? 1 : -1;
+  }
+
+  const candStr = candidate.compiledAtUtc.trim();
+  const currStr = current.compiledAtUtc.trim();
+  if (candStr !== currStr) {
+    return candStr > currStr ? 1 : -1;
+  }
+  return 0;
+}
+
+/**
+ * Returns true if the pre-bundled seed snapshot should be installed on startup
+ * (either fresh install with no active snapshot, or bundled version is strictly
+ * newer than the currently installed snapshot). Never downgrades a newer OTA snapshot.
+ */
+export function shouldInstallBundledSnapshot(
+  current: SnapshotMetadata | null,
+  bundled: SnapshotManifestPayload,
+): boolean {
+  if (!current) {
+    return true;
+  }
+  const cmp = compareSnapshotVersions(
+    {
+      schemaVersion: bundled.schema_version,
+      compiledAtUtc: bundled.compiled_at_utc,
+    },
+    {
+      schemaVersion: current.schemaVersion,
+      compiledAtUtc: current.compiledAtUtc,
+    },
+  );
+  return cmp > 0;
+}
+
+/**
+ * Formats an ISO-8601 UTC timestamp cleanly for compact UI rows, e.g.:
+ * `"2026-12-13T07:15:39.488234+00:00"` -> `"13 Dec 2026, 07:15 UTC"`.
+ */
+export function formatCompiledAtUtc(isoUtc: string): string {
+  const trimmed = isoUtc.trim();
+  if (trimmed.length === 0) return 'Unknown';
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return trimmed;
+  }
+  const day = parsed.getUTCDate();
+  const month = MONTH_SHORT_NAMES[parsed.getUTCMonth()] ?? '';
+  const year = parsed.getUTCFullYear();
+  const hh = String(parsed.getUTCHours()).padStart(2, '0');
+  const mm = String(parsed.getUTCMinutes()).padStart(2, '0');
+  return `${day} ${month} ${year}, ${hh}:${mm} UTC`;
+}
+
+/**
+ * Maps raw DNS/network/Java HTTP exceptions during OTA update checks into
+ * clean commuter-friendly copy while keeping integrity diagnostics intact.
+ */
+export function formatSnapshotSyncErrorMessage(error: unknown): string {
+  const raw =
+    error instanceof Error ? error.message : String(error ?? '').trim();
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes('unknownhostexception') ||
+    lower.includes('unable to resolve host') ||
+    lower.includes('network request failed') ||
+    lower.includes('fetch failed') ||
+    lower.includes('enotfound') ||
+    lower.includes('econnrefused') ||
+    lower.includes('econnreset') ||
+    lower.includes('etimedout') ||
+    lower.includes('timed out') ||
+    lower.includes('networkerror') ||
+    lower.includes('aborterror')
+  ) {
+    return 'No internet connection. Connect to Wi-Fi or mobile data to check for updates.';
+  }
+  return raw.length > 0
+    ? raw
+    : 'Unable to check for offline metro data updates right now.';
+}
+
 /**
  * Evaluates whether a candidate manifest should be installed, skipped as
  * up-to-date, or blocked due to schema incompatibility or verification downgrade.
@@ -313,7 +464,10 @@ export function resolveOfficialManifestUrl(
 export function evaluateSnapshotUpdate(
   current: SnapshotMetadata | null,
   candidate: SnapshotManifestPayload,
-  options?: { readonly allowUnverifiedDowngrade?: boolean },
+  options?: {
+    readonly allowUnverifiedDowngrade?: boolean;
+    readonly allowVersionDowngrade?: boolean;
+  },
 ): SnapshotUpdateDecision {
   if (!isSupportedSnapshotSchemaVersion(candidate.schema_version)) {
     return 'INCOMPATIBLE_SCHEMA';
@@ -330,6 +484,26 @@ export function evaluateSnapshotUpdate(
     !allowDowngrade
   ) {
     return 'VERIFICATION_DOWNGRADE_BLOCKED';
+  }
+
+  const versionCmp = compareSnapshotVersions(
+    {
+      schemaVersion: candidate.schema_version,
+      compiledAtUtc: candidate.compiled_at_utc,
+    },
+    {
+      schemaVersion: current.schemaVersion,
+      compiledAtUtc: current.compiledAtUtc,
+    },
+  );
+
+  if (versionCmp < 0 && options?.allowVersionDowngrade !== true) {
+    // Prevent older remote manifests (e.g. stale v0.1.0 feed) from downgrading newer data.
+    return 'UP_TO_DATE';
+  }
+
+  if (versionCmp > 0) {
+    return 'UPDATE_AVAILABLE';
   }
 
   const sameSchema = current.schemaVersion === candidate.schema_version;

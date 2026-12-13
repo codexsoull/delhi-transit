@@ -30,6 +30,7 @@ export async function syncDevLanSnapshot(options?: {
   return downloadAndInstallSnapshotOnDevice(url, {
     allowInsecureLocalDev: true,
     allowUnverifiedDowngrade: true,
+    allowVersionDowngrade: true,
     onStateChange: options?.onStateChange,
   });
 }
