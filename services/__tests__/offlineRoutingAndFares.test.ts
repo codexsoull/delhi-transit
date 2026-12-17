@@ -844,6 +844,259 @@ registerTest('NMRC Aqua slabs, Rapid Metro flat fare, combined Sikanderpur trip 
   assertEqual(aquaFare.segments[0]!.finalFarePaise, 5400n, 'DMRC segment ₹54');
   assertEqual(aquaFare.segments[1]!.finalFarePaise, 1000n, 'NMRC 1-hop synthetic segment ₹10');
   assertEqual(aquaFare.totalFarePaise, 6400n, 'Combined fare summed cleanly');
+
+  // Official Airport Express symmetric OD matrix & combined DMRC + Airport Express totals
+  const aeRules: readonly FareRuleRecord[] = [
+    ...ncrRules,
+    {
+      ruleId: 'SYNTH_DMRC_WD_00_02',
+      operatorId: 'DMRC',
+      lineId: null,
+      ruleType: 'DISTANCE_SLAB',
+      dayType: 'WEEKDAY',
+      minValue: '0',
+      maxValue: '2000',
+      baseFareInr: '11.00',
+      smartCardDiscountPct: '10.00',
+      offPeakDiscountPct: '10.00',
+      validFrom: '2025-08-25',
+      validTo: null,
+      currency: 'INR',
+    },
+    ...(
+      [
+        ['DMRC_AIRPORT_2025_OD__49__154', '64.00'],
+        ['DMRC_AIRPORT_2025_OD__156__154', '32.00'],
+        ['DMRC_AIRPORT_2025_OD__154__121', '21.00'],
+      ] as const
+    ).map(([ruleId, baseFareInr]) => ({
+      ruleId,
+      operatorId: 'DMRC',
+      lineId: 'DMRC_AIRPORT',
+      ruleType: 'CORRIDOR_OVERRIDE' as const,
+      dayType: 'ALL' as const,
+      minValue: null,
+      maxValue: null,
+      baseFareInr,
+      smartCardDiscountPct: '10.00',
+      offPeakDiscountPct: '0.00',
+      validFrom: '2025-08-25',
+      validTo: null,
+      currency: 'INR',
+    })),
+  ];
+
+  const aePairChecks: readonly [string, string, string, string, bigint, bigint][] = [
+    ['49', 'New Delhi', '154', 'IGI Airport', 6400n, 5760n],
+    ['156', 'Dhaula Kuan', '154', 'IGI Airport', 3200n, 2880n],
+    ['154', 'IGI Airport', '121', 'Dwarka Sector - 21', 2100n, 1890n],
+  ];
+  for (const [sId, sName, dId, dName, expTok, expCard] of aePairChecks) {
+    const r = {
+      originStationId: sId,
+      destinationStationId: dId,
+      preference: 'FASTEST' as const,
+      totalDurationSec: 600,
+      totalTrackDistanceM: 10000,
+      totalWalkDistanceM: 0,
+      totalStops: 2,
+      interchangeCount: 0,
+      walkingTransferCount: 0,
+      operatorChangeCount: 0,
+      separateTicketCount: 1,
+      provenance: graph.metadata,
+      legs: [
+        {
+          legType: 'TRACK' as const,
+          fromStationId: sId,
+          fromStationName: sName,
+          toStationId: dId,
+          toStationName: dName,
+          fromNodeId: `DMRC_AIRPORT__${sId}`,
+          toNodeId: `DMRC_AIRPORT__${dId}`,
+          lineId: 'DMRC_AIRPORT',
+          lineCode: 'ORANGE',
+          operatorId: 'DMRC',
+          stopCount: 2,
+          durationSec: 600,
+          distanceM: 10000,
+          walkDistanceM: 0,
+          isPaidArea: true,
+          requiresNewTicket: false,
+          intermediateStationIds: [],
+        },
+      ],
+    };
+    const resTok = calculateRouteFare(aeRules, { route: r, travelDateIso: '2026-12-14', paymentMethod: 'TOKEN' });
+    const resCard = calculateRouteFare(aeRules, { route: r, travelDateIso: '2026-12-14', paymentMethod: 'SMART_CARD' });
+    assertEqual(resTok.status, 'CALCULATED', `AE ${sName}->${dName} CALCULATED`);
+    assertEqual(resTok.totalFarePaise, expTok, `AE ${sName}->${dName} Token`);
+    assertEqual(resCard.totalFarePaise, expCard, `AE ${sName}->${dName} Card`);
+  }
+
+  // Combined Rajiv Chowk -> New Delhi -> IGI Airport (₹11 + ₹64 = ₹75)
+  const rajivIgiFare = calculateRouteFare(aeRules, {
+    route: {
+      originStationId: '50',
+      destinationStationId: '154',
+      preference: 'FASTEST',
+      totalDurationSec: 1320,
+      totalTrackDistanceM: 19200,
+      totalWalkDistanceM: 150,
+      totalStops: 5,
+      interchangeCount: 1,
+      walkingTransferCount: 0,
+      operatorChangeCount: 0,
+      separateTicketCount: 1,
+      provenance: graph.metadata,
+      legs: [
+        {
+          legType: 'TRACK',
+          fromStationId: '50',
+          fromStationName: 'Rajiv Chowk',
+          toStationId: '49',
+          toStationName: 'New Delhi',
+          fromNodeId: 'N50',
+          toNodeId: 'N49',
+          lineId: 'DMRC_YELLOW',
+          lineCode: 'YELLOW',
+          operatorId: 'DMRC',
+          stopCount: 1,
+          durationSec: 180,
+          distanceM: 1200,
+          walkDistanceM: 0,
+          isPaidArea: true,
+          requiresNewTicket: false,
+          intermediateStationIds: [],
+        },
+        {
+          legType: 'INTERCHANGE',
+          fromStationId: '49',
+          fromStationName: 'New Delhi',
+          toStationId: '49',
+          toStationName: 'New Delhi',
+          fromNodeId: 'N49',
+          toNodeId: 'DMRC_AIRPORT__49',
+          lineId: null,
+          lineCode: null,
+          operatorId: 'DMRC',
+          stopCount: 0,
+          durationSec: 180,
+          distanceM: 0,
+          walkDistanceM: 150,
+          isPaidArea: false,
+          requiresNewTicket: true,
+          intermediateStationIds: [],
+        },
+        {
+          legType: 'TRACK',
+          fromStationId: '49',
+          fromStationName: 'New Delhi',
+          toStationId: '154',
+          toStationName: 'IGI Airport',
+          fromNodeId: 'DMRC_AIRPORT__49',
+          toNodeId: 'DMRC_AIRPORT__154',
+          lineId: 'DMRC_AIRPORT',
+          lineCode: 'ORANGE',
+          operatorId: 'DMRC',
+          stopCount: 4,
+          durationSec: 960,
+          distanceM: 18000,
+          walkDistanceM: 0,
+          isPaidArea: true,
+          requiresNewTicket: false,
+          intermediateStationIds: [],
+        },
+      ],
+    },
+    travelDateIso: '2026-12-14',
+    paymentMethod: 'TOKEN',
+  });
+  assertEqual(rajivIgiFare.status, 'CALCULATED', 'Rajiv Chowk -> IGI Airport CALCULATED');
+  assertEqual(rajivIgiFare.segments.length, 2, 'Rajiv Chowk -> IGI Airport 2 ticket segments');
+  assertEqual(rajivIgiFare.totalFarePaise, 7500n, 'Rajiv Chowk -> IGI Airport ₹75');
+
+  // Combined Tughlakabad Station -> South Campus / Dhaula Kuan -> IGI Airport (₹43 + ₹32 = ₹75)
+  const tkdIgiFare = calculateRouteFare(aeRules, {
+    route: {
+      originStationId: '137',
+      destinationStationId: '154',
+      preference: 'FASTEST',
+      totalDurationSec: 2880,
+      totalTrackDistanceM: 25000,
+      totalWalkDistanceM: 1200,
+      totalStops: 12,
+      interchangeCount: 0,
+      walkingTransferCount: 1,
+      operatorChangeCount: 0,
+      separateTicketCount: 1,
+      provenance: graph.metadata,
+      legs: [
+        {
+          legType: 'TRACK',
+          fromStationId: '137',
+          fromStationName: 'Tughlakabad Station',
+          toStationId: '181',
+          toStationName: 'Durgabai Deshmukh South Campus',
+          fromNodeId: 'N137',
+          toNodeId: 'N181',
+          lineId: 'DMRC_PINK',
+          lineCode: 'PINK',
+          operatorId: 'DMRC',
+          stopCount: 10,
+          durationSec: 1500,
+          distanceM: 16000,
+          walkDistanceM: 0,
+          isPaidArea: true,
+          requiresNewTicket: false,
+          intermediateStationIds: [],
+        },
+        {
+          legType: 'WALK',
+          fromStationId: '181',
+          fromStationName: 'Durgabai Deshmukh South Campus',
+          toStationId: '156',
+          toStationName: 'Dhaula Kuan',
+          fromNodeId: 'N181',
+          toNodeId: 'DMRC_AIRPORT__156',
+          lineId: null,
+          lineCode: null,
+          operatorId: null,
+          stopCount: 0,
+          durationSec: 900,
+          distanceM: 0,
+          walkDistanceM: 1200,
+          isPaidArea: false,
+          requiresNewTicket: true,
+          intermediateStationIds: [],
+        },
+        {
+          legType: 'TRACK',
+          fromStationId: '156',
+          fromStationName: 'Dhaula Kuan',
+          toStationId: '154',
+          toStationName: 'IGI Airport',
+          fromNodeId: 'DMRC_AIRPORT__156',
+          toNodeId: 'DMRC_AIRPORT__154',
+          lineId: 'DMRC_AIRPORT',
+          lineCode: 'ORANGE',
+          operatorId: 'DMRC',
+          stopCount: 2,
+          durationSec: 480,
+          distanceM: 9000,
+          walkDistanceM: 0,
+          isPaidArea: true,
+          requiresNewTicket: false,
+          intermediateStationIds: [],
+        },
+      ],
+    },
+    travelDateIso: '2026-12-14',
+    paymentMethod: 'TOKEN',
+  });
+  assertEqual(tkdIgiFare.status, 'CALCULATED', 'Tughlakabad -> IGI Airport CALCULATED');
+  assertEqual(tkdIgiFare.segments.length, 2, 'Tughlakabad -> IGI Airport 2 ticket segments');
+  assertEqual(tkdIgiFare.totalFarePaise, 7500n, 'Tughlakabad -> IGI Airport ₹75');
 });
 
 registerTest('Snapshot metadata contract validation (schema_version === "1.0.0")', () => {

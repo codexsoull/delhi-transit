@@ -9,8 +9,10 @@
 
 import {
   buildLiveJourneyPlan,
+  deriveLiveGpsStatusPill,
   evaluateGpsJourneyProgress,
   evaluateStopAlerts,
+  evaluateTunnelFallbackProgress,
 } from '../journey/liveJourneyTracker';
 import { formatDistance } from '../location/nearbyStations';
 import { findRoute } from '../routing/engine';
@@ -20,7 +22,10 @@ import {
   formatMetroLineName,
   formatMetroLineShortLabel,
 } from '../stations/textFormatters';
-import { formatScheduleTimeHHMM } from '../stations/timeFormatter';
+import {
+  estimateAverageHeadwayMinutes,
+  formatScheduleTimeHHMM,
+} from '../stations/timeFormatter';
 import {
   evaluateSnapshotUpdate,
   parseSnapshotManifest,
@@ -155,7 +160,7 @@ registerTest('evaluateGpsJourneyProgress handles GPS_LOCKED, monotonic lock, WEA
   });
   assertEqual(noBacktrack.nextIndex, 2, 'monotonic lock keeps index 2');
 
-  // Poor accuracy (> 250m) reports WEAK_SIGNAL cleanly without advancing
+  // Poor accuracy (> 100m) reports WEAK_SIGNAL cleanly without advancing
   const weak = evaluateGpsJourneyProgress(plan, 2, {
     coords: { latitude: 28.620, longitude: 77.224 },
     accuracyMeters: 420,
@@ -170,6 +175,98 @@ registerTest('evaluateGpsJourneyProgress handles GPS_LOCKED, monotonic lock, WEA
   });
   assertEqual(offRoute.trackingState, 'OFF_ROUTE', 'far location reports OFF_ROUTE');
   assertEqual(offRoute.nextIndex, 1, 'off-route preserves manual index');
+});
+
+registerTest('Live Journey Tracker hysteresis: 500m EN_ROUTE -> 300m/180m APPROACHING -> 110m ARRIVED, noise gate & tunnel fallback', () => {
+  const plan = makeSamplePlan();
+  // SYNTH_1 is at (28.600, 77.200); SYNTH_2 is ~1113m north at (28.610, 77.200)
+  // 500m before SYNTH_2 -> ~lat 28.6055 (501m south of 28.610)
+  const at500 = evaluateGpsJourneyProgress(plan, 0, {
+    coords: { latitude: 28.6055, longitude: 77.200 },
+    accuracyMeters: 18,
+  });
+  assertEqual(at500.progressionPhase, 'EN_ROUTE', '500m stays EN_ROUTE');
+  assertEqual(at500.nextIndex, 0, '500m does not advance early');
+  assertEqual(at500.advanced, false, '500m advanced=false');
+
+  // 300m before SYNTH_2 -> ~lat 28.6073 (300m south of 28.610)
+  const at300 = evaluateGpsJourneyProgress(plan, 0, {
+    coords: { latitude: 28.6073, longitude: 77.200 },
+    accuracyMeters: 18,
+  });
+  assertEqual(at300.progressionPhase, 'APPROACHING', '300m transitions to APPROACHING');
+  assertEqual(at300.approachingStationName, 'Synth Bravo', 'approaching station name set');
+  assertEqual(at300.nextIndex, 0, '300m holds current index');
+
+  // 180m before SYNTH_2 -> ~lat 28.60838 (180m south of 28.610)
+  const at180 = evaluateGpsJourneyProgress(plan, 0, {
+    coords: { latitude: 28.60838, longitude: 77.200 },
+    accuracyMeters: 18,
+  });
+  assertEqual(at180.progressionPhase, 'APPROACHING', '180m stays APPROACHING');
+  assertEqual(at180.nextIndex, 0, '180m holds current index');
+
+  // 110m before SYNTH_2 -> ~lat 28.60901 (110m south of 28.610) -> ARRIVED
+  const at110 = evaluateGpsJourneyProgress(plan, 0, {
+    coords: { latitude: 28.60901, longitude: 77.200 },
+    accuracyMeters: 18,
+  });
+  assertEqual(at110.progressionPhase, 'ARRIVED', '110m arrives at SYNTH_2');
+  assertEqual(at110.nextIndex, 1, '110m advances to index 1');
+  assertEqual(at110.advanced, true, '110m advanced=true');
+
+  // Noisy jump with 350m accuracy right on top of next stop is rejected
+  const noisy = evaluateGpsJourneyProgress(plan, 1, {
+    coords: { latitude: 28.620, longitude: 77.200 },
+    accuracyMeters: 350,
+  });
+  assertEqual(noisy.trackingState, 'WEAK_SIGNAL', '350m accuracy rejected');
+  assertEqual(noisy.nextIndex, 1, 'noisy jump does not advance');
+
+  // Coarse >500m accuracy flags approximate location
+  const coarse = evaluateGpsJourneyProgress(plan, 1, {
+    coords: { latitude: 28.620, longitude: 77.200 },
+    accuracyMeters: 800,
+  });
+  assertEqual(coarse.isApproximateLocation, true, '800m accuracy flags approximate location');
+
+  // 25s tunnel dropout enters tunnel fallback cleanly
+  const tunnel = evaluateTunnelFallbackProgress(plan, 0, 25_000);
+  assertEqual(tunnel.isTunnelFallbackActive, true, '25s activates tunnel fallback');
+  assertEqual(tunnel.secondsSinceValidFix, 25, '25s elapsed recorded');
+
+  const notTunnel = evaluateTunnelFallbackProgress(plan, 0, 12_000);
+  assertEqual(notTunnel.isTunnelFallbackActive, false, '12s stays normal GPS');
+
+  // Status pill tones
+  const greenPill = deriveLiveGpsStatusPill({
+    gpsEnabled: true,
+    trackingState: 'GPS_LOCKED',
+    accuracyMeters: 18,
+    isTunnelFallbackActive: false,
+  });
+  assertEqual(greenPill.tone, 'green', 'valid tight fix -> green');
+  assertEqual(greenPill.label, 'GPS Active · ±18 m', 'green label includes +- accuracy');
+
+  const amberPill = deriveLiveGpsStatusPill({
+    gpsEnabled: true,
+    trackingState: 'WEAK_SIGNAL',
+    accuracyMeters: 350,
+    isTunnelFallbackActive: true,
+  });
+  assertEqual(amberPill.tone, 'amber', 'tunnel -> amber');
+  assertEqual(amberPill.label, 'Weak GPS (Tunnel / Coach) · Using estimate', 'tunnel label');
+
+  const redApprox = deriveLiveGpsStatusPill({
+    gpsEnabled: true,
+    trackingState: 'WEAK_SIGNAL',
+    accuracyMeters: 800,
+    isApproximateLocation: true,
+    isTunnelFallbackActive: false,
+  });
+  assertEqual(redApprox.tone, 'red', 'coarse -> red');
+  assertEqual(redApprox.label, 'Enable Precise Location', 'coarse label');
+  assertEqual(redApprox.showSettingsAction, true, 'settings button shown');
 });
 
 registerTest('evaluateStopAlerts fires and deduplicates interchange & destination alerts', () => {
@@ -247,6 +344,10 @@ registerTest('formatScheduleTimeHHMM trims seconds, wraps post-midnight GTFS hou
   assertEqual(formatScheduleTimeHHMM(null), '—', 'null safe fallback');
   assertEqual(formatScheduleTimeHHMM('  '), '—', 'empty string safe fallback');
   assertEqual(formatScheduleTimeHHMM('invalid'), '—', 'malformed fallback');
+
+  assertEqual(estimateAverageHeadwayMinutes('06:00', '23:00', 205), 5, '17h / 204 = 5 min freq');
+  assertEqual(estimateAverageHeadwayMinutes('06:47', '00:20', 370), 3, 'post-midnight wrap headway');
+  assertEqual(estimateAverageHeadwayMinutes('06:00', '06:00', 1), null, '<2 trips returns null');
 });
 
 registerTest('resolveBoardingPlatform handles exact, interchange disambiguation, branch fallback & empty snapshots', () => {

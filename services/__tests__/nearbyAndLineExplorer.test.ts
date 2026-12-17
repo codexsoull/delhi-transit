@@ -7,6 +7,11 @@
  */
 
 import {
+  checkLocationSilently,
+  InMemoryCoordsCache,
+  type PassiveLocationApi,
+} from '../location/passiveLocation';
+import {
   calculateHaversineDistanceMeters,
   findNearbyStations,
   formatStraightLineDistance,
@@ -189,22 +194,89 @@ registerTest('buildNetworkLineDirectory sorts by sequenceOrder, detects intercha
   assertEqual(redLine.stations[1]!.isInterchange, false, 'Alpha is not interchange');
 });
 
-let passed = 0;
-let failed = 0;
+registerTest('Passive silent location check never prompts requestForegroundPermissionsAsync', async () => {
+  let getCalls = 0;
+  let reqCalls = 0;
+  let balancedCalls = 0;
 
-for (const testCase of tests) {
-  try {
-    testCase.fn();
-    passed += 1;
-    console.log(`PASS: ${testCase.name}`);
-  } catch (error) {
-    failed += 1;
-    console.error(`FAIL: ${testCase.name}`);
-    console.error(error instanceof Error ? error.stack ?? error.message : String(error));
+  const mockDeniedApi: PassiveLocationApi = {
+    async getForegroundPermissionsAsync() {
+      getCalls += 1;
+      return { granted: false, canAskAgain: true };
+    },
+    async hasServicesEnabledAsync() {
+      return true;
+    },
+    async getLastKnownPositionAsync() {
+      return null;
+    },
+    async getCurrentBalancedPositionAsync() {
+      balancedCalls += 1;
+      return { latitude: 28.61, longitude: 77.21 };
+    },
+    async requestForegroundPermissionsAsync() {
+      reqCalls += 1;
+      return { granted: true, canAskAgain: true };
+    },
+  };
+
+  const cache = new InMemoryCoordsCache();
+  const denied = await checkLocationSilently(mockDeniedApi, cache, 1000);
+  assertEqual(getCalls, 1, 'calls getForegroundPermissionsAsync');
+  assertEqual(reqCalls, 0, 'never calls requestForegroundPermissionsAsync');
+  assertEqual(denied.status, 'denied', 'returns denied cleanly');
+
+  const mockGrantedApi: PassiveLocationApi = {
+    async getForegroundPermissionsAsync() {
+      return { granted: true, canAskAgain: true };
+    },
+    async hasServicesEnabledAsync() {
+      return true;
+    },
+    async getLastKnownPositionAsync() {
+      return null;
+    },
+    async getCurrentBalancedPositionAsync() {
+      balancedCalls += 1;
+      return { latitude: 28.63, longitude: 77.22 };
+    },
+    async requestForegroundPermissionsAsync() {
+      reqCalls += 1;
+      return { granted: true, canAskAgain: true };
+    },
+  };
+
+  const g1 = await checkLocationSilently(mockGrantedApi, cache, 2000);
+  const g2 = await checkLocationSilently(mockGrantedApi, cache, 5000);
+  assertEqual(reqCalls, 0, 'never prompts even when granted');
+  assertEqual(g1.status, 'granted', 'first passive read granted');
+  assertEqual(g2.status, 'granted', 'second passive read served from cache');
+  assertEqual(balancedCalls, 1, 'second call within TTL hits in-memory coords cache');
+});
+
+async function runAll(): Promise<void> {
+  let passed = 0;
+  let failed = 0;
+
+  for (const testCase of tests) {
+    try {
+      await testCase.fn();
+      passed += 1;
+      console.log(`PASS: ${testCase.name}`);
+    } catch (error) {
+      failed += 1;
+      console.error(`FAIL: ${testCase.name}`);
+      console.error(error instanceof Error ? error.stack ?? error.message : String(error));
+    }
+  }
+
+  console.log(`\nNearby & Line Explorer Tests: ${passed}/${tests.length} passed, ${failed} failed.`);
+  if (failed > 0) {
+    throw new Error(`${failed} nearby/line-explorer test(s) failed.`);
   }
 }
 
-console.log(`\nNearby & Line Explorer Tests: ${passed}/${tests.length} passed, ${failed} failed.`);
-if (failed > 0) {
-  throw new Error(`${failed} nearby/line-explorer test(s) failed.`);
-}
+runAll().catch((err) => {
+  console.error(err);
+  throw err;
+});

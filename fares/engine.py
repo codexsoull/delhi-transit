@@ -9,6 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from graph.models import EdgeType
 from routing.models import RouteLeg, RouteResult
 
+from .loader import parse_od_override_pair
 from .models import (
     DayType,
     FareCalculationResult,
@@ -173,6 +174,33 @@ def _resolve_rule_for_segment(
         r for r in all_overrides if r.day_type == DayType.ALL
     ]
     if overrides:
+        od_matches: list[FareRule] = []
+        od_rule_count = 0
+        non_od_overrides: list[FareRule] = []
+        src_st = segment.from_station_id
+        dst_st = segment.to_station_id
+        for r in overrides:
+            pair = parse_od_override_pair(r.rule_id)
+            if pair is None:
+                non_od_overrides.append(r)
+                continue
+            od_rule_count += 1
+            if src_st == dst_st:
+                if pair == ("SAME", "SAME"):
+                    od_matches.append(r)
+            elif {pair[0], pair[1]} == {src_st, dst_st}:
+                od_matches.append(r)
+
+        if od_rule_count > 0:
+            if od_matches:
+                return (sorted(od_matches, key=lambda r: r.rule_id)[0], None)
+            if not non_od_overrides:
+                return (
+                    None,
+                    f"No station-to-station fare override covers '{src_st}' -> '{dst_st}' on {segment.line_ids}.",
+                )
+            overrides = non_od_overrides
+
         if any(r.min_value is not None or r.max_value is not None for r in overrides):
             matched = _pick_slab_rule(overrides, Decimal(str(segment.track_distance_m)))
             if matched is not None:

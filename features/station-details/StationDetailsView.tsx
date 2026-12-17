@@ -32,7 +32,10 @@ import {
   formatGateLandmark,
   formatMetroLineName,
 } from '@/services/stations/textFormatters';
-import { formatScheduleTimeHHMM } from '@/services/stations/timeFormatter';
+import {
+  estimateAverageHeadwayMinutes,
+  formatScheduleTimeHHMM,
+} from '@/services/stations/timeFormatter';
 import { subscribeToSnapshotChanges } from '@/services/storage/database';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import type {
@@ -734,6 +737,11 @@ export function StationDetailsView() {
                           tm.lineId,
                           tm.directionHeadsign,
                         );
+                        const headwayMin = estimateAverageHeadwayMinutes(
+                          tm.firstTrainTime,
+                          tm.lastTrainTime,
+                          tm.tripCount,
+                        );
                         return (
                           <View key={tm.timingId}>
                             <View style={styles.timingRow}>
@@ -770,6 +778,11 @@ export function StationDetailsView() {
                                 <AppText variant="caption" tone="secondary" tabular>
                                   {`Last ${formatScheduleTimeHHMM(tm.lastTrainTime)}`}
                                 </AppText>
+                                {headwayMin !== null ? (
+                                  <AppText variant="caption" tone="tertiary" tabular>
+                                    {`~${headwayMin} min freq`}
+                                  </AppText>
+                                ) : null}
                               </View>
                             </View>
                             <Divider />
@@ -781,7 +794,9 @@ export function StationDetailsView() {
                         tone="tertiary"
                         style={{ marginTop: 10 }}
                       >
-                        Scheduled times
+                        {selectedTimingDay === 'SUNDAY'
+                          ? 'Scheduled times · Sunday service starts later on most lines'
+                          : 'Scheduled times'}
                       </AppText>
                     </View>
                   )}

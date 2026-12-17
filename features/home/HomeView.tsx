@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 
@@ -21,7 +21,7 @@ import {
 } from '@/constants/metroLines';
 import { useTheme } from '@/hooks/useTheme';
 import {
-  getLocationIfAlreadyGranted,
+  getPassiveLocationState,
   requestCurrentLocation,
   type LocationLookupResult,
 } from '@/services/location/deviceLocation';
@@ -173,10 +173,8 @@ export function HomeView() {
       })
       .catch(() => undefined);
 
-    const granted = await getLocationIfAlreadyGranted();
-    if (granted) {
-      await computeNearby(granted);
-    }
+    const passiveLoc = await getPassiveLocationState();
+    await computeNearby(passiveLoc);
   }, [computeNearby, refreshSavedJourneys]);
 
   useEffect(() => {
@@ -685,16 +683,25 @@ export function HomeView() {
           <View style={styles.locationPromptRow}>
             <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
               {locationResult?.status === 'denied'
-                ? 'Location permission is turned off.'
+                ? locationResult.reason
                 : locationResult?.reason ??
                   'Allow location to see the closest stations around you.'}
             </AppText>
-            <Button
-              label={locating ? 'Locating...' : 'Allow'}
-              variant="secondary"
-              disabled={locating}
-              onPress={handleFindNearby}
-            />
+            {locationResult?.status === 'denied' && !locationResult.canAskAgain ||
+            locationResult?.status === 'unavailable' ? (
+              <Button
+                label="Open Settings"
+                variant="secondary"
+                onPress={() => Linking.openSettings().catch(() => undefined)}
+              />
+            ) : (
+              <Button
+                label={locating ? 'Locating...' : 'Allow Location'}
+                variant="secondary"
+                disabled={locating}
+                onPress={handleFindNearby}
+              />
+            )}
           </View>
         ) : nearbyStations.length === 0 ? (
           <View style={styles.quietStateRow}>

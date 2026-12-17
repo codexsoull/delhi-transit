@@ -67,12 +67,33 @@ export type GpsTrackingState =
   | 'WEAK_SIGNAL'
   | 'OFF_ROUTE';
 
+export type StopProgressionPhase = 'EN_ROUTE' | 'APPROACHING' | 'ARRIVED';
+
 export interface GpsProgressEvaluation {
   readonly nextIndex: number;
   readonly trackingState: GpsTrackingState;
+  readonly progressionPhase: StopProgressionPhase;
+  readonly approachingStationName: string | null;
   readonly nearestStationName: string | null;
   readonly nearestDistanceMeters: number | null;
+  readonly distanceToNextMeters: number | null;
+  readonly accuracyMeters: number | null;
+  readonly isApproximateLocation: boolean;
   readonly advanced: boolean;
+}
+
+export interface TunnelFallbackEvaluation {
+  readonly isTunnelFallbackActive: boolean;
+  readonly estimatedIndex: number;
+  readonly secondsSinceValidFix: number;
+}
+
+export type LiveGpsPillTone = 'green' | 'amber' | 'red';
+
+export interface LiveGpsStatusPill {
+  readonly tone: LiveGpsPillTone;
+  readonly label: string;
+  readonly showSettingsAction: boolean;
 }
 
 export type LiveAlertKind =
@@ -307,13 +328,45 @@ export function buildLiveJourneyPlan(
   };
 }
 
-const MAX_ACCEPTABLE_GPS_ACCURACY_M = 250;
-const STATION_SNAP_RADIUS_M = 650;
+export const MAX_ACCEPTABLE_GPS_ACCURACY_M = 100;
+export const APPROACHING_RADIUS_M = 350;
+export const ARRIVED_RADIUS_M = 120;
+export const PROJECTION_LATERAL_TOLERANCE_M = 150;
+export const PROJECTION_MAX_ACCURACY_M = 60;
+export const MULTI_STOP_SKIP_MAX_ACCURACY_M = 50;
+export const APPROXIMATE_LOCATION_THRESHOLD_M = 500;
+export const TUNNEL_FALLBACK_TIMEOUT_MS = 20_000;
 const CORRIDOR_MAX_DISTANCE_M = 1500;
 
+function projectPointOntoSegmentMeters(
+  prev: GeoCoordinates,
+  next: GeoCoordinates,
+  sample: GeoCoordinates,
+): { readonly t: number; readonly lateralDistM: number } {
+  const meanLatRad = (((prev.latitude + next.latitude) / 2) * Math.PI) / 180;
+  const metersPerDegLat = 111_320;
+  const metersPerDegLon = 111_320 * Math.cos(meanLatRad);
+
+  const vx = (next.longitude - prev.longitude) * metersPerDegLon;
+  const vy = (next.latitude - prev.latitude) * metersPerDegLat;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 1) {
+    return { t: 0, lateralDistM: calculateHaversineDistanceMeters(next, sample) };
+  }
+
+  const px = (sample.longitude - prev.longitude) * metersPerDegLon;
+  const py = (sample.latitude - prev.latitude) * metersPerDegLat;
+  const t = (px * vx + py * vy) / lenSq;
+  const projX = t * vx;
+  const projY = t * vy;
+  const lateralDistM = Math.hypot(px - projX, py - projY);
+  return { t, lateralDistM };
+}
+
 /**
- * Evaluates a device GPS reading against the active journey checkpoints.
- * Strictly monotonic forward snapping prevents backward flicker between stops.
+ * Evaluates a device GPS reading against the active journey checkpoints using
+ * 3-state hysteresis (`EN_ROUTE` -> `APPROACHING` [121-350m] -> `ARRIVED` [<=120m]),
+ * an accuracy gate (<= 100m), and strictly monotonic forward locking.
  */
 export function evaluateGpsJourneyProgress(
   plan: LiveJourneyPlan,
@@ -323,25 +376,30 @@ export function evaluateGpsJourneyProgress(
     readonly accuracyMeters: number | null;
   },
 ): GpsProgressEvaluation {
-  if (
-    sample.accuracyMeters !== null &&
-    Number.isFinite(sample.accuracyMeters) &&
-    sample.accuracyMeters > MAX_ACCEPTABLE_GPS_ACCURACY_M
-  ) {
+  const acc = sample.accuracyMeters;
+  const validCoords =
+    Number.isFinite(sample.coords.latitude) &&
+    Number.isFinite(sample.coords.longitude);
+  const isApprox =
+    acc !== null && Number.isFinite(acc) && acc > APPROXIMATE_LOCATION_THRESHOLD_M;
+
+  if (!validCoords || acc === null || !Number.isFinite(acc) || acc > MAX_ACCEPTABLE_GPS_ACCURACY_M) {
     return {
       nextIndex: currentIndex,
       trackingState: 'WEAK_SIGNAL',
+      progressionPhase: 'EN_ROUTE',
+      approachingStationName: null,
       nearestStationName: null,
       nearestDistanceMeters: null,
+      distanceToNextMeters: null,
+      accuracyMeters: acc !== null && Number.isFinite(acc) ? Math.round(acc) : null,
+      isApproximateLocation: isApprox,
       advanced: false,
     };
   }
 
   let overallBestDist = Number.POSITIVE_INFINITY;
   let overallBestName: string | null = null;
-
-  let forwardBestDist = Number.POSITIVE_INFINITY;
-  let forwardBestIdx = currentIndex;
 
   for (const cp of plan.checkpoints) {
     if (cp.latitude === null || cp.longitude === null) {
@@ -355,49 +413,240 @@ export function evaluateGpsJourneyProgress(
       overallBestDist = dist;
       overallBestName = cp.stationName;
     }
-    if (cp.index >= currentIndex && dist < forwardBestDist) {
-      forwardBestDist = dist;
-      forwardBestIdx = cp.index;
-    }
   }
 
   if (!Number.isFinite(overallBestDist)) {
     return {
       nextIndex: currentIndex,
       trackingState: 'OFF_ROUTE',
+      progressionPhase: 'EN_ROUTE',
+      approachingStationName: null,
       nearestStationName: null,
       nearestDistanceMeters: null,
+      distanceToNextMeters: null,
+      accuracyMeters: Math.round(acc),
+      isApproximateLocation: false,
       advanced: false,
     };
   }
 
   const roundedOverall = Math.round(overallBestDist);
-  if (forwardBestDist <= STATION_SNAP_RADIUS_M) {
-    return {
-      nextIndex: forwardBestIdx,
-      trackingState: 'GPS_LOCKED',
-      nearestStationName: overallBestName,
-      nearestDistanceMeters: roundedOverall,
-      advanced: forwardBestIdx > currentIndex,
-    };
+  const currentCp = plan.checkpoints[currentIndex];
+  const nextCp = plan.checkpoints[currentIndex + 1];
+
+  // Multi-stop skip ahead (>= 2 stops) permitted only with tight GPS accuracy <= 50m and <= 120m from station.
+  if (acc <= MULTI_STOP_SKIP_MAX_ACCURACY_M) {
+    let skipTargetIndex = -1;
+    for (let idx = currentIndex + 2; idx < plan.checkpoints.length; idx += 1) {
+      const candidate = plan.checkpoints[idx]!;
+      if (candidate.latitude === null || candidate.longitude === null) {
+        continue;
+      }
+      const distToSkip = calculateHaversineDistanceMeters(sample.coords, {
+        latitude: candidate.latitude,
+        longitude: candidate.longitude,
+      });
+      if (distToSkip <= ARRIVED_RADIUS_M) {
+        skipTargetIndex = idx;
+      }
+    }
+    if (skipTargetIndex > currentIndex) {
+      return {
+        nextIndex: skipTargetIndex,
+        trackingState: 'GPS_LOCKED',
+        progressionPhase: 'ARRIVED',
+        approachingStationName: null,
+        nearestStationName: overallBestName,
+        nearestDistanceMeters: roundedOverall,
+        distanceToNextMeters: roundedOverall,
+        accuracyMeters: Math.round(acc),
+        isApproximateLocation: false,
+        advanced: true,
+      };
+    }
   }
 
-  if (overallBestDist <= CORRIDOR_MAX_DISTANCE_M) {
-    return {
-      nextIndex: currentIndex,
-      trackingState: 'GPS_IN_TRANSIT',
-      nearestStationName: overallBestName,
-      nearestDistanceMeters: roundedOverall,
-      advanced: false,
-    };
+  let distToNext: number | null = null;
+  if (nextCp && nextCp.latitude !== null && nextCp.longitude !== null) {
+    distToNext = calculateHaversineDistanceMeters(sample.coords, {
+      latitude: nextCp.latitude,
+      longitude: nextCp.longitude,
+    });
+
+    let passedViaProjection = false;
+    if (
+      acc <= PROJECTION_MAX_ACCURACY_M &&
+      distToNext <= APPROACHING_RADIUS_M &&
+      currentCp &&
+      currentCp.latitude !== null &&
+      currentCp.longitude !== null
+    ) {
+      const proj = projectPointOntoSegmentMeters(
+        { latitude: currentCp.latitude, longitude: currentCp.longitude },
+        { latitude: nextCp.latitude, longitude: nextCp.longitude },
+        sample.coords,
+      );
+      if (proj.t >= 1.0 && proj.lateralDistM <= PROJECTION_LATERAL_TOLERANCE_M) {
+        passedViaProjection = true;
+      }
+    }
+
+    if (distToNext <= ARRIVED_RADIUS_M || passedViaProjection) {
+      return {
+        nextIndex: currentIndex + 1,
+        trackingState: 'GPS_LOCKED',
+        progressionPhase: 'ARRIVED',
+        approachingStationName: null,
+        nearestStationName: overallBestName,
+        nearestDistanceMeters: roundedOverall,
+        distanceToNextMeters: Math.round(distToNext),
+        accuracyMeters: Math.round(acc),
+        isApproximateLocation: false,
+        advanced: true,
+      };
+    }
+
+    if (distToNext <= APPROACHING_RADIUS_M) {
+      return {
+        nextIndex: currentIndex,
+        trackingState: 'GPS_IN_TRANSIT',
+        progressionPhase: 'APPROACHING',
+        approachingStationName: nextCp.stationName,
+        nearestStationName: overallBestName,
+        nearestDistanceMeters: roundedOverall,
+        distanceToNextMeters: Math.round(distToNext),
+        accuracyMeters: Math.round(acc),
+        isApproximateLocation: false,
+        advanced: false,
+      };
+    }
   }
+
+  let distToCurrent = Number.POSITIVE_INFINITY;
+  if (currentCp && currentCp.latitude !== null && currentCp.longitude !== null) {
+    distToCurrent = calculateHaversineDistanceMeters(sample.coords, {
+      latitude: currentCp.latitude,
+      longitude: currentCp.longitude,
+    });
+  }
+
+  const state: GpsTrackingState =
+    distToCurrent <= ARRIVED_RADIUS_M
+      ? 'GPS_LOCKED'
+      : overallBestDist <= CORRIDOR_MAX_DISTANCE_M
+        ? 'GPS_IN_TRANSIT'
+        : 'OFF_ROUTE';
 
   return {
     nextIndex: currentIndex,
-    trackingState: 'OFF_ROUTE',
+    trackingState: state,
+    progressionPhase: 'EN_ROUTE',
+    approachingStationName: null,
     nearestStationName: overallBestName,
     nearestDistanceMeters: roundedOverall,
+    distanceToNextMeters: distToNext !== null ? Math.round(distToNext) : null,
+    accuracyMeters: Math.round(acc),
+    isApproximateLocation: false,
     advanced: false,
+  };
+}
+
+/**
+ * Estimates scheduled progression during a tunnel or coach GPS dropout (>= 20s
+ * without a valid fix <= 100 m) using cumulative route-leg durations.
+ */
+export function evaluateTunnelFallbackProgress(
+  plan: LiveJourneyPlan,
+  anchorIndex: number,
+  elapsedMsSinceValidFix: number,
+): TunnelFallbackEvaluation {
+  const secondsSinceValidFix = Math.max(0, Math.round(elapsedMsSinceValidFix / 1000));
+  if (
+    elapsedMsSinceValidFix < TUNNEL_FALLBACK_TIMEOUT_MS ||
+    plan.checkpoints.length === 0
+  ) {
+    return {
+      isTunnelFallbackActive: false,
+      estimatedIndex: anchorIndex,
+      secondsSinceValidFix,
+    };
+  }
+
+  const clampedAnchor = Math.max(0, Math.min(anchorIndex, plan.checkpoints.length - 1));
+  const baseSec = plan.checkpoints[clampedAnchor]?.cumulativeDurationSec ?? 0;
+  const elapsedSec = elapsedMsSinceValidFix / 1000;
+
+  let estimatedIndex = clampedAnchor;
+  for (let i = clampedAnchor + 1; i < plan.checkpoints.length; i += 1) {
+    const deltaSec = plan.checkpoints[i]!.cumulativeDurationSec - baseSec;
+    if (deltaSec <= elapsedSec) {
+      estimatedIndex = i;
+    } else {
+      break;
+    }
+  }
+
+  return {
+    isTunnelFallbackActive: true,
+    estimatedIndex,
+    secondsSinceValidFix,
+  };
+}
+
+export function deriveLiveGpsStatusPill(input: {
+  readonly locationServicesOff?: boolean;
+  readonly permissionDenied?: boolean;
+  readonly isApproximateLocation?: boolean;
+  readonly gpsEnabled: boolean;
+  readonly trackingState: GpsTrackingState | 'INITIALIZING';
+  readonly accuracyMeters: number | null;
+  readonly isTunnelFallbackActive: boolean;
+}): LiveGpsStatusPill {
+  if (input.locationServicesOff || input.permissionDenied) {
+    return {
+      tone: 'red',
+      label: 'Location Off',
+      showSettingsAction: true,
+    };
+  }
+  if (input.isApproximateLocation) {
+    return {
+      tone: 'red',
+      label: 'Enable Precise Location',
+      showSettingsAction: true,
+    };
+  }
+  if (!input.gpsEnabled) {
+    return {
+      tone: 'amber',
+      label: 'Schedule Mode · GPS off',
+      showSettingsAction: false,
+    };
+  }
+  if (input.isTunnelFallbackActive || input.trackingState === 'WEAK_SIGNAL') {
+    return {
+      tone: 'amber',
+      label: 'Weak GPS (Tunnel / Coach) · Using estimate',
+      showSettingsAction: false,
+    };
+  }
+  if (
+    (input.trackingState === 'GPS_LOCKED' ||
+      input.trackingState === 'GPS_IN_TRANSIT' ||
+      input.trackingState === 'OFF_ROUTE') &&
+    input.accuracyMeters !== null &&
+    input.accuracyMeters <= MAX_ACCEPTABLE_GPS_ACCURACY_M
+  ) {
+    return {
+      tone: 'green',
+      label: `GPS Active · ±${Math.round(input.accuracyMeters)} m`,
+      showSettingsAction: false,
+    };
+  }
+  return {
+    tone: 'amber',
+    label: 'Acquiring GPS signal…',
+    showSettingsAction: false,
   };
 }
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -25,11 +26,15 @@ import { useTheme } from '@/hooks/useTheme';
 import { resolveDefaultDayType } from '@/services/fares/engine';
 import {
   buildLiveJourneyPlan,
+  deriveLiveGpsStatusPill,
   evaluateGpsJourneyProgress,
   evaluateStopAlerts,
+  evaluateTunnelFallbackProgress,
+  MAX_ACCEPTABLE_GPS_ACCURACY_M,
   type GpsTrackingState,
   type LiveJourneyAlert,
   type LiveJourneyPlan,
+  type StopProgressionPhase,
 } from '@/services/journey/liveJourneyTracker';
 import {
   evaluateSmartRoutes,
@@ -88,6 +93,15 @@ export function LiveJourneyView() {
   const [gpsEnabled, setGpsEnabled] = useState(true);
   const [gpsState, setGpsState] = useState<GpsTrackingState | 'INITIALIZING'>('INITIALIZING');
   const [gpsPermissionDenied, setGpsPermissionDenied] = useState(false);
+  const [locationServicesOff, setLocationServicesOff] = useState(false);
+  const [approximateLocation, setApproximateLocation] = useState(false);
+  const [gpsAccuracyMeters, setGpsAccuracyMeters] = useState<number | null>(null);
+  const [progressionPhase, setProgressionPhase] =
+    useState<StopProgressionPhase>('EN_ROUTE');
+  const [approachingStationName, setApproachingStationName] = useState<string | null>(
+    null,
+  );
+  const [isTunnelFallbackActive, setIsTunnelFallbackActive] = useState(false);
   const [nearestGpsHint, setNearestGpsHint] = useState<string | null>(null);
 
   const [vibrationEnabled, setVibrationEnabled] = useState(true);
@@ -97,6 +111,9 @@ export function LiveJourneyView() {
   const currentIndexRef = useRef(0);
   currentIndexRef.current = currentIndex;
   const firedAlertsRef = useRef<Set<string>>(new Set());
+  const lastValidFixAtRef = useRef<number>(Date.now());
+  const tunnelAnchorIndexRef = useRef<number>(0);
+  const coarseReadingsCountRef = useRef<number>(0);
 
   useEffect(() => {
     if (!originStationId || !destinationStationId) {
@@ -158,18 +175,37 @@ export function LiveJourneyView() {
     };
   }, [destinationStationId, originStationId, params.preference, params.routeId]);
 
-  // Foreground GPS-estimated progress watcher (clearly distinguished from live train data)
+  // Foreground high-accuracy GPS watcher with 20s tunnel fallback & coarse detection
   useEffect(() => {
     if (!plan || !gpsEnabled) {
+      setIsTunnelFallbackActive(false);
       return;
     }
 
     let cancelled = false;
     let subscription: Location.LocationSubscription | null = null;
+    let tunnelTimer: ReturnType<typeof setInterval> | null = null;
     setGpsState('INITIALIZING');
+    setLocationServicesOff(false);
+    setApproximateLocation(false);
+    setGpsAccuracyMeters(null);
+    setProgressionPhase('EN_ROUTE');
+    setApproachingStationName(null);
+    setIsTunnelFallbackActive(false);
+    lastValidFixAtRef.current = Date.now();
+    tunnelAnchorIndexRef.current = currentIndexRef.current;
+    coarseReadingsCountRef.current = 0;
 
     (async () => {
       try {
+        const servicesEnabled = await Location.hasServicesEnabledAsync();
+        if (cancelled) return;
+        if (!servicesEnabled) {
+          setLocationServicesOff(true);
+          setGpsState('WEAK_SIGNAL');
+          return;
+        }
+
         const perm = await Location.requestForegroundPermissionsAsync();
         if (cancelled) return;
         if (perm.status !== Location.PermissionStatus.GRANTED) {
@@ -179,22 +215,73 @@ export function LiveJourneyView() {
         }
         setGpsPermissionDenied(false);
 
+        const androidAccuracy = (
+          perm as { readonly android?: { readonly accuracy?: string } }
+        ).android?.accuracy;
+        if (androidAccuracy === 'coarse') {
+          setApproximateLocation(true);
+        }
+
+        tunnelTimer = setInterval(() => {
+          if (cancelled) return;
+          const elapsed = Date.now() - lastValidFixAtRef.current;
+          const fb = evaluateTunnelFallbackProgress(
+            plan,
+            tunnelAnchorIndexRef.current,
+            elapsed,
+          );
+          setIsTunnelFallbackActive(fb.isTunnelFallbackActive);
+          if (
+            fb.isTunnelFallbackActive &&
+            fb.estimatedIndex > currentIndexRef.current
+          ) {
+            setCurrentIndex(fb.estimatedIndex);
+          }
+        }, 2000);
+
         subscription = await Location.watchPositionAsync(
           {
-            accuracy: Location.Accuracy.Balanced,
-            distanceInterval: 80,
-            timeInterval: 5000,
+            accuracy: Location.Accuracy.High,
+            distanceInterval: 25,
+            timeInterval: 3000,
           },
           (loc) => {
             if (cancelled) return;
+            const rawAcc = loc.coords.accuracy ?? null;
             const evalRes = evaluateGpsJourneyProgress(plan, currentIndexRef.current, {
               coords: {
                 latitude: loc.coords.latitude,
                 longitude: loc.coords.longitude,
               },
-              accuracyMeters: loc.coords.accuracy ?? null,
+              accuracyMeters: rawAcc,
             });
+
+            setGpsAccuracyMeters(evalRes.accuracyMeters);
             setGpsState(evalRes.trackingState);
+            setProgressionPhase(evalRes.progressionPhase);
+            setApproachingStationName(evalRes.approachingStationName);
+
+            if (evalRes.isApproximateLocation) {
+              coarseReadingsCountRef.current += 1;
+              if (coarseReadingsCountRef.current >= 2) {
+                setApproximateLocation(true);
+              }
+            }
+
+            if (
+              evalRes.accuracyMeters !== null &&
+              evalRes.accuracyMeters <= MAX_ACCEPTABLE_GPS_ACCURACY_M
+            ) {
+              coarseReadingsCountRef.current = 0;
+              setApproximateLocation(false);
+              lastValidFixAtRef.current = Date.now();
+              setIsTunnelFallbackActive(false);
+              const targetIdx = evalRes.advanced
+                ? evalRes.nextIndex
+                : currentIndexRef.current;
+              tunnelAnchorIndexRef.current = targetIdx;
+            }
+
             if (evalRes.nearestStationName && evalRes.nearestDistanceMeters !== null) {
               setNearestGpsHint(
                 `Nearest stop: ${evalRes.nearestStationName} (${formatDistance(evalRes.nearestDistanceMeters)})`,
@@ -202,6 +289,7 @@ export function LiveJourneyView() {
             } else {
               setNearestGpsHint(null);
             }
+
             if (evalRes.advanced) {
               setCurrentIndex(evalRes.nextIndex);
             }
@@ -216,6 +304,7 @@ export function LiveJourneyView() {
 
     return () => {
       cancelled = true;
+      if (tunnelTimer) clearInterval(tunnelTimer);
       subscription?.remove();
     };
   }, [gpsEnabled, plan]);
@@ -249,30 +338,67 @@ export function LiveJourneyView() {
   const handleStep = useCallback(
     (delta: -1 | 1) => {
       if (!plan) return;
-      setCurrentIndex((prev) =>
-        Math.max(0, Math.min(plan.checkpoints.length - 1, prev + delta)),
-      );
+      setCurrentIndex((prev) => {
+        const nextIdx = Math.max(
+          0,
+          Math.min(plan.checkpoints.length - 1, prev + delta),
+        );
+        lastValidFixAtRef.current = Date.now();
+        tunnelAnchorIndexRef.current = nextIdx;
+        setProgressionPhase('EN_ROUTE');
+        setApproachingStationName(null);
+        return nextIdx;
+      });
     },
     [plan],
   );
 
+  const gpsStatusPill = useMemo(
+    () =>
+      deriveLiveGpsStatusPill({
+        locationServicesOff,
+        permissionDenied: gpsPermissionDenied,
+        isApproximateLocation: approximateLocation,
+        gpsEnabled,
+        trackingState: gpsState,
+        accuracyMeters: gpsAccuracyMeters,
+        isTunnelFallbackActive,
+      }),
+    [
+      approximateLocation,
+      gpsAccuracyMeters,
+      gpsEnabled,
+      gpsPermissionDenied,
+      gpsState,
+      isTunnelFallbackActive,
+      locationServicesOff,
+    ],
+  );
+
   const provenanceSubtitle = useMemo(() => {
-    if (!gpsEnabled) {
-      return gpsPermissionDenied
-        ? 'Estimated progress · Schedule (location off)'
-        : 'Estimated progress · Schedule';
+    if (locationServicesOff || gpsPermissionDenied) {
+      return 'Estimated progress · Schedule (location off)';
     }
-    if (gpsState === 'WEAK_SIGNAL') {
-      return 'Estimated progress · Underground';
+    if (!gpsEnabled) {
+      return 'Estimated progress · Schedule';
+    }
+    if (isTunnelFallbackActive || gpsState === 'WEAK_SIGNAL') {
+      return 'Estimated progress · Tunnel / Weak GPS fallback';
     }
     if (gpsState === 'OFF_ROUTE') {
       return 'Estimated progress · Schedule (away from corridor)';
     }
     if (gpsState === 'GPS_LOCKED' || gpsState === 'GPS_IN_TRANSIT') {
-      return 'Estimated progress · GPS';
+      return 'Estimated progress · High-accuracy GPS';
     }
     return 'Estimated progress · Locating';
-  }, [gpsEnabled, gpsPermissionDenied, gpsState]);
+  }, [
+    gpsEnabled,
+    gpsPermissionDenied,
+    gpsState,
+    isTunnelFallbackActive,
+    locationServicesOff,
+  ]);
 
   const currentCp = plan?.checkpoints[currentIndex] ?? null;
   const nextCp =
@@ -561,6 +687,74 @@ export function LiveJourneyView() {
                     {nearestGpsHint}
                   </AppText>
                 ) : null}
+
+                {/* Live GPS Diagnostic Status Pill */}
+                <View style={styles.gpsStatusRow}>
+                  <View
+                    style={[
+                      styles.gpsStatusPill,
+                      {
+                        backgroundColor:
+                          gpsStatusPill.tone === 'green'
+                            ? theme.colors.successSoft
+                            : gpsStatusPill.tone === 'red'
+                              ? theme.colors.dangerSoft
+                              : theme.colors.warningSoft,
+                        borderRadius: theme.radii.pill,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.gpsDot,
+                        {
+                          backgroundColor:
+                            gpsStatusPill.tone === 'green'
+                              ? theme.colors.statusPositive
+                              : gpsStatusPill.tone === 'red'
+                                ? theme.colors.danger
+                                : theme.colors.statusWarning,
+                        },
+                      ]}
+                    />
+                    <AppText
+                      variant="caption"
+                      tabular
+                      style={{
+                        color:
+                          gpsStatusPill.tone === 'green'
+                            ? theme.colors.successText
+                            : gpsStatusPill.tone === 'red'
+                              ? theme.colors.danger
+                              : theme.colors.warningText,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {gpsStatusPill.label}
+                    </AppText>
+                  </View>
+
+                  {gpsStatusPill.showSettingsAction ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Open device location settings"
+                      onPress={() => Linking.openSettings().catch(() => undefined)}
+                      hitSlop={6}
+                      style={[
+                        styles.settingsActionChip,
+                        {
+                          backgroundColor: theme.colors.surface,
+                          borderColor: theme.colors.borderStrong,
+                          borderRadius: theme.radii.pill,
+                        },
+                      ]}
+                    >
+                      <AppText variant="caption" tone="primary" style={{ fontWeight: '600' }}>
+                        Open Settings
+                      </AppText>
+                    </Pressable>
+                  ) : null}
+                </View>
               </View>
 
               {/* Hero Current Progress Card */}
@@ -620,10 +814,18 @@ export function LiveJourneyView() {
 
                 <View style={styles.nextStationRow}>
                   <AppText variant="label" tone="tertiary">
-                    {nextCp ? 'NEXT STOP' : 'DESTINATION REACHED'}
+                    {progressionPhase === 'APPROACHING' && approachingStationName
+                      ? 'APPROACHING'
+                      : nextCp
+                        ? 'NEXT STOP'
+                        : 'DESTINATION REACHED'}
                   </AppText>
                   <AppText variant="bodyMedium" tone="primary">
-                    {nextCp ? nextCp.stationName : currentCp.stationName}
+                    {progressionPhase === 'APPROACHING' && approachingStationName
+                      ? `Approaching ${approachingStationName}`
+                      : nextCp
+                        ? nextCp.stationName
+                        : currentCp.stationName}
                   </AppText>
                 </View>
 
@@ -871,6 +1073,30 @@ const styles = StyleSheet.create({
   controlsSurface: {
     padding: 10,
     gap: 8,
+  },
+  gpsStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  gpsStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  gpsDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  settingsActionChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   controlsChipsRow: {
     flexDirection: 'row',

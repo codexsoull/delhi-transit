@@ -287,7 +287,7 @@ class TestFareCalculationEngine(unittest.TestCase):
         rs1 = load_fare_rules_from_json(ruleset_path)
         rs2 = load_fare_rules_from_json(ruleset_path)
         self.assertEqual(rs1, rs2)
-        self.assertEqual(len(rs1.rules), 24)
+        self.assertEqual(len(rs1.rules), 46)
         self.assertEqual(rs1.metadata.verification_status, "unverified")
 
         # Standard DMRC 15 km journey (12-21 km slab: Rs 43 weekday, Rs 32 Sunday)
@@ -429,6 +429,62 @@ class TestFareCalculationEngine(unittest.TestCase):
         )
         self.assertEqual(mixed_res.status, "PARTIAL")
         self.assertIsNone(mixed_res.total_fare_inr)
+
+        # Official Aug 25, 2025 Airport Express station-to-station OD matrix + combined routes
+        ae_pairs = [
+            ("49", "New Delhi", "154", "IGI Airport", Decimal("64.00"), Decimal("57.60")),
+            ("154", "IGI Airport", "49", "New Delhi", Decimal("64.00"), Decimal("57.60")),
+            ("156", "Dhaula Kuan", "154", "IGI Airport", Decimal("32.00"), Decimal("28.80")),
+            ("154", "IGI Airport", "121", "Dwarka Sector - 21", Decimal("21.00"), Decimal("18.90")),
+            ("49", "New Delhi", "157", "Shivaji Stadium", Decimal("21.00"), Decimal("18.90")),
+            ("49", "New Delhi", "YASHOBHOOMI_DWARKA_25", "Yashobhoomi Dwarka Sector-25", Decimal("75.00"), Decimal("67.50")),
+            ("49", "New Delhi", "49", "New Delhi", Decimal("11.00"), Decimal("9.90")),
+        ]
+        for s_id, s_name, d_id, d_name, expected_tok, expected_card in ae_pairs:
+            ae_od = _make_route(
+                (
+                    RouteLeg(
+                        EdgeType.TRACK, s_id, s_name, d_id, d_name,
+                        f"DMRC_AIRPORT__{s_id}", f"DMRC_AIRPORT__{d_id}",
+                        "DMRC_AIRPORT", "Orange", "DMRC", 1, 600.0, 10000.0, 0.0, True, False, (),
+                    ),
+                )
+            )
+            tok_wd = calculate_route_fare(rs1, FareRequest(ae_od, date(2026, 12, 7), DayType.WEEKDAY, PaymentMethod.TOKEN_QR))
+            tok_sun = calculate_route_fare(rs1, FareRequest(ae_od, date(2026, 12, 6), DayType.SUNDAY_HOLIDAY, PaymentMethod.TOKEN_QR))
+            card_wd = calculate_route_fare(rs1, FareRequest(ae_od, date(2026, 12, 7), DayType.WEEKDAY, PaymentMethod.SMART_CARD))
+            self.assertEqual(tok_wd.status, "CALCULATED")
+            self.assertEqual(tok_wd.total_fare_inr, expected_tok)
+            self.assertEqual(tok_sun.total_fare_inr, expected_tok)
+            self.assertEqual(card_wd.total_fare_inr, expected_card)
+
+        # Combined Rajiv Chowk (50) -> New Delhi (49) + Airport Express (49 -> 154)
+        rajiv_to_igi = _make_route(
+            (
+                RouteLeg(EdgeType.TRACK, "50", "Rajiv Chowk", "49", "New Delhi", "N50", "N49", "DMRC_YELLOW", "Yellow", "DMRC", 1, 180.0, 1200.0, 0.0, True, False, ()),
+                RouteLeg(EdgeType.INTERCHANGE, "49", "New Delhi", "49", "New Delhi", "N49", "DMRC_AIRPORT__49", None, None, "DMRC", 0, 180.0, 0.0, 150.0, False, True, ()),
+                RouteLeg(EdgeType.TRACK, "49", "New Delhi", "154", "IGI Airport", "DMRC_AIRPORT__49", "DMRC_AIRPORT__154", "DMRC_AIRPORT", "Orange", "DMRC", 4, 960.0, 18000.0, 0.0, True, False, ()),
+            )
+        )
+        r_igi_fare = calculate_route_fare(rs1, FareRequest(rajiv_to_igi, date(2026, 12, 7), DayType.WEEKDAY, PaymentMethod.TOKEN_QR))
+        self.assertEqual(r_igi_fare.status, "CALCULATED")
+        self.assertEqual(len(r_igi_fare.segments), 2)
+        self.assertEqual([s.final_fare_inr for s in r_igi_fare.segments], [Decimal("11.00"), Decimal("64.00")])
+        self.assertEqual(r_igi_fare.total_fare_inr, Decimal("75.00"))
+
+        # Combined Tughlakabad Station (137) -> Dhaula Kuan (156) -> IGI Airport (154)
+        tkd_to_igi = _make_route(
+            (
+                RouteLeg(EdgeType.TRACK, "137", "Tughlakabad Station", "181", "Durgabai Deshmukh South Campus", "N137", "N181", "DMRC_PINK", "Pink", "DMRC", 10, 1500.0, 16000.0, 0.0, True, False, ()),
+                RouteLeg(EdgeType.WALK, "181", "Durgabai Deshmukh South Campus", "156", "Dhaula Kuan", "N181", "DMRC_AIRPORT__156", None, None, None, 0, 900.0, 0.0, 1200.0, False, True, ()),
+                RouteLeg(EdgeType.TRACK, "156", "Dhaula Kuan", "154", "IGI Airport", "DMRC_AIRPORT__156", "DMRC_AIRPORT__154", "DMRC_AIRPORT", "Orange", "DMRC", 2, 480.0, 9000.0, 0.0, True, False, ()),
+            )
+        )
+        t_igi_fare = calculate_route_fare(rs1, FareRequest(tkd_to_igi, date(2026, 12, 7), DayType.WEEKDAY, PaymentMethod.TOKEN_QR))
+        self.assertEqual(t_igi_fare.status, "CALCULATED")
+        self.assertEqual(len(t_igi_fare.segments), 2)
+        self.assertEqual([s.final_fare_inr for s in t_igi_fare.segments], [Decimal("43.00"), Decimal("32.00")])
+        self.assertEqual(t_igi_fare.total_fare_inr, Decimal("75.00"))
 
     def test_nmrc_aqua_and_rapid_metro_and_national_holidays(self) -> None:
         ruleset_path = Path(__file__).resolve().parents[1] / "data" / "dmrc_fare_rules_2025.json"

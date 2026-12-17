@@ -255,6 +255,15 @@ function pickSlabRule(
   return null;
 }
 
+function parseOdOverridePair(ruleId: string): readonly [string, string] | null {
+  const marker = '_OD__';
+  const idx = ruleId.indexOf(marker);
+  if (idx === -1) return null;
+  const parts = ruleId.slice(idx + marker.length).split('__');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  return [parts[0], parts[1]];
+}
+
 function resolveRuleForSegment(
   rules: readonly FareRuleRecord[],
   segment: BillableSegment,
@@ -287,18 +296,60 @@ function resolveRuleForSegment(
       ? exactOverrides
       : allOverrides.filter((r) => r.dayType === 'ALL');
 
-  if (overrides.length > 0) {
-    const hasBounds = overrides.some(
+  let effectiveOverrides = overrides;
+  if (effectiveOverrides.length > 0) {
+    const odMatches: FareRuleRecord[] = [];
+    let odRuleCount = 0;
+    const nonOdOverrides: FareRuleRecord[] = [];
+    const srcSt = segment.fromStationId;
+    const dstSt = segment.toStationId;
+
+    for (const r of effectiveOverrides) {
+      const pair = parseOdOverridePair(r.ruleId);
+      if (!pair) {
+        nonOdOverrides.push(r);
+        continue;
+      }
+      odRuleCount += 1;
+      if (srcSt === dstSt) {
+        if (pair[0] === 'SAME' && pair[1] === 'SAME') {
+          odMatches.push(r);
+        }
+      } else if (
+        (pair[0] === srcSt && pair[1] === dstSt) ||
+        (pair[0] === dstSt && pair[1] === srcSt)
+      ) {
+        odMatches.push(r);
+      }
+    }
+
+    if (odRuleCount > 0) {
+      if (odMatches.length > 0) {
+        const sorted = [...odMatches].sort((a, b) =>
+          a.ruleId < b.ruleId ? -1 : a.ruleId > b.ruleId ? 1 : 0,
+        );
+        return { rule: sorted[0]!, reason: null };
+      }
+      if (nonOdOverrides.length === 0) {
+        return {
+          rule: null,
+          reason: `No station-to-station fare override covers '${srcSt}' -> '${dstSt}' on [${segment.lineIds.join(', ')}].`,
+        };
+      }
+      effectiveOverrides = nonOdOverrides;
+    }
+
+    const hasBounds = effectiveOverrides.some(
       (r) => r.minValue !== null || r.maxValue !== null,
     );
     if (hasBounds) {
       const matched = pickSlabRule(
-        overrides,
+        effectiveOverrides,
         numberToSlabScaled(segment.trackDistanceM),
       );
       if (matched) return { rule: matched, reason: null };
     } else {
-      const sorted = [...overrides].sort((a, b) =>
+      const sorted = [...effectiveOverrides].sort((a, b) =>
         a.ruleId < b.ruleId ? -1 : a.ruleId > b.ruleId ? 1 : 0,
       );
       return { rule: sorted[0]!, reason: null };

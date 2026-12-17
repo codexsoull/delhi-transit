@@ -359,6 +359,82 @@ class TestDMRCCorridorAdapter(unittest.TestCase):
         ]
         self.assertEqual(dmrc_walks, [])
 
+    def test_weekend_schedule_derivation_covers_saturday_and_sunday_for_all_corridors(self) -> None:
+        files = {
+            "agency.txt": (
+                "agency_id,agency_name,agency_url,agency_timezone\n"
+                "DMRC,DMRC,https://example.invalid/dmrc,Asia/Kolkata\n"
+            ),
+            "stops.txt": (
+                "stop_id,stop_code,stop_name,stop_lat,stop_lon\n"
+                "S1,S1,Alpha,28.6000,77.2000\n"
+                "S2,S2,Bravo,28.6100,77.2100\n"
+                "A1,A1,New Delhi,28.6429,77.2223\n"
+                "A2,A2,IGI Airport,28.5562,77.0867\n"
+            ),
+            "routes.txt": (
+                "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+                "0,,RED_F,RED_Alpha to Bravo,1\n"
+                "1,,AIR_F,ORANGE_New Delhi to IGI,1\n"
+            ),
+            "calendar.txt": (
+                "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+                "weekday,1,1,1,1,1,0,0,20260101,20261231\n"
+                "saturday,0,0,0,0,0,1,0,20260101,20261231\n"
+                "sunday,0,0,0,0,0,0,1,20260101,20261231\n"
+            ),
+            "trips.txt": (
+                "route_id,service_id,trip_id\n"
+                "0,weekday,TW1\n"
+                "0,weekday,TW2\n"
+                "0,weekday,TW3\n"
+                "0,weekday,TW4\n"
+                "0,weekday,TW5\n"
+                "0,saturday,TSAT_PARTIAL\n"
+                "1,weekday,TA1\n"
+            ),
+            "stop_times.txt": (
+                "trip_id,arrival_time,departure_time,stop_id,stop_sequence,shape_dist_traveled\n"
+                "TW1,05:45:00,05:45:00,S1,1,0.0\n"
+                "TW1,05:50:00,05:50:00,S2,2,1500.0\n"
+                "TW2,08:00:00,08:00:00,S1,1,0.0\n"
+                "TW2,08:05:00,08:05:00,S2,2,1500.0\n"
+                "TW3,12:00:00,12:00:00,S1,1,0.0\n"
+                "TW3,12:05:00,12:05:00,S2,2,1500.0\n"
+                "TW4,18:00:00,18:00:00,S1,1,0.0\n"
+                "TW4,18:05:00,18:05:00,S2,2,1500.0\n"
+                "TW5,23:15:00,23:15:00,S1,1,0.0\n"
+                "TW5,23:20:00,23:20:00,S2,2,1500.0\n"
+                "TSAT_PARTIAL,16:30:00,16:30:00,S1,1,0.0\n"
+                "TSAT_PARTIAL,16:35:00,16:35:00,S2,2,1500.0\n"
+                "TA1,04:45:00,04:45:00,A1,1,0.0\n"
+                "TA1,05:05:00,05:05:00,A2,2,20000.0\n"
+            ),
+        }
+        archive = build_gtfs_zip(self.tmp_dir / "synth_weekend_timings.zip", files)
+        feed = parse_gtfs_zip(archive)
+        timings = extract_station_timings(feed, included_operators={"DMRC"})
+
+        by_key = {(t.station_id, t.line_id, t.day_type): t for t in timings}
+        # Regular Red line replaces partial 16:30 Saturday with full 05:45..23:15 & shifts Sunday to 07:45
+        self.assertEqual(by_key[("S1", "DMRC_RED", "WEEKDAY")].first_train_time, "05:45")
+        self.assertEqual(by_key[("S1", "DMRC_RED", "SATURDAY")].first_train_time, "05:45")
+        self.assertEqual(by_key[("S1", "DMRC_RED", "SATURDAY")].trip_count, 5)
+        self.assertEqual(by_key[("S1", "DMRC_RED", "SUNDAY")].first_train_time, "07:45")
+        self.assertEqual(by_key[("S1", "DMRC_RED", "SUNDAY")].last_train_time, "23:15")
+
+        # Airport Express keeps identical 04:45 early start on Saturday & Sunday
+        self.assertEqual(by_key[("A1", "DMRC_AIRPORT", "SATURDAY")].first_train_time, "04:45")
+        self.assertEqual(by_key[("A1", "DMRC_AIRPORT", "SUNDAY")].first_train_time, "04:45")
+
+        # If local dmrc_timings_16.json exists, verify non-empty WEEKDAY/SATURDAY/SUNDAY
+        timings_path = Path("etl/reports/dmrc_timings_16.json")
+        if timings_path.is_file():
+            import json as _json
+            doc = _json.loads(timings_path.read_text(encoding="utf-8"))
+            days_present = {t["day_type"] for t in doc["timings"]}
+            self.assertEqual(days_present, {"WEEKDAY", "SATURDAY", "SUNDAY"})
+
 
 if __name__ == "__main__":
     unittest.main()

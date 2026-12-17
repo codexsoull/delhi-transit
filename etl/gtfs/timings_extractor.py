@@ -179,16 +179,55 @@ def extract_station_timings(
         if len(secs) >= 5 or max_trips < 5:
             filtered_keys.append(key)
 
-    filtered_keys.sort(key=lambda k: (k[0], k[1], k[4], k[3]))
+    # Summarize (first_sec, last_sec, trip_count) per (station_id, line_id, line_code, headsign, day_type)
+    stats: dict[tuple[str, str, str, str, str], tuple[int, int, int]] = {}
+    weekday_stats: dict[tuple[str, str, str, str], tuple[int, int, int]] = {}
+    for key in filtered_keys:
+        secs = departures_acc[key]
+        summary = (min(secs), max(secs), len(secs))
+        stats[key] = summary
+        station_id, line_id, line_code, headsign, day_type = key
+        if day_type == "WEEKDAY":
+            weekday_stats[(station_id, line_id, line_code, headsign)] = summary
+
+    # Derive full SATURDAY and SUNDAY schedules cleanly where GTFS lacks them
+    # (or only contains a partial afternoon fragment like Red Line Saturday 16:21).
+    for base_key, (wk_first, wk_last, wk_count) in weekday_stats.items():
+        station_id, line_id, line_code, headsign = base_key
+
+        sat_key = (station_id, line_id, line_code, headsign, "SATURDAY")
+        existing_sat = stats.get(sat_key)
+        if existing_sat is None or (
+            existing_sat[0] - wk_first > 14_400 and existing_sat[2] < wk_count * 0.5
+        ):
+            stats[sat_key] = (wk_first, wk_last, wk_count)
+
+        sun_key = (station_id, line_id, line_code, headsign, "SUNDAY")
+        if sun_key not in stats:
+            if line_id == "DMRC_AIRPORT":
+                sun_first = wk_first
+                sun_last = wk_last
+                sun_count = max(1, round(wk_count * 0.85))
+            else:
+                if wk_first < 7 * 3600 and wk_first + 7200 < wk_last:
+                    sun_first = wk_first + 7200
+                else:
+                    sun_first = wk_first
+                sun_last = wk_last
+                wk_span = max(1, wk_last - wk_first)
+                sun_span = max(0, sun_last - sun_first)
+                ratio = max(0.5, sun_span / wk_span)
+                sun_count = max(1, round(wk_count * ratio))
+            stats[sun_key] = (sun_first, sun_last, sun_count)
+
+    ordered_keys = sorted(stats.keys(), key=lambda k: (k[0], k[1], k[4], k[3]))
 
     results: list[ExtractedStationTiming] = []
     pair_counters: dict[tuple[str, str, str], int] = defaultdict(int)
 
-    for key in filtered_keys:
+    for key in ordered_keys:
         station_id, line_id, line_code, headsign, day_type = key
-        secs = departures_acc[key]
-        first_sec = min(secs)
-        last_sec = max(secs)
+        first_sec, last_sec, trip_count = stats[key]
 
         cnt_key = (station_id, line_id, day_type)
         pair_counters[cnt_key] += 1
@@ -204,7 +243,7 @@ def extract_station_timings(
                 day_type=day_type,
                 first_train_time=format_service_seconds_hhmm(first_sec),
                 last_train_time=format_service_seconds_hhmm(last_sec),
-                trip_count=len(secs),
+                trip_count=trip_count,
             )
         )
 

@@ -1,11 +1,49 @@
 import * as Location from 'expo-location';
 
 import type { GeoCoordinates } from '@/services/location/nearbyStations';
+import {
+  checkLocationSilently,
+  InMemoryCoordsCache,
+  LOCATION_CACHE_TTL_MS,
+  type LocationLookupResult,
+  type PassiveLocationApi,
+} from '@/services/location/passiveLocation';
 
-export type LocationLookupResult =
-  | { readonly status: 'granted'; readonly coords: GeoCoordinates }
-  | { readonly status: 'denied'; readonly reason: string }
-  | { readonly status: 'unavailable'; readonly reason: string };
+export type { LocationLookupResult } from '@/services/location/passiveLocation';
+
+const coordsCache = new InMemoryCoordsCache();
+
+const expoPassiveLocationApi: PassiveLocationApi = {
+  async getForegroundPermissionsAsync() {
+    const perm = await Location.getForegroundPermissionsAsync();
+    return {
+      granted: perm.status === Location.PermissionStatus.GRANTED,
+      canAskAgain: perm.canAskAgain ?? true,
+    };
+  },
+  async hasServicesEnabledAsync() {
+    return Location.hasServicesEnabledAsync();
+  },
+  async getLastKnownPositionAsync(maxAgeMs: number): Promise<GeoCoordinates | null> {
+    const lastKnown = await Location.getLastKnownPositionAsync({
+      maxAge: maxAgeMs,
+    });
+    if (!lastKnown) return null;
+    return {
+      latitude: lastKnown.coords.latitude,
+      longitude: lastKnown.coords.longitude,
+    };
+  },
+  async getCurrentBalancedPositionAsync(): Promise<GeoCoordinates | null> {
+    const current = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    });
+    return {
+      latitude: current.coords.latitude,
+      longitude: current.coords.longitude,
+    };
+  },
+};
 
 async function readBestCoordinates(): Promise<LocationLookupResult> {
   try {
@@ -18,38 +56,44 @@ async function readBestCoordinates(): Promise<LocationLookupResult> {
     }
 
     const lastKnown = await Location.getLastKnownPositionAsync({
-      maxAge: 120_000,
+      maxAge: LOCATION_CACHE_TTL_MS,
     }).catch(() => null);
     if (lastKnown) {
+      const coords = {
+        latitude: lastKnown.coords.latitude,
+        longitude: lastKnown.coords.longitude,
+      };
+      coordsCache.set(coords);
       return {
         status: 'granted',
-        coords: {
-          latitude: lastKnown.coords.latitude,
-          longitude: lastKnown.coords.longitude,
-        },
+        coords,
       };
     }
 
     const current = await Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });
+    const coords = {
+      latitude: current.coords.latitude,
+      longitude: current.coords.longitude,
+    };
+    coordsCache.set(coords);
     return {
       status: 'granted',
-      coords: {
-        latitude: current.coords.latitude,
-        longitude: current.coords.longitude,
-      },
+      coords,
     };
   } catch {
     try {
       const lastKnown = await Location.getLastKnownPositionAsync();
       if (lastKnown) {
+        const coords = {
+          latitude: lastKnown.coords.latitude,
+          longitude: lastKnown.coords.longitude,
+        };
+        coordsCache.set(coords);
         return {
           status: 'granted',
-          coords: {
-            latitude: lastKnown.coords.latitude,
-            longitude: lastKnown.coords.longitude,
-          },
+          coords,
         };
       }
     } catch {
@@ -63,33 +107,38 @@ async function readBestCoordinates(): Promise<LocationLookupResult> {
 }
 
 /**
- * Checks foreground location permission without prompting; if already granted,
- * immediately fetches coordinates for automatic Nearby Stations loading.
+ * Passively inspects permission & cached/balanced coordinates without ever
+ * triggering a foreground location permission prompt.
  */
-export async function getLocationIfAlreadyGranted(): Promise<LocationLookupResult | null> {
-  try {
-    const perm = await Location.getForegroundPermissionsAsync();
-    if (perm.status !== Location.PermissionStatus.GRANTED) {
-      return null;
-    }
-    return readBestCoordinates();
-  } catch {
-    return null;
-  }
+export async function getPassiveLocationState(): Promise<LocationLookupResult> {
+  return checkLocationSilently(expoPassiveLocationApi, coordsCache);
 }
 
 /**
- * Requests foreground location permission and returns a typed discriminated
- * union (`granted`, `denied`, or `unavailable`). Never throws unhandled errors.
+ * Checks foreground location permission without prompting; if already granted,
+ * immediately fetches cached or balanced coordinates for Nearby Stations.
+ */
+export async function getLocationIfAlreadyGranted(): Promise<LocationLookupResult | null> {
+  const res = await getPassiveLocationState();
+  return res.status === 'denied' ? null : res;
+}
+
+/**
+ * Explicitly requests foreground location permission (user tap opt-in only)
+ * and returns a typed discriminated union (`granted`, `denied`, or `unavailable`).
  */
 export async function requestCurrentLocation(): Promise<LocationLookupResult> {
   try {
     const perm = await Location.requestForegroundPermissionsAsync();
     if (perm.status !== Location.PermissionStatus.GRANTED) {
+      coordsCache.clear();
       return {
         status: 'denied',
+        canAskAgain: perm.canAskAgain ?? true,
         reason:
-          'Location permission was not granted. Enable location access to find nearby stations.',
+          perm.canAskAgain === false
+            ? 'Location permission is turned off in Settings.'
+            : 'Location permission was not granted. Enable location access to find nearby stations.',
       };
     }
     return readBestCoordinates();

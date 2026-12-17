@@ -75,6 +75,18 @@ def compute_ruleset_checksum(rules: Iterable[FareRule]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def parse_od_override_pair(rule_id: str) -> tuple[str, str] | None:
+    """Extracts a symmetric `(station_a, station_b)` pair from `*_OD__<A>__<B>` rule IDs."""
+    marker = "_OD__"
+    idx = rule_id.find(marker)
+    if idx == -1:
+        return None
+    parts = rule_id[idx + len(marker) :].split("__")
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        return None
+    return (parts[0], parts[1])
+
+
 def _dates_overlap(a: FareRule, b: FareRule) -> bool:
     a_end = a.valid_to or date.max
     b_end = b.valid_to or date.max
@@ -98,7 +110,7 @@ def _slabs_overlap(a: FareRule, b: FareRule) -> bool:
 def validate_fare_rules(rules: tuple[FareRule, ...]) -> None:
     """Validates numeric bounds, date ranges, uniqueness, and non-overlapping slabs."""
     seen_ids: set[str] = set()
-    grouped: dict[tuple[str, str | None, FareRuleType, DayType], list[FareRule]] = defaultdict(list)
+    grouped: dict[tuple[Any, ...], list[FareRule]] = defaultdict(list)
 
     for rule in rules:
         if not rule.rule_id.strip():
@@ -140,7 +152,13 @@ def validate_fare_rules(rules: tuple[FareRule, ...]) -> None:
                 f"FareRule '{rule.rule_id}' has max_value ({rule.max_value}) < min_value ({rule.min_value})."
             )
 
-        group_key = (rule.operator_id, rule.line_id, rule.rule_type, rule.day_type)
+        od_pair = (
+            parse_od_override_pair(rule.rule_id)
+            if rule.rule_type == FareRuleType.CORRIDOR_OVERRIDE
+            else None
+        )
+        pair_key = tuple(sorted(od_pair)) if od_pair is not None else None
+        group_key = (rule.operator_id, rule.line_id, rule.rule_type, rule.day_type, pair_key)
         for existing in grouped[group_key]:
             if _dates_overlap(rule, existing) and _slabs_overlap(rule, existing):
                 raise InvalidFareRuleError(
