@@ -230,7 +230,7 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
             station_facilities=facilities,
         )
         self.assertEqual(manifest.schema_version, SNAPSHOT_SCHEMA_VERSION)
-        self.assertEqual(manifest.schema_version, "1.3.0")
+        self.assertEqual(manifest.schema_version, SNAPSHOT_SCHEMA_VERSION)
         self.assertEqual(manifest.table_counts["station_aliases"], 1)
         self.assertEqual(manifest.table_counts["station_gates"], 2)
         self.assertEqual(manifest.table_counts["station_facilities"], 1)
@@ -282,7 +282,7 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
             output_manifest_path=manifest_path,
             station_timings=timings,
         )
-        self.assertEqual(manifest.schema_version, "1.3.0")
+        self.assertEqual(manifest.schema_version, SNAPSHOT_SCHEMA_VERSION)
         self.assertEqual(manifest.table_counts["station_timings"], 1)
 
         report = verify_sqlite_snapshot(sqlite_path, manifest_path)
@@ -334,7 +334,7 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
             output_manifest_path=manifest_path,
             station_platforms=platforms,
         )
-        self.assertEqual(manifest.schema_version, "1.3.0")
+        self.assertEqual(manifest.schema_version, SNAPSHOT_SCHEMA_VERSION)
         self.assertEqual(manifest.table_counts["station_platforms"], 1)
 
         report = verify_sqlite_snapshot(sqlite_path, manifest_path)
@@ -385,7 +385,7 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
             output_manifest_path=manifest_path,
             station_amenities=amenities,
         )
-        self.assertEqual(manifest.schema_version, "1.3.0")
+        self.assertEqual(manifest.schema_version, SNAPSHOT_SCHEMA_VERSION)
         self.assertEqual(manifest.table_counts["station_amenities"], 1)
 
         report = verify_sqlite_snapshot(sqlite_path, manifest_path)

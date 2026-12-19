@@ -80,6 +80,7 @@ export function StationDetailsView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isFavorite, setIsFavorite] = useState(false);
+  const [primaryFormerName, setPrimaryFormerName] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<StationTabId>('exits');
   const [gateQuery, setGateQuery] = useState(() =>
@@ -107,12 +108,17 @@ export function StationDetailsView() {
     setLoading(true);
     setError(null);
     try {
-      const [stationDetails, fav] = await Promise.all([
+      const [stationDetails, fav, allAliases] = await Promise.all([
         offlineTransitRepository.getStationDetails(stationId),
         expoUserDataRepository.isStationFavorite(stationId),
+        offlineTransitRepository.listAllStationAliases().catch(() => []),
       ]);
       setDetails(stationDetails);
       setIsFavorite(fav);
+      const former = allAliases.find(
+        (a) => a.stationId === stationId && a.isPrimaryFormerName,
+      );
+      setPrimaryFormerName(former ? former.aliasName : null);
 
       if (!stationDetails) {
         setTransfers([]);
@@ -386,6 +392,12 @@ export function StationDetailsView() {
                 >
                   {details.station.stationName}
                 </Text>
+
+                {primaryFormerName ? (
+                  <AppText variant="caption" tone="secondary">
+                    {`Formerly ${primaryFormerName}`}
+                  </AppText>
+                ) : null}
 
                 {details.boardingNodes.length > 0 ? (
                   <StationLineBadges

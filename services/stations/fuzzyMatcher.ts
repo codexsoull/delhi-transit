@@ -33,6 +33,8 @@ export interface RankedStationMatch {
   readonly score: number;
   readonly matchSubtitle?: string;
   readonly matchedVia?: FuzzyMatchSource;
+  readonly matchedAlias?: string;
+  readonly primaryFormerName?: string;
 }
 
 export function normalizeFuzzyTokens(raw: string): NormalizedFuzzyText {
@@ -225,14 +227,27 @@ export function rankFuzzyStationSearch(
     let bestScore = scoreFuzzyTextMatch(query, station.stationName);
     let bestSubtitle: string | undefined;
     let matchedVia: FuzzyMatchSource = 'station';
+    let matchedAlias: string | undefined;
 
-    for (const alias of aliasesByStation.get(station.stationId) ?? []) {
-      const aliasScore = scoreFuzzyTextMatch(query, alias.aliasName) * 0.95;
+    const stationAliases = aliasesByStation.get(station.stationId) ?? [];
+    const primaryFormer = stationAliases.find((a) => a.isPrimaryFormerName)?.aliasName;
+
+    for (const alias of stationAliases) {
+      const weight = alias.aliasType === 'FORMER_NAME' ? 0.98 : 0.95;
+      const aliasScore = scoreFuzzyTextMatch(query, alias.aliasName) * weight;
       if (aliasScore > bestScore) {
         bestScore = aliasScore;
-        bestSubtitle = `Also known as "${alias.aliasName}"`;
+        matchedAlias = alias.aliasName;
+        bestSubtitle =
+          alias.aliasType === 'FORMER_NAME'
+            ? `Formerly ${alias.aliasName}`
+            : `Also known as "${alias.aliasName}"`;
         matchedVia = 'alias';
       }
+    }
+
+    if (!bestSubtitle && primaryFormer) {
+      bestSubtitle = `Formerly ${primaryFormer}`;
     }
 
     for (const gate of gatesByStation.get(station.stationId) ?? []) {
@@ -264,6 +279,8 @@ export function rankFuzzyStationSearch(
         score: bestScore,
         matchSubtitle: bestSubtitle,
         matchedVia,
+        matchedAlias,
+        primaryFormerName: primaryFormer,
       });
     }
   }

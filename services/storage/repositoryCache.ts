@@ -120,9 +120,17 @@ export function indexByStation<T>(
   return map;
 }
 
+function normalizeForSearch(raw: string): string {
+  return normalizeSearchQuery(raw)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
  * Performs synchronous in-memory station + alias prefix/substring search
- * matching SQL `searchStations` ordering semantics.
+ * matching hyphens/punctuation flexibly and prioritizing official names,
+ * then `FORMER_NAME` aliases, then spelling/local aliases.
  */
 export function filterCachedStations(
   query: string,
@@ -130,39 +138,51 @@ export function filterCachedStations(
   aliases: readonly StationAliasRecord[],
   limit = 25,
 ): OfflineStationRecord[] {
-  const normalized = normalizeSearchQuery(query);
+  const normalized = normalizeForSearch(query);
   const boundedLimit = Math.max(1, Math.min(limit, 100));
 
   if (normalized.length === 0) {
     return stations.slice(0, boundedLimit);
   }
 
-  const aliasesByStation = new Map<string, string[]>();
+  const aliasesByStation = new Map<
+    string,
+    { normAlias: string; isFormer: boolean }[]
+  >();
   for (const alias of aliases) {
-    const normAlias = normalizeSearchQuery(alias.aliasName);
+    const normAlias = normalizeForSearch(alias.aliasName);
     if (!normAlias) continue;
+    const entry = { normAlias, isFormer: alias.aliasType === 'FORMER_NAME' };
     const list = aliasesByStation.get(alias.stationId);
     if (list) {
-      list.push(normAlias);
+      list.push(entry);
     } else {
-      aliasesByStation.set(alias.stationId, [normAlias]);
+      aliasesByStation.set(alias.stationId, [entry]);
     }
   }
 
   const ranked: { station: OfflineStationRecord; tier: number }[] = [];
   for (const stn of stations) {
-    const normName = stn.normalizedName || normalizeSearchQuery(stn.stationName);
+    const normName = normalizeForSearch(stn.normalizedName || stn.stationName);
     if (normName.startsWith(normalized)) {
       ranked.push({ station: stn, tier: 0 });
       continue;
     }
     const stAliases = aliasesByStation.get(stn.stationId) ?? [];
-    if (stAliases.some((a) => a.startsWith(normalized))) {
+    if (stAliases.some((a) => a.isFormer && a.normAlias.startsWith(normalized))) {
       ranked.push({ station: stn, tier: 1 });
       continue;
     }
-    if (normName.includes(normalized) || stAliases.some((a) => a.includes(normalized))) {
+    if (stAliases.some((a) => a.normAlias.startsWith(normalized))) {
       ranked.push({ station: stn, tier: 2 });
+      continue;
+    }
+    if (normName.includes(normalized)) {
+      ranked.push({ station: stn, tier: 3 });
+      continue;
+    }
+    if (stAliases.some((a) => a.normAlias.includes(normalized))) {
+      ranked.push({ station: stn, tier: 4 });
     }
   }
 

@@ -349,6 +349,124 @@ class TestAuditedOverlays(unittest.TestCase):
         for entry in overlay.entries:
             self.assertGreater(entry.duration_sec, 0)
 
+    def test_phase4_patcher_renames_aliases_and_timings_are_idempotent(self) -> None:
+        from etl.overlays.phase4_patcher import (
+            apply_phase4_and_renames_to_graph,
+            load_structured_aliases,
+            merge_phase4_timings,
+        )
+
+        base_graph = _build_unroutable_interchange_graph()
+        with tempfile.TemporaryDirectory() as tmp:
+            p4_path = Path(tmp) / "p4.json"
+            p4_path.write_text(
+                json.dumps(
+                    {
+                        "new_stations": [
+                            {
+                                "station_id": "SYNTH_EXT",
+                                "station_name": "Synth Extension",
+                                "latitude": 28.65,
+                                "longitude": 77.25,
+                                "operator_id": "SYNTH_OP",
+                            }
+                        ],
+                        "new_boarding_nodes": [
+                            {
+                                "node_id": "SYNTH_L1__SYNTH_STN_X",
+                                "station_id": "SYNTH_STN_X",
+                                "line_id": "SYNTH_L1",
+                                "line_code": "RED",
+                                "operator_id": "SYNTH_OP",
+                                "sequence_order": 98,
+                            },
+                            {
+                                "node_id": "SYNTH_L1__SYNTH_EXT",
+                                "station_id": "SYNTH_EXT",
+                                "line_id": "SYNTH_L1",
+                                "line_code": "RED",
+                                "operator_id": "SYNTH_OP",
+                                "sequence_order": 99,
+                            }
+                        ],
+                        "track_edges": [
+                            {
+                                "line_id": "SYNTH_L1",
+                                "from_station_id": "SYNTH_STN_X",
+                                "to_station_id": "SYNTH_EXT",
+                                "duration_sec": 180,
+                            }
+                        ],
+                        "interchange_edges": [],
+                        "timings": [
+                            {
+                                "station_id": "SYNTH_EXT",
+                                "line_id": "SYNTH_L1",
+                                "line_code": "L1",
+                                "direction_headsign": "Synth Hub",
+                                "weekday_first": "06:00:00",
+                                "weekday_last": "23:00:00",
+                                "weekday_trips": 120,
+                                "sunday_first": "07:00:00",
+                                "sunday_trips": 100,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            ren_path = Path(tmp) / "renames.json"
+            ren_path.write_text(
+                json.dumps(
+                    {
+                        "renames": [
+                            {"station_id": "SYNTH_STN_X", "new_name": "Synth Renamed Hub"}
+                        ],
+                        "aliases": [
+                            {
+                                "station_id": "SYNTH_STN_X",
+                                "alias_name": "Old Synth Hub",
+                                "alias_type": "FORMER_NAME",
+                                "is_primary_former_name": True,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            patched_once = apply_phase4_and_renames_to_graph(
+                base_graph, phase4_path=p4_path, renames_path=ren_path
+            )
+            patched_twice = apply_phase4_and_renames_to_graph(
+                patched_once, phase4_path=p4_path, renames_path=ren_path
+            )
+            self.assertEqual(
+                patched_once.metadata.graph_checksum_sha256,
+                patched_twice.metadata.graph_checksum_sha256,
+            )
+            self.assertEqual(
+                patched_once.nodes["SYNTH_L1__SYNTH_STN_X"].station_name,
+                "Synth Renamed Hub",
+            )
+            self.assertIn("SYNTH_EXT", patched_once.station_nodes)
+
+            aliases = load_structured_aliases(
+                known_stations=set(patched_once.station_nodes.keys()),
+                renames_path=ren_path,
+            )
+            self.assertEqual(len(aliases), 1)
+            self.assertEqual(aliases[0].alias_type, "FORMER_NAME")
+            self.assertTrue(aliases[0].is_primary_former_name)
+
+            timings = merge_phase4_timings(
+                (), p4_path, set(patched_once.station_nodes.keys())
+            )
+            self.assertEqual(
+                sorted(t.day_type for t in timings),
+                ["SATURDAY", "SUNDAY", "WEEKDAY"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

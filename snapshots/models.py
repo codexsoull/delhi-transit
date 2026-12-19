@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-SNAPSHOT_SCHEMA_VERSION = "1.3.0"
-SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0", "1.2.0", "1.3.0")
+SNAPSHOT_SCHEMA_VERSION = "1.4.0"
+SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0")
 
 SnapshotIssueSeverity = Literal["error", "warning"]
 
@@ -31,6 +31,8 @@ class SnapshotAliasRecord:
     station_id: str
     alias_name: str
     normalized_alias: str
+    alias_type: str = "SPELLING_VARIANT"
+    is_primary_former_name: bool = False
 
 
 @dataclass(frozen=True)

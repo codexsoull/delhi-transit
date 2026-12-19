@@ -23,6 +23,11 @@ from etl.overlays.loader import (
     load_station_platform_overlay,
 )
 from etl.overlays.models import OverlayValidationError
+from etl.overlays.phase4_patcher import (
+    apply_phase4_and_renames_to_graph,
+    load_structured_aliases,
+    merge_phase4_timings,
+)
 from etl.supplementary.reconciler import normalize_station_name
 from fares.loader import load_fare_rules_from_json
 from graph.serializer import load_graph_snapshot
@@ -118,6 +123,8 @@ def build_release_bundle(
     timings_json_path: Path | str | None = None,
     platform_overlay_path: Path | str | None = None,
     amenities_overlay_path: Path | str | None = None,
+    phase4_patch_path: Path | str | None = None,
+    renames_patch_path: Path | str | None = None,
     snapshot_url_base: str | None = None,
     dataset_version_id: str | None = None,
     compiled_at_utc: str = "",
@@ -141,6 +148,12 @@ def build_release_bundle(
     summary_path = out_dir / "release_summary.json"
 
     graph = load_graph_snapshot(Path(graph_json_path))
+    if phase4_patch_path is not None or renames_patch_path is not None:
+        graph = apply_phase4_and_renames_to_graph(
+            graph,
+            phase4_path=phase4_patch_path,
+            renames_path=renames_patch_path,
+        )
     if dataset_version_id is not None and dataset_version_id.strip():
         graph = dataclasses.replace(
             graph,
@@ -162,7 +175,13 @@ def build_release_bundle(
 
     known_stations = set(graph.station_nodes.keys())
     aliases: tuple[SnapshotAliasRecord, ...] = ()
-    if alias_overlay_path is not None:
+    if renames_patch_path is not None:
+        aliases = load_structured_aliases(
+            known_stations=known_stations,
+            existing_alias_overlay_path=alias_overlay_path,
+            renames_path=renames_patch_path,
+        )
+    elif alias_overlay_path is not None:
         alias_ovl = load_station_alias_overlay(Path(alias_overlay_path))
         aliases = tuple(
             SnapshotAliasRecord(
@@ -178,6 +197,8 @@ def build_release_bundle(
     timings: tuple[SnapshotTimingRecord, ...] = ()
     if timings_json_path is not None:
         timings = _load_timings_json(Path(timings_json_path), known_stations)
+    if phase4_patch_path is not None:
+        timings = merge_phase4_timings(timings, phase4_patch_path, known_stations)
 
     platforms: tuple[SnapshotPlatformRecord, ...] = ()
     if platform_overlay_path is not None:
@@ -331,6 +352,16 @@ def main() -> int:
         help="Optional station food court & amenity overlay JSON path",
     )
     parser.add_argument(
+        "--phase4-patch",
+        type=Path,
+        help="Optional operational Phase 4 extensions JSON patch path",
+    )
+    parser.add_argument(
+        "--renames-patch",
+        type=Path,
+        help="Optional official station renames & structured aliases JSON patch path",
+    )
+    parser.add_argument(
         "--snapshot-url-base",
         help="Optional HTTPS base URL (e.g. https://github.com/<owner>/<repo>/releases/download/<tag>)",
     )
@@ -351,6 +382,8 @@ def main() -> int:
             timings_json_path=args.timings_json,
             platform_overlay_path=args.platform_overlay,
             amenities_overlay_path=args.amenities_overlay,
+            phase4_patch_path=args.phase4_patch,
+            renames_patch_path=args.renames_patch,
             snapshot_url_base=args.snapshot_url_base,
             dataset_version_id=args.dataset_version_id,
         )

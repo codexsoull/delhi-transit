@@ -160,6 +160,16 @@ export function StationPickerModal({
     };
   }, [excludeStationId, visible]);
 
+  const primaryFormerByStation = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const alias of corpus.aliases) {
+      if (alias.isPrimaryFormerName) {
+        map.set(alias.stationId, alias.aliasName);
+      }
+    }
+    return map;
+  }, [corpus.aliases]);
+
   const emptyStateRows = useMemo<PickerRowItem[]>(() => {
     const allStations = corpus.stations;
     if (allStations.length === 0 && allNodesState.length === 0) {
@@ -397,6 +407,9 @@ export function StationPickerModal({
             }
 
             const lines = lineMap.get(item.station.stationId);
+            const formerName = primaryFormerByStation.get(item.station.stationId);
+            const displaySubtitle =
+              item.subtitle ?? (formerName ? `Formerly ${formerName}` : undefined);
             return (
               <View
                 style={[
@@ -425,13 +438,13 @@ export function StationPickerModal({
                     >
                       {item.station.stationName}
                     </AppText>
-                    {item.subtitle ? (
+                    {displaySubtitle ? (
                       <AppText
                         variant="caption"
-                        tone="accent"
+                        tone="secondary"
                         numberOfLines={1}
                       >
-                        {item.subtitle}
+                        {displaySubtitle}
                       </AppText>
                     ) : null}
                     {lines && lines.lineIds.length > 0 ? (

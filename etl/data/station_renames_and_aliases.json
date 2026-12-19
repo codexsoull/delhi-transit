@@ -1,0 +1,39 @@
+{
+  "overlay_id": "dmrc_station_renames_and_aliases_2026",
+  "version": "1.0.0",
+  "notes": "In-place official DMRC station renames (preserving canonical station_id values) and structured search aliases with FORMER_NAME / SPELLING_VARIANT / LOCAL_NAME classification.",
+  "renames": [
+    { "station_id": "53", "new_name": "Seva Teerth", "former_name": "Udyog Bhawan" },
+    { "station_id": "18", "new_name": "Madhuban Chowk", "former_name": "Pitampura" },
+    { "station_id": "20", "new_name": "Dr. Baba Saheb Ambedkar Hospital", "former_name": "Rohini West" },
+    { "station_id": "19", "new_name": "Rohini", "former_name": "Rohini East" },
+    { "station_id": "113", "new_name": "Dwarka-Kakrola", "former_name": "Dwarka" },
+    { "station_id": "224", "new_name": "Shree Ram Mandir Mayur Vihar", "former_name": "Mayur Vihar Pocket 1" },
+    { "station_id": "71", "new_name": "Millennium City Centre Gurugram", "former_name": "HUDA City Centre" }
+  ],
+  "aliases": [
+    { "station_id": "53", "alias_name": "Udyog Bhawan", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "18", "alias_name": "Pitampura", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "20", "alias_name": "Rohini West", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "19", "alias_name": "Rohini East", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "113", "alias_name": "Dwarka", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "224", "alias_name": "Mayur Vihar Pocket 1", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "224", "alias_name": "Shri Ram Mandir Mayur Vihar", "alias_type": "SPELLING_VARIANT", "is_primary_former_name": false },
+    { "station_id": "71", "alias_name": "HUDA City Centre", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "91", "alias_name": "Pragati Maidan", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "54", "alias_name": "Race Course", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "223", "alias_name": "Hazrat Nizamuddin", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "133", "alias_name": "Okhla", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "56", "alias_name": "INA", "alias_type": "FORMER_NAME", "is_primary_former_name": true },
+    { "station_id": "610", "alias_name": "North Pitampura", "alias_type": "LOCAL_NAME", "is_primary_former_name": false },
+    { "station_id": "611", "alias_name": "Prashant Vihar", "alias_type": "LOCAL_NAME", "is_primary_former_name": false },
+    { "station_id": "603", "alias_name": "Jagatpur", "alias_type": "LOCAL_NAME", "is_primary_former_name": false },
+    { "station_id": "603", "alias_name": "Jagatpur Village", "alias_type": "LOCAL_NAME", "is_primary_former_name": false },
+    { "station_id": "604", "alias_name": "Sonia Vihar", "alias_type": "LOCAL_NAME", "is_primary_former_name": false },
+    { "station_id": "609", "alias_name": "Bhalswa", "alias_type": "SPELLING_VARIANT", "is_primary_former_name": false },
+    { "station_id": "601", "alias_name": "Burari Crossing", "alias_type": "LOCAL_NAME", "is_primary_former_name": false },
+    { "station_id": "YASHOBHOOMI_DWARKA_25", "alias_name": "Yashobhoomi", "alias_type": "LOCAL_NAME", "is_primary_former_name": false },
+    { "station_id": "YASHOBHOOMI_DWARKA_25", "alias_name": "IICC Dwarka", "alias_type": "LOCAL_NAME", "is_primary_former_name": false },
+    { "station_id": "YASHOBHOOMI_DWARKA_25", "alias_name": "Dwarka Sector 25", "alias_type": "LOCAL_NAME", "is_primary_former_name": false }
+  ]
+}

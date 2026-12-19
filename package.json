@@ -1,6 +1,6 @@
 {
   "name": "delhi-transit",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

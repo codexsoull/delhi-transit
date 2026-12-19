@@ -168,8 +168,9 @@ def compile_sqlite_snapshot(
                 conn.executemany(
                     """
                     INSERT INTO station_aliases (
-                      alias_id, station_id, alias_name, normalized_alias
-                    ) VALUES (?, ?, ?, ?);
+                      alias_id, station_id, alias_name, normalized_alias,
+                      alias_type, is_primary_former_name
+                    ) VALUES (?, ?, ?, ?, ?, ?);
                     """,
                     [
                         (
@@ -177,6 +178,8 @@ def compile_sqlite_snapshot(
                             a.station_id,
                             a.alias_name,
                             a.normalized_alias,
+                            a.alias_type,
+                            1 if a.is_primary_former_name else 0,
                         )
                         for a in ordered_aliases
                     ],

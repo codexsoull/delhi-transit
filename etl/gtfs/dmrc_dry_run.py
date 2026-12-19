@@ -8,6 +8,7 @@ from pathlib import Path
 
 from etl.overlays.applier import apply_interchange_overlay
 from etl.overlays.loader import load_interchange_overlay
+from etl.overlays.phase4_patcher import apply_phase4_and_renames_to_graph
 from graph.serializer import export_graph_snapshot
 from graph.validator import validate_transit_graph
 
@@ -38,6 +39,16 @@ def main() -> int:
         "--interchange-overlay",
         type=Path,
         help="Optional audited interchange metrics overlay JSON to apply before validation/export",
+    )
+    parser.add_argument(
+        "--phase4-patch",
+        type=Path,
+        help="Optional operational Phase 4 network extensions JSON patch to apply",
+    )
+    parser.add_argument(
+        "--renames-patch",
+        type=Path,
+        help="Optional official station renames JSON patch to apply in-place",
     )
     parser.add_argument(
         "--snapshot-out",
@@ -72,6 +83,14 @@ def main() -> int:
     if args.interchange_overlay:
         overlay = load_interchange_overlay(args.interchange_overlay)
         graph, overlay_report = apply_interchange_overlay(graph, overlay)
+        graph_report = validate_transit_graph(graph)
+
+    if args.phase4_patch or args.renames_patch:
+        graph = apply_phase4_and_renames_to_graph(
+            graph,
+            phase4_path=args.phase4_patch,
+            renames_path=args.renames_patch,
+        )
         graph_report = validate_transit_graph(graph)
 
     issue_counts = Counter((issue.severity, issue.code) for issue in graph_report.issues)

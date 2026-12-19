@@ -299,7 +299,7 @@ class TestCoreRoutingEngine(unittest.TestCase):
         self.assertFalse(walk_legs[0].is_paid_area)
 
         # If the compiled NCR preview graph exists locally (non-CI dev workspace),
-        # verify full 262-station single-component invariant and Tughlakabad -> Delta 1.
+        # verify full 275-station single-component invariant, Phase 4 corridors, and cross-operator routes.
         preview_path = Path("etl/reports/dmrc_preview_14a_graph.json")
         fares_path = Path("fares/data/dmrc_fare_rules_2025.json")
         if preview_path.is_file() and fares_path.is_file():
@@ -308,9 +308,20 @@ class TestCoreRoutingEngine(unittest.TestCase):
 
             ncr_graph = load_graph_snapshot(preview_path)
             ncr_report = validate_transit_graph(ncr_graph)
-            self.assertEqual(len(ncr_graph.station_nodes), 262)
+            self.assertEqual(len(ncr_graph.station_nodes), 275)
             self.assertEqual(ncr_report.components.weakly_connected_count, 1)
             self.assertEqual(ncr_report.components.strongly_connected_count, 1)
+
+            # Verify bypassed Soorghat is absent and Magenta middle gap (608 <-> 612) is not directly connected.
+            all_names = {n.station_name.lower() for n in ncr_graph.nodes.values()}
+            self.assertFalse(any("soorghat" in name for name in all_names))
+            direct_gap = any(
+                (edge.from_node_id.endswith("__608") and edge.to_node_id.endswith("__612"))
+                or (edge.from_node_id.endswith("__612") and edge.to_node_id.endswith("__608"))
+                for adj in ncr_graph.adjacency.values()
+                for edge in adj
+            )
+            self.assertFalse(direct_gap)
 
             ruleset = load_fare_rules_from_json(fares_path)
             for orig, dst in (("137", "518"), ("50", "516")):
@@ -330,6 +341,41 @@ class TestCoreRoutingEngine(unittest.TestCase):
                 self.assertIsNotNone(fare.total_fare_inr)
                 self.assertGreater(fare.total_fare_inr or Decimal("0"), Decimal("0"))
                 self.assertEqual(len(fare.segments), 2)
+
+            # Phase 4 operational corridors: Pink Ring, Magenta B, Magenta A, and Airport Express extension.
+            pink_ring = find_route(ncr_graph, RouteRequest("173", "607", RoutePreference.FASTEST))
+            self.assertEqual(pink_ring.interchange_count, 0)
+            self.assertEqual(pink_ring.total_stops, 7)
+
+            magenta_b_direct = find_route(ncr_graph, RouteRequest("612", "173", RoutePreference.FASTEST))
+            self.assertEqual(magenta_b_direct.interchange_count, 0)
+            self.assertEqual(magenta_b_direct.total_stops, 6)
+
+            magenta_b_central = find_route(ncr_graph, RouteRequest("612", "50", RoutePreference.FASTEST))
+            self.assertGreater(magenta_b_central.total_stops, 0)
+
+            magenta_a = find_route(ncr_graph, RouteRequest("608", "59", RoutePreference.FASTEST))
+            self.assertEqual(magenta_a.interchange_count, 0)
+            self.assertEqual(magenta_a.total_stops, 12)
+
+            yash_checks = (
+                ("49", "YASHOBHOOMI_DWARKA_25", Decimal("75.00"), Decimal("67.50")),
+                ("121", "YASHOBHOOMI_DWARKA_25", Decimal("21.00"), Decimal("18.90")),
+            )
+            for orig, dst, expected_tok, expected_card in yash_checks:
+                res = find_route(ncr_graph, RouteRequest(orig, dst, RoutePreference.FASTEST))
+                self.assertEqual(res.interchange_count, 0)
+                tok = calculate_route_fare(
+                    ruleset,
+                    FareRequest(res, date(2026, 12, 14), DayType.WEEKDAY, PaymentMethod.TOKEN_QR),
+                )
+                card = calculate_route_fare(
+                    ruleset,
+                    FareRequest(res, date(2026, 12, 14), DayType.WEEKDAY, PaymentMethod.SMART_CARD),
+                )
+                self.assertEqual(tok.status, "CALCULATED")
+                self.assertEqual(tok.total_fare_inr, expected_tok)
+                self.assertEqual(card.total_fare_inr, expected_card)
 
 
 if __name__ == "__main__":

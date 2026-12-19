@@ -73,7 +73,9 @@ CREATE TABLE station_aliases (
   alias_id TEXT PRIMARY KEY NOT NULL,
   station_id TEXT NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
   alias_name TEXT NOT NULL,
-  normalized_alias TEXT NOT NULL
+  normalized_alias TEXT NOT NULL,
+  alias_type TEXT NOT NULL DEFAULT 'SPELLING_VARIANT' CHECK (alias_type IN ('FORMER_NAME', 'SPELLING_VARIANT', 'LOCAL_NAME')),
+  is_primary_former_name INTEGER NOT NULL DEFAULT 0 CHECK (is_primary_former_name IN (0, 1))
 );
 
 CREATE TABLE boarding_nodes (

@@ -6,8 +6,8 @@
  * can run directly in Node.js without native binaries.
  */
 
-export const SNAPSHOT_SCHEMA_VERSION = '1.3.0' as const;
-export const SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS = ['1.0.0', '1.1.0', '1.2.0', '1.3.0'] as const;
+export const SNAPSHOT_SCHEMA_VERSION = '1.4.0' as const;
+export const SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0'] as const;
 
 export function isSupportedSnapshotSchemaVersion(version: string): boolean {
   return (SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS as readonly string[]).includes(version);
@@ -208,9 +208,13 @@ export interface LandmarkStationMatch {
   readonly landmark: string;
 }
 
+export type StationAliasType = 'FORMER_NAME' | 'SPELLING_VARIANT' | 'LOCAL_NAME';
+
 export interface StationAliasRecord {
   readonly stationId: string;
   readonly aliasName: string;
+  readonly aliasType?: StationAliasType;
+  readonly isPrimaryFormerName?: boolean;
 }
 
 export interface TransitRepository {

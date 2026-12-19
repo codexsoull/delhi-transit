@@ -494,6 +494,34 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
 
     const key = this.cacheKey(handle);
     return this.cache.getOrLoad(key, 'aliases', async () => {
+      const colInfo = await handle.db.getAllAsync<{ name: string }>(
+        'PRAGMA table_info(station_aliases);',
+      );
+      const colNames = new Set(colInfo.map((c) => c.name));
+      if (colNames.has('alias_type') && colNames.has('is_primary_former_name')) {
+        const rows = await handle.db.getAllAsync<{
+          station_id: string;
+          alias_name: string;
+          alias_type: string;
+          is_primary_former_name: number;
+        }>(
+          `SELECT station_id, alias_name, alias_type, is_primary_former_name
+           FROM station_aliases
+           ORDER BY station_id ASC, normalized_alias ASC;`,
+        );
+        return rows.map((row) => ({
+          stationId: row.station_id,
+          aliasName: row.alias_name,
+          aliasType:
+            row.alias_type === 'FORMER_NAME' ||
+            row.alias_type === 'LOCAL_NAME' ||
+            row.alias_type === 'SPELLING_VARIANT'
+              ? row.alias_type
+              : 'SPELLING_VARIANT',
+          isPrimaryFormerName: row.is_primary_former_name === 1,
+        }));
+      }
+
       const rows = await handle.db.getAllAsync<{
         station_id: string;
         alias_name: string;
@@ -505,6 +533,8 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return rows.map((row) => ({
         stationId: row.station_id,
         aliasName: row.alias_name,
+        aliasType: 'SPELLING_VARIANT' as const,
+        isPrimaryFormerName: false,
       }));
     });
   }

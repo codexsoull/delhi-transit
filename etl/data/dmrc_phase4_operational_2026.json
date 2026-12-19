@@ -1,0 +1,402 @@
+{
+  "patch_id": "dmrc_phase4_operational_2026",
+  "version": "1.0.0",
+  "effective_date": "2026-12-01",
+  "notes": "Operational DMRC Phase 4 extensions as of December 2026: Airport Express extension (Yashobhoomi Dwarka Sector-25), Pink Line ring closure (7 stops, bypassing Soorghat), Magenta Line Section A (Krishna Park Extension), and Magenta Line Section B (Majlis Park to Deepali Chowk). Keeps Krishna Park Extension and Deepali Chowk disconnected along Magenta while under construction.",
+  "new_stations": [
+    {
+      "station_id": "YASHOBHOOMI_DWARKA_25",
+      "station_name": "Yashobhoomi Dwarka Sector-25",
+      "operator_id": "DMRC",
+      "latitude": 28.5553,
+      "longitude": 77.0419
+    },
+    {
+      "station_id": "601",
+      "station_name": "Burari",
+      "operator_id": "DMRC",
+      "latitude": 28.7495,
+      "longitude": 77.1975
+    },
+    {
+      "station_id": "602",
+      "station_name": "Jharoda Majra",
+      "operator_id": "DMRC",
+      "latitude": 28.7556,
+      "longitude": 77.2130
+    },
+    {
+      "station_id": "603",
+      "station_name": "Jagatpur - Wazirabad",
+      "operator_id": "DMRC",
+      "latitude": 28.7465,
+      "longitude": 77.2290
+    },
+    {
+      "station_id": "604",
+      "station_name": "Nanaksar - Sonia Vihar",
+      "operator_id": "DMRC",
+      "latitude": 28.7265,
+      "longitude": 77.2465
+    },
+    {
+      "station_id": "605",
+      "station_name": "Khajuri Khas",
+      "operator_id": "DMRC",
+      "latitude": 28.7160,
+      "longitude": 77.2595
+    },
+    {
+      "station_id": "606",
+      "station_name": "Bhajanpura",
+      "operator_id": "DMRC",
+      "latitude": 28.7045,
+      "longitude": 77.2695
+    },
+    {
+      "station_id": "607",
+      "station_name": "Yamuna Vihar",
+      "operator_id": "DMRC",
+      "latitude": 28.6980,
+      "longitude": 77.2755
+    },
+    {
+      "station_id": "608",
+      "station_name": "Krishna Park Extension",
+      "operator_id": "DMRC",
+      "latitude": 28.6345,
+      "longitude": 77.0615
+    },
+    {
+      "station_id": "609",
+      "station_name": "Bhalaswa",
+      "operator_id": "DMRC",
+      "latitude": 28.7315,
+      "longitude": 77.1670
+    },
+    {
+      "station_id": "610",
+      "station_name": "Haiderpur Village",
+      "operator_id": "DMRC",
+      "latitude": 28.7160,
+      "longitude": 77.1415
+    },
+    {
+      "station_id": "611",
+      "station_name": "Uttari Pitampura - Prashant Vihar",
+      "operator_id": "DMRC",
+      "latitude": 28.7125,
+      "longitude": 77.1335
+    },
+    {
+      "station_id": "612",
+      "station_name": "Deepali Chowk",
+      "operator_id": "DMRC",
+      "latitude": 28.6980,
+      "longitude": 77.1190
+    }
+  ],
+  "new_boarding_nodes": [
+    {
+      "node_id": "DMRC_AIRPORT__YASHOBHOOMI_DWARKA_25",
+      "station_id": "YASHOBHOOMI_DWARKA_25",
+      "line_id": "DMRC_AIRPORT",
+      "line_code": "ORANGE",
+      "operator_id": "DMRC",
+      "sequence_order": 0
+    },
+    {
+      "node_id": "DMRC_PINK__601",
+      "station_id": "601",
+      "line_id": "DMRC_PINK",
+      "line_code": "PINK",
+      "operator_id": "DMRC",
+      "sequence_order": 39
+    },
+    {
+      "node_id": "DMRC_PINK__602",
+      "station_id": "602",
+      "line_id": "DMRC_PINK",
+      "line_code": "PINK",
+      "operator_id": "DMRC",
+      "sequence_order": 40
+    },
+    {
+      "node_id": "DMRC_PINK__603",
+      "station_id": "603",
+      "line_id": "DMRC_PINK",
+      "line_code": "PINK",
+      "operator_id": "DMRC",
+      "sequence_order": 41
+    },
+    {
+      "node_id": "DMRC_PINK__604",
+      "station_id": "604",
+      "line_id": "DMRC_PINK",
+      "line_code": "PINK",
+      "operator_id": "DMRC",
+      "sequence_order": 42
+    },
+    {
+      "node_id": "DMRC_PINK__605",
+      "station_id": "605",
+      "line_id": "DMRC_PINK",
+      "line_code": "PINK",
+      "operator_id": "DMRC",
+      "sequence_order": 43
+    },
+    {
+      "node_id": "DMRC_PINK__606",
+      "station_id": "606",
+      "line_id": "DMRC_PINK",
+      "line_code": "PINK",
+      "operator_id": "DMRC",
+      "sequence_order": 44
+    },
+    {
+      "node_id": "DMRC_PINK__607",
+      "station_id": "607",
+      "line_id": "DMRC_PINK",
+      "line_code": "PINK",
+      "operator_id": "DMRC",
+      "sequence_order": 45
+    },
+    {
+      "node_id": "DMRC_MAGENTA__608",
+      "station_id": "608",
+      "line_id": "DMRC_MAGENTA",
+      "line_code": "MAGENTA",
+      "operator_id": "DMRC",
+      "sequence_order": 0
+    },
+    {
+      "node_id": "DMRC_MAGENTA__173",
+      "station_id": "173",
+      "line_id": "DMRC_MAGENTA",
+      "line_code": "MAGENTA",
+      "operator_id": "DMRC",
+      "sequence_order": 26
+    },
+    {
+      "node_id": "DMRC_MAGENTA__609",
+      "station_id": "609",
+      "line_id": "DMRC_MAGENTA",
+      "line_code": "MAGENTA",
+      "operator_id": "DMRC",
+      "sequence_order": 27
+    },
+    {
+      "node_id": "DMRC_MAGENTA__38",
+      "station_id": "38",
+      "line_id": "DMRC_MAGENTA",
+      "line_code": "MAGENTA",
+      "operator_id": "DMRC",
+      "sequence_order": 28
+    },
+    {
+      "node_id": "DMRC_MAGENTA__610",
+      "station_id": "610",
+      "line_id": "DMRC_MAGENTA",
+      "line_code": "MAGENTA",
+      "operator_id": "DMRC",
+      "sequence_order": 29
+    },
+    {
+      "node_id": "DMRC_MAGENTA__611",
+      "station_id": "611",
+      "line_id": "DMRC_MAGENTA",
+      "line_code": "MAGENTA",
+      "operator_id": "DMRC",
+      "sequence_order": 30
+    },
+    {
+      "node_id": "DMRC_MAGENTA__18",
+      "station_id": "18",
+      "line_id": "DMRC_MAGENTA",
+      "line_code": "MAGENTA",
+      "operator_id": "DMRC",
+      "sequence_order": 31
+    },
+    {
+      "node_id": "DMRC_MAGENTA__612",
+      "station_id": "612",
+      "line_id": "DMRC_MAGENTA",
+      "line_code": "MAGENTA",
+      "operator_id": "DMRC",
+      "sequence_order": 32
+    }
+  ],
+  "track_edges": [
+    {
+      "line_id": "DMRC_AIRPORT",
+      "from_station_id": "121",
+      "to_station_id": "YASHOBHOOMI_DWARKA_25",
+      "duration_sec": 180.0,
+      "distance_m": 2000.0
+    },
+    {
+      "line_id": "DMRC_PINK",
+      "from_station_id": "173",
+      "to_station_id": "601",
+      "duration_sec": 150.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_PINK",
+      "from_station_id": "601",
+      "to_station_id": "602",
+      "duration_sec": 130.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_PINK",
+      "from_station_id": "602",
+      "to_station_id": "603",
+      "duration_sec": 140.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_PINK",
+      "from_station_id": "603",
+      "to_station_id": "604",
+      "duration_sec": 210.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_PINK",
+      "from_station_id": "604",
+      "to_station_id": "605",
+      "duration_sec": 135.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_PINK",
+      "from_station_id": "605",
+      "to_station_id": "606",
+      "duration_sec": 130.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_PINK",
+      "from_station_id": "606",
+      "to_station_id": "607",
+      "duration_sec": 120.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_PINK",
+      "from_station_id": "607",
+      "to_station_id": "215",
+      "duration_sec": 120.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_MAGENTA",
+      "from_station_id": "108",
+      "to_station_id": "608",
+      "duration_sec": 180.0,
+      "distance_m": 2000.0
+    },
+    {
+      "line_id": "DMRC_MAGENTA",
+      "from_station_id": "173",
+      "to_station_id": "609",
+      "duration_sec": 130.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_MAGENTA",
+      "from_station_id": "609",
+      "to_station_id": "38",
+      "duration_sec": 140.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_MAGENTA",
+      "from_station_id": "38",
+      "to_station_id": "610",
+      "duration_sec": 115.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_MAGENTA",
+      "from_station_id": "610",
+      "to_station_id": "611",
+      "duration_sec": 115.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_MAGENTA",
+      "from_station_id": "611",
+      "to_station_id": "18",
+      "duration_sec": 120.0,
+      "distance_m": null
+    },
+    {
+      "line_id": "DMRC_MAGENTA",
+      "from_station_id": "18",
+      "to_station_id": "612",
+      "duration_sec": 135.0,
+      "distance_m": null
+    }
+  ],
+  "interchange_edges": [
+    {
+      "station_id": "173",
+      "from_line_id": "DMRC_PINK",
+      "to_line_id": "DMRC_MAGENTA",
+      "duration_sec": 180.0,
+      "walk_distance_m": 150.0,
+      "is_paid_area": true,
+      "requires_new_ticket": false
+    },
+    {
+      "station_id": "38",
+      "from_line_id": "DMRC_YELLOW",
+      "to_line_id": "DMRC_MAGENTA",
+      "duration_sec": 180.0,
+      "walk_distance_m": 150.0,
+      "is_paid_area": true,
+      "requires_new_ticket": false
+    },
+    {
+      "station_id": "18",
+      "from_line_id": "DMRC_RED",
+      "to_line_id": "DMRC_MAGENTA",
+      "duration_sec": 180.0,
+      "walk_distance_m": 150.0,
+      "is_paid_area": true,
+      "requires_new_ticket": false
+    }
+  ],
+  "timings": [
+    { "station_id": "YASHOBHOOMI_DWARKA_25", "line_id": "DMRC_AIRPORT", "line_code": "ORANGE", "direction_headsign": "New Delhi", "weekday_first": "04:45", "weekday_last": "23:30", "weekday_trips": 112, "sunday_first": "04:45", "sunday_trips": 95 },
+    { "station_id": "601", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Majlis Park", "weekday_first": "06:00", "weekday_last": "23:15", "weekday_trips": 180, "sunday_first": "08:00", "sunday_trips": 158 },
+    { "station_id": "601", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Maujpur - Babarpur", "weekday_first": "06:03", "weekday_last": "23:18", "weekday_trips": 180, "sunday_first": "08:03", "sunday_trips": 158 },
+    { "station_id": "602", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Majlis Park", "weekday_first": "06:02", "weekday_last": "23:17", "weekday_trips": 180, "sunday_first": "08:02", "sunday_trips": 158 },
+    { "station_id": "602", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Maujpur - Babarpur", "weekday_first": "06:05", "weekday_last": "23:20", "weekday_trips": 180, "sunday_first": "08:05", "sunday_trips": 158 },
+    { "station_id": "603", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Majlis Park", "weekday_first": "06:04", "weekday_last": "23:19", "weekday_trips": 180, "sunday_first": "08:04", "sunday_trips": 158 },
+    { "station_id": "603", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Maujpur - Babarpur", "weekday_first": "06:07", "weekday_last": "23:22", "weekday_trips": 180, "sunday_first": "08:07", "sunday_trips": 158 },
+    { "station_id": "604", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Majlis Park", "weekday_first": "06:08", "weekday_last": "23:23", "weekday_trips": 180, "sunday_first": "08:08", "sunday_trips": 158 },
+    { "station_id": "604", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Maujpur - Babarpur", "weekday_first": "06:10", "weekday_last": "23:25", "weekday_trips": 180, "sunday_first": "08:10", "sunday_trips": 158 },
+    { "station_id": "605", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Majlis Park", "weekday_first": "06:10", "weekday_last": "23:25", "weekday_trips": 180, "sunday_first": "08:10", "sunday_trips": 158 },
+    { "station_id": "605", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Maujpur - Babarpur", "weekday_first": "06:12", "weekday_last": "23:27", "weekday_trips": 180, "sunday_first": "08:12", "sunday_trips": 158 },
+    { "station_id": "606", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Majlis Park", "weekday_first": "06:12", "weekday_last": "23:27", "weekday_trips": 180, "sunday_first": "08:12", "sunday_trips": 158 },
+    { "station_id": "606", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Maujpur - Babarpur", "weekday_first": "06:14", "weekday_last": "23:29", "weekday_trips": 180, "sunday_first": "08:14", "sunday_trips": 158 },
+    { "station_id": "607", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Majlis Park", "weekday_first": "06:14", "weekday_last": "23:29", "weekday_trips": 180, "sunday_first": "08:14", "sunday_trips": 158 },
+    { "station_id": "607", "line_id": "DMRC_PINK", "line_code": "PINK", "direction_headsign": "Maujpur - Babarpur", "weekday_first": "06:16", "weekday_last": "23:31", "weekday_trips": 180, "sunday_first": "08:16", "sunday_trips": 158 },
+    { "station_id": "608", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Botanical Garden", "weekday_first": "05:45", "weekday_last": "23:05", "weekday_trips": 176, "sunday_first": "07:45", "sunday_trips": 154 },
+    { "station_id": "173", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Deepali Chowk", "weekday_first": "06:00", "weekday_last": "23:10", "weekday_trips": 150, "sunday_first": "08:00", "sunday_trips": 130 },
+    { "station_id": "609", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Majlis Park", "weekday_first": "06:02", "weekday_last": "23:12", "weekday_trips": 150, "sunday_first": "08:02", "sunday_trips": 130 },
+    { "station_id": "609", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Deepali Chowk", "weekday_first": "06:02", "weekday_last": "23:12", "weekday_trips": 150, "sunday_first": "08:02", "sunday_trips": 130 },
+    { "station_id": "38", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Majlis Park", "weekday_first": "06:05", "weekday_last": "23:15", "weekday_trips": 150, "sunday_first": "08:05", "sunday_trips": 130 },
+    { "station_id": "38", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Deepali Chowk", "weekday_first": "06:05", "weekday_last": "23:15", "weekday_trips": 150, "sunday_first": "08:05", "sunday_trips": 130 },
+    { "station_id": "610", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Majlis Park", "weekday_first": "06:07", "weekday_last": "23:17", "weekday_trips": 150, "sunday_first": "08:07", "sunday_trips": 130 },
+    { "station_id": "610", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Deepali Chowk", "weekday_first": "06:07", "weekday_last": "23:17", "weekday_trips": 150, "sunday_first": "08:07", "sunday_trips": 130 },
+    { "station_id": "611", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Majlis Park", "weekday_first": "06:09", "weekday_last": "23:19", "weekday_trips": 150, "sunday_first": "08:09", "sunday_trips": 130 },
+    { "station_id": "611", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Deepali Chowk", "weekday_first": "06:09", "weekday_last": "23:19", "weekday_trips": 150, "sunday_first": "08:09", "sunday_trips": 130 },
+    { "station_id": "18", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Majlis Park", "weekday_first": "06:11", "weekday_last": "23:21", "weekday_trips": 150, "sunday_first": "08:11", "sunday_trips": 130 },
+    { "station_id": "18", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Deepali Chowk", "weekday_first": "06:11", "weekday_last": "23:21", "weekday_trips": 150, "sunday_first": "08:11", "sunday_trips": 130 },
+    { "station_id": "612", "line_id": "DMRC_MAGENTA", "line_code": "MAGENTA", "direction_headsign": "Majlis Park", "weekday_first": "06:00", "weekday_last": "23:10", "weekday_trips": 150, "sunday_first": "08:00", "sunday_trips": 130 }
+  ]
+}

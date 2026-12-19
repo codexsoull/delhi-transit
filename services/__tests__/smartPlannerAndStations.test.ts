@@ -462,6 +462,79 @@ registerTest('Fuzzy matcher handles typos ("Cannaught place", "Palika bazaar", "
   assertEqual(odeonMatch[0]!.isRecommended, true, 'marked recommended');
 });
 
+registerTest('Former-name alias search resolves official renamed stations with Formerly subtitle', () => {
+  const stations: OfflineStationRecord[] = [
+    {
+      stationId: '53',
+      stationName: 'Seva Teerth',
+      normalizedName: 'seva teerth',
+      latitude: 28.6109,
+      longitude: 77.2119,
+      operatorId: 'DMRC',
+    },
+    {
+      stationId: '18',
+      stationName: 'Madhuban Chowk',
+      normalizedName: 'madhuban chowk',
+      latitude: 28.7031,
+      longitude: 77.1322,
+      operatorId: 'DMRC',
+    },
+    {
+      stationId: '20',
+      stationName: 'Dr. Baba Saheb Ambedkar Hospital',
+      normalizedName: 'dr baba saheb ambedkar hospital',
+      latitude: 28.7148,
+      longitude: 77.1149,
+      operatorId: 'DMRC',
+    },
+    {
+      stationId: '71',
+      stationName: 'Millennium City Centre Gurugram',
+      normalizedName: 'millennium city centre gurugram',
+      latitude: 28.4592,
+      longitude: 77.0725,
+      operatorId: 'DMRC',
+    },
+    {
+      stationId: '609',
+      stationName: 'Bhalaswa',
+      normalizedName: 'bhalaswa',
+      latitude: 28.7429,
+      longitude: 77.1592,
+      operatorId: 'DMRC',
+    },
+  ];
+  const aliases = [
+    { stationId: '53', aliasName: 'Udyog Bhawan', aliasType: 'FORMER_NAME' as const, isPrimaryFormerName: true },
+    { stationId: '18', aliasName: 'Pitampura', aliasType: 'FORMER_NAME' as const, isPrimaryFormerName: true },
+    { stationId: '20', aliasName: 'Rohini West', aliasType: 'FORMER_NAME' as const, isPrimaryFormerName: true },
+    { stationId: '71', aliasName: 'HUDA City Centre', aliasType: 'FORMER_NAME' as const, isPrimaryFormerName: true },
+    { stationId: '609', aliasName: 'Bhalswa', aliasType: 'SPELLING_VARIANT' as const, isPrimaryFormerName: false },
+  ];
+
+  const cases: readonly { query: string; expectedId: string; expectedName: string; expectedSubtitle: string | null }[] = [
+    { query: 'Udyog Bhawan', expectedId: '53', expectedName: 'Seva Teerth', expectedSubtitle: 'Formerly Udyog Bhawan' },
+    { query: 'Pitampura', expectedId: '18', expectedName: 'Madhuban Chowk', expectedSubtitle: 'Formerly Pitampura' },
+    { query: 'Rohini West', expectedId: '20', expectedName: 'Dr. Baba Saheb Ambedkar Hospital', expectedSubtitle: 'Formerly Rohini West' },
+    { query: 'HUDA City Centre', expectedId: '71', expectedName: 'Millennium City Centre Gurugram', expectedSubtitle: 'Formerly HUDA City Centre' },
+    { query: 'Bhalswa', expectedId: '609', expectedName: 'Bhalaswa', expectedSubtitle: null },
+  ];
+
+  for (const c of cases) {
+    const hits = rankFuzzyStationSearch(c.query, { stations, aliases, gates: [] });
+    assert(hits.length > 0, `query "${c.query}" returns a match`);
+    assertEqual(hits[0]!.station.stationId, c.expectedId, `query "${c.query}" resolves ${c.expectedName}`);
+    assertEqual(hits[0]!.station.stationName, c.expectedName, `station name matches ${c.expectedName}`);
+    if (c.expectedSubtitle) {
+      assertEqual(hits[0]!.matchSubtitle, c.expectedSubtitle, `query "${c.query}" shows subtitle "${c.expectedSubtitle}"`);
+      assertEqual(hits[0]!.primaryFormerName, c.expectedSubtitle.replace('Formerly ', ''), `primaryFormerName set for "${c.query}"`);
+    } else {
+      assertEqual(hits[0]!.primaryFormerName ?? null, null, `spelling variant "${c.query}" does not claim Formerly`);
+    }
+  }
+});
+
 let passed = 0;
 let failed = 0;
 
