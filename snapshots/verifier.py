@@ -17,11 +17,13 @@ from .schema import (
     REQUIRED_INDEXES_V1_0,
     REQUIRED_INDEXES_V1_1,
     REQUIRED_INDEXES_V1_2,
+    REQUIRED_INDEXES_V1_3,
     REQUIRED_META_KEYS,
     REQUIRED_TABLES,
     REQUIRED_TABLES_V1_0,
     REQUIRED_TABLES_V1_1,
     REQUIRED_TABLES_V1_2,
+    REQUIRED_TABLES_V1_3,
 )
 
 
@@ -140,6 +142,9 @@ def verify_sqlite_snapshot(
         elif schema_version == "1.2.0":
             req_tables = REQUIRED_TABLES_V1_2
             req_indexes = REQUIRED_INDEXES_V1_2
+        elif schema_version in ("1.3.0", "1.4.0"):
+            req_tables = REQUIRED_TABLES_V1_3
+            req_indexes = REQUIRED_INDEXES_V1_3
         else:
             req_tables = REQUIRED_TABLES
             req_indexes = REQUIRED_INDEXES
@@ -239,7 +244,42 @@ def verify_sqlite_snapshot(
                 issues.append(
                     SnapshotVerificationIssue("error", "INVALID_WALK_EDGE", f"Found {bad_walk} invalid WALK edge(s).")
                 )
-    except sqlite3.DatabaseError as exc:
+
+        # 6. Schema 1.5.0+ integrity: never allow OSM_DERIVED rows with fabricated PAID/UNPAID zones
+        if schema_version not in ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"):
+            if "station_facilities" in existing_tables:
+                bad_osm_fac = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM station_facilities
+                    WHERE verification_level = 'OSM_DERIVED'
+                      AND zone IN ('PAID', 'UNPAID', 'BOTH');
+                    """
+                ).fetchone()[0]
+                if bad_osm_fac > 0:
+                    issues.append(
+                        SnapshotVerificationIssue(
+                            "error",
+                            "INVALID_OSM_ZONE",
+                            f"Found {bad_osm_fac} OSM_DERIVED station_facilities row(s) with guessed PAID/UNPAID zone.",
+                        )
+                    )
+            if "station_food_retail" in existing_tables:
+                bad_osm_food = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM station_food_retail
+                    WHERE verification_level = 'OSM_DERIVED'
+                      AND zone IN ('PAID', 'UNPAID', 'BOTH');
+                    """
+                ).fetchone()[0]
+                if bad_osm_food > 0:
+                    issues.append(
+                        SnapshotVerificationIssue(
+                            "error",
+                            "INVALID_OSM_ZONE",
+                            f"Found {bad_osm_food} OSM_DERIVED station_food_retail row(s) with guessed PAID/UNPAID zone.",
+                        )
+                    )
+    except (sqlite3.DatabaseError, UnicodeDecodeError) as exc:
         integrity_ok = False
         fk_ok = False
         issues.append(

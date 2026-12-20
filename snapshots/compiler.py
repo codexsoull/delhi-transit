@@ -19,10 +19,14 @@ from .models import (
     SnapshotAliasRecord,
     SnapshotAmenityRecord,
     SnapshotBuildError,
+    SnapshotFacilityItemRecord,
     SnapshotFacilityRecord,
+    SnapshotFoodRetailRecord,
     SnapshotGateRecord,
+    SnapshotLandmarkRecord,
     SnapshotManifest,
     SnapshotPlatformRecord,
+    SnapshotStationLandmarkLinkRecord,
     SnapshotTimingRecord,
 )
 from .schema import SNAPSHOT_SCHEMA_DDL
@@ -73,9 +77,13 @@ def compile_sqlite_snapshot(
     station_aliases: Sequence[SnapshotAliasRecord] = (),
     station_gates: Sequence[SnapshotGateRecord] = (),
     station_facilities: Sequence[SnapshotFacilityRecord] = (),
+    station_facility_items: Sequence[SnapshotFacilityItemRecord] = (),
     station_timings: Sequence[SnapshotTimingRecord] = (),
     station_platforms: Sequence[SnapshotPlatformRecord] = (),
     station_amenities: Sequence[SnapshotAmenityRecord] = (),
+    station_food_retail: Sequence[SnapshotFoodRetailRecord] = (),
+    linked_landmarks: Sequence[SnapshotLandmarkRecord] = (),
+    station_landmark_links: Sequence[SnapshotStationLandmarkLinkRecord] = (),
     compiled_at_utc: str = "",
 ) -> SnapshotManifest:
     """Compiles a TransitGraph (and optional FareRuleset) atomically into SQLite + manifest."""
@@ -123,13 +131,46 @@ def compile_sqlite_snapshot(
     )
     ordered_aliases = sorted(station_aliases, key=lambda a: a.alias_id)
     ordered_gates = sorted(station_gates, key=lambda g: g.gate_id)
-    ordered_facilities = sorted(station_facilities, key=lambda f: f.station_id)
+    if station_facility_items:
+        ordered_facility_items = sorted(station_facility_items, key=lambda f: f.facility_id)
+    else:
+        ordered_facility_items = [
+            SnapshotFacilityItemRecord(
+                facility_id=f"FAC__{f.station_id}__PARKING",
+                station_id=f.station_id,
+                category="PARKING",
+                title="Parking",
+                availability_status=(
+                    "AVAILABLE"
+                    if f.has_parking is True
+                    else ("UNAVAILABLE" if f.has_parking is False else "UNKNOWN")
+                ),
+                zone="EXTERNAL" if f.has_parking is True else "UNKNOWN",
+                level="STREET" if f.has_parking is True else None,
+                nearest_gate_code=None,
+                quantity=None,
+                is_accessible=None,
+                details=f.parking_details,
+                metadata_json=f.raw_attributes_json,
+                verification_level="DMRC_OFFICIAL",
+                has_parking=f.has_parking,
+                parking_details=f.parking_details,
+                raw_attributes_json=f.raw_attributes_json,
+            )
+            for f in sorted(station_facilities, key=lambda f: f.station_id)
+        ]
     ordered_timings = sorted(station_timings, key=lambda t: t.timing_id)
     ordered_platforms = sorted(
         station_platforms,
         key=lambda p: (p.station_id, p.line_id, p.direction_headsign),
     )
     ordered_amenities = sorted(station_amenities, key=lambda a: a.station_id)
+    ordered_food_retail = sorted(station_food_retail, key=lambda v: v.venue_id)
+    ordered_landmarks = sorted(linked_landmarks, key=lambda lm: lm.landmark_id)
+    ordered_landmark_links = sorted(
+        station_landmark_links,
+        key=lambda lk: (lk.station_id, lk.display_order, lk.landmark_id),
+    )
 
     conn: sqlite3.Connection | None = None
     try:
@@ -285,21 +326,37 @@ def compile_sqlite_snapshot(
                     ],
                 )
 
-            if ordered_facilities:
+            if ordered_facility_items:
                 conn.executemany(
                     """
                     INSERT INTO station_facilities (
-                      station_id, has_parking, parking_details, raw_attributes_json
-                    ) VALUES (?, ?, ?, ?);
+                      facility_id, station_id, category, title,
+                      availability_status, zone, level, nearest_gate_code,
+                      quantity, is_accessible, details, metadata_json,
+                      verification_level, has_parking, parking_details,
+                      raw_attributes_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                     """,
                     [
                         (
+                            f.facility_id,
                             f.station_id,
+                            f.category,
+                            f.title,
+                            f.availability_status,
+                            f.zone,
+                            f.level,
+                            f.nearest_gate_code,
+                            f.quantity,
+                            _bool_to_int(f.is_accessible),
+                            f.details,
+                            f.metadata_json,
+                            f.verification_level,
                             _bool_to_int(f.has_parking),
                             f.parking_details,
                             f.raw_attributes_json,
                         )
-                        for f in ordered_facilities
+                        for f in ordered_facility_items
                     ],
                 )
 
@@ -376,6 +433,101 @@ def compile_sqlite_snapshot(
                     ],
                 )
 
+            if ordered_food_retail:
+                conn.executemany(
+                    """
+                    INSERT INTO station_food_retail (
+                      venue_id, station_id, name, venue_type, zone,
+                      level, nearest_gate_code, summary, opening_hours,
+                      verification_level, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    [
+                        (
+                            v.venue_id,
+                            v.station_id,
+                            v.name,
+                            v.venue_type,
+                            v.zone,
+                            v.level,
+                            v.nearest_gate_code,
+                            v.summary,
+                            v.opening_hours,
+                            v.verification_level,
+                            v.updated_at,
+                        )
+                        for v in ordered_food_retail
+                    ],
+                )
+
+            if ordered_landmarks:
+                conn.executemany(
+                    """
+                    INSERT INTO linked_landmarks (
+                      landmark_id, name, aliases_text, category, locality,
+                      lat, lng, popularity_score, external_maps_query,
+                      verification_level
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    [
+                        (
+                            lm.landmark_id,
+                            lm.name,
+                            lm.aliases_text,
+                            lm.category,
+                            lm.locality,
+                            lm.lat,
+                            lm.lng,
+                            lm.popularity_score,
+                            lm.external_maps_query,
+                            lm.verification_level,
+                        )
+                        for lm in ordered_landmarks
+                    ],
+                )
+                conn.executemany(
+                    """
+                    INSERT INTO landmark_search_fts (
+                      landmark_id, name, aliases_text, locality, category
+                    ) VALUES (?, ?, ?, ?, ?);
+                    """,
+                    [
+                        (
+                            lm.landmark_id,
+                            lm.name,
+                            lm.aliases_text,
+                            lm.locality or "",
+                            lm.category,
+                        )
+                        for lm in ordered_landmarks
+                    ],
+                )
+
+            if ordered_landmark_links:
+                conn.executemany(
+                    """
+                    INSERT INTO station_landmark_links (
+                      station_id, landmark_id, link_type,
+                      recommended_gate_code, walk_distance_m, walk_time_min,
+                      wayfinding_note, is_primary_station, display_order
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    [
+                        (
+                            lk.station_id,
+                            lk.landmark_id,
+                            lk.link_type,
+                            lk.recommended_gate_code,
+                            lk.walk_distance_m,
+                            lk.walk_time_min,
+                            lk.wayfinding_note,
+                            1 if lk.is_primary_station else 0,
+                            lk.display_order,
+                        )
+                        for lk in ordered_landmark_links
+                    ],
+                )
+
         conn.execute("ANALYZE;")
         conn.execute("PRAGMA journal_mode = DELETE;")
         conn.execute("VACUUM;")
@@ -403,10 +555,14 @@ def compile_sqlite_snapshot(
         "graph_edges": len(ordered_edges),
         "fare_rules": len(ordered_rules),
         "station_gates": len(ordered_gates),
-        "station_facilities": len(ordered_facilities),
+        "station_facilities": len(ordered_facility_items),
         "station_timings": len(ordered_timings),
         "station_platforms": len(ordered_platforms),
         "station_amenities": len(ordered_amenities),
+        "station_food_retail": len(ordered_food_retail),
+        "linked_landmarks": len(ordered_landmarks),
+        "station_landmark_links": len(ordered_landmark_links),
+        "landmark_search_fts": len(ordered_landmarks),
     }
 
     manifest = SnapshotManifest(

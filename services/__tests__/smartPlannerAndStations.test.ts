@@ -21,6 +21,12 @@ import {
 } from '../stations/fuzzyMatcher';
 import { recommendExitGates } from '../stations/gateRecommender';
 import {
+  buildStationHubData,
+  formatLinkBadgeLabel,
+  formatZonePillLabel,
+  getStationHighlights,
+} from '../stations/stationHub';
+import {
   SNAPSHOT_SCHEMA_VERSION,
   type BoardingNodeRecord,
   type FareRuleRecord,
@@ -533,6 +539,154 @@ registerTest('Former-name alias search resolves official renamed stations with F
       assertEqual(hits[0]!.primaryFormerName ?? null, null, `spelling variant "${c.query}" does not claim Formerly`);
     }
   }
+});
+
+registerTest('buildStationHubData sorts direct links & food courts first and omits UNKNOWN zones', () => {
+  const hub = buildStationHubData(
+    'SYNTH_HUB',
+    [
+      {
+        facilityId: 'F_PARK',
+        stationId: 'SYNTH_HUB',
+        category: 'PARKING',
+        title: 'Parking',
+        availabilityStatus: 'AVAILABLE',
+        zone: 'EXTERNAL',
+        level: 'STREET',
+        nearestGateCode: null,
+        quantity: null,
+        isAccessible: null,
+        details: null,
+        metadataJson: null,
+        verificationLevel: 'DMRC_OFFICIAL',
+      },
+      {
+        facilityId: 'F_LIFT',
+        stationId: 'SYNTH_HUB',
+        category: 'LIFT',
+        title: 'Lift / Elevator',
+        availabilityStatus: 'AVAILABLE',
+        zone: 'BOTH',
+        level: 'MULTI',
+        nearestGateCode: null,
+        quantity: null,
+        isAccessible: true,
+        details: null,
+        metadataJson: null,
+        verificationLevel: 'VERIFIED',
+      },
+    ],
+    [
+      {
+        venueId: 'V_CAFE',
+        stationId: 'SYNTH_HUB',
+        name: 'Quick Cafe',
+        venueType: 'CAFE',
+        zone: 'UNKNOWN',
+        level: null,
+        nearestGateCode: null,
+        summary: null,
+        openingHours: null,
+        verificationLevel: 'OSM_DERIVED',
+        updatedAt: null,
+      },
+      {
+        venueId: 'V_FC',
+        stationId: 'SYNTH_HUB',
+        name: 'Concourse Food Court',
+        venueType: 'FOOD_COURT',
+        zone: 'UNPAID',
+        level: 'Concourse',
+        nearestGateCode: null,
+        summary: null,
+        openingHours: null,
+        verificationLevel: 'VERIFIED',
+        updatedAt: null,
+      },
+    ],
+    [
+      {
+        stationId: 'SYNTH_HUB',
+        landmarkId: 'L_WALK',
+        name: 'Walk Mall',
+        aliasesText: '',
+        category: 'MALL',
+        locality: null,
+        lat: null,
+        lng: null,
+        popularityScore: 70,
+        externalMapsQuery: null,
+        verificationLevel: 'VERIFIED',
+        linkType: 'SHORT_WALK',
+        recommendedGateCode: 'Gate No. 2',
+        walkDistanceM: 220,
+        walkTimeMin: 3,
+        wayfindingNote: null,
+        isPrimaryStation: true,
+        displayOrder: 1,
+      },
+      {
+        stationId: 'SYNTH_HUB',
+        landmarkId: 'L_SKY',
+        name: 'Skywalk Hub',
+        aliasesText: '',
+        category: 'OFFICE_HUB',
+        locality: null,
+        lat: null,
+        lng: null,
+        popularityScore: 80,
+        externalMapsQuery: null,
+        verificationLevel: 'VERIFIED',
+        linkType: 'SKYWALK',
+        recommendedGateCode: null,
+        walkDistanceM: 180,
+        walkTimeMin: 3,
+        wayfindingNote: null,
+        isPrimaryStation: true,
+        displayOrder: 2,
+      },
+      {
+        stationId: 'SYNTH_HUB',
+        landmarkId: 'L_DIR',
+        name: 'Direct Mall',
+        aliasesText: '',
+        category: 'MALL',
+        locality: null,
+        lat: null,
+        lng: null,
+        popularityScore: 85,
+        externalMapsQuery: null,
+        verificationLevel: 'VERIFIED',
+        linkType: 'DIRECT_CONCOURSE',
+        recommendedGateCode: 'Gate No. 1',
+        walkDistanceM: 30,
+        walkTimeMin: 1,
+        wayfindingNote: null,
+        isPrimaryStation: true,
+        displayOrder: 3,
+      },
+    ],
+  );
+
+  assertEqual(hub.facilities[0]!.category, 'LIFT', 'LIFT prioritized before PARKING');
+  assertEqual(hub.foodRetail[0]!.venueType, 'FOOD_COURT', 'FOOD_COURT sorted first');
+  assertEqual(hub.linkedSpots[0]!.landmarkId, 'L_DIR', 'DIRECT_CONCOURSE sorted first');
+  assertEqual(hub.linkedSpots[1]!.landmarkId, 'L_SKY', 'SKYWALK sorted second');
+  assertEqual(hub.linkedSpots[2]!.landmarkId, 'L_WALK', 'SHORT_WALK sorted third');
+
+  assertEqual(formatZonePillLabel('UNKNOWN'), null, 'UNKNOWN zone produces no pill');
+  assertEqual(formatZonePillLabel('EXTERNAL'), null, 'EXTERNAL zone produces no pill');
+  assertEqual(formatZonePillLabel('UNPAID'), 'Unpaid Area', 'UNPAID zone pill');
+  assertEqual(formatZonePillLabel('PAID'), 'Paid Area', 'PAID zone pill');
+  assertEqual(formatLinkBadgeLabel('DIRECT_CONCOURSE', 30).label, 'DIRECT LINK', 'direct badge');
+  assertEqual(formatLinkBadgeLabel('SHORT_WALK', 220).label, 'Walk · 220 m', 'walk badge');
+
+  const chips = getStationHighlights(hub);
+  assert(chips.some((c) => c.label === 'Direct: Direct Mall' && c.accent), 'accent direct highlight');
+  assert(chips.some((c) => c.label === 'Food Court'), 'food court highlight');
+
+  const emptyHub = buildStationHubData('SYNTH_EMPTY', [], [], []);
+  assertEqual(getStationHighlights(emptyHub).length, 0, 'minimal station has zero highlights');
 });
 
 let passed = 0;

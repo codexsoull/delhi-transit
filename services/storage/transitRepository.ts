@@ -9,15 +9,24 @@ import {
   indexByStation,
   SnapshotRepositoryCache,
 } from '@/services/storage/repositoryCache';
+import { buildStationHubData } from '@/services/stations/stationHub';
 import {
   normalizeSearchQuery,
   type AmenityAreaAccess,
   type BoardingNodeRecord,
   type DayType,
   type EdgeType,
+  type FacilityAvailabilityStatus,
+  type FacilityCategory,
+  type FacilityLevel,
+  type FacilityZone,
   type FareRuleRecord,
   type FareRuleType,
+  type FoodRetailVenueType,
+  type FoodRetailZone,
   type GraphEdgeRecord,
+  type LandmarkCategory,
+  type LandmarkLinkType,
   type LandmarkStationMatch,
   type OfflineStationRecord,
   type OfflineTransitGraph,
@@ -26,12 +35,17 @@ import {
   type StationAliasRecord,
   type StationAmenityRecord,
   type StationDetailsRecord,
+  type StationFacilityItem,
   type StationFacilityRecord,
+  type StationFoodRetailItem,
   type StationGateRecord,
+  type StationHubData,
+  type StationLandmarkLinkItem,
   type StationPlatformRecord,
   type StationTimingRecord,
   type TimingDayType,
   type TransitRepository,
+  type VerificationLevel,
 } from '@/services/storage/types';
 
 interface StationRow {
@@ -177,6 +191,57 @@ interface StationAmenityRow {
   area_access: AmenityAreaAccess;
   source_attribution: string;
   last_verified_date: string | null;
+}
+
+interface StationFacilityItemRow {
+  facility_id: string;
+  station_id: string;
+  category: FacilityCategory;
+  title: string;
+  availability_status: FacilityAvailabilityStatus;
+  zone: FacilityZone;
+  level: FacilityLevel | null;
+  nearest_gate_code: string | null;
+  quantity: number | null;
+  is_accessible: number | null;
+  details: string | null;
+  metadata_json: string | null;
+  verification_level: VerificationLevel;
+}
+
+interface StationFoodRetailRow {
+  venue_id: string;
+  station_id: string;
+  name: string;
+  venue_type: FoodRetailVenueType;
+  zone: FoodRetailZone;
+  level: string | null;
+  nearest_gate_code: string | null;
+  summary: string | null;
+  opening_hours: string | null;
+  verification_level: VerificationLevel;
+  updated_at: string | null;
+}
+
+interface StationLandmarkLinkRow {
+  station_id: string;
+  landmark_id: string;
+  name: string;
+  aliases_text: string;
+  category: LandmarkCategory;
+  locality: string | null;
+  lat: number | null;
+  lng: number | null;
+  popularity_score: number;
+  external_maps_query: string | null;
+  verification_level: VerificationLevel;
+  link_type: LandmarkLinkType;
+  recommended_gate_code: string | null;
+  walk_distance_m: number | null;
+  walk_time_min: number | null;
+  wayfinding_note: string | null;
+  is_primary_station: number;
+  display_order: number;
 }
 
 function mapStationGateRow(row: StationGateRow): StationGateRecord {
@@ -574,6 +639,28 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
 
     const key = this.cacheKey(handle);
     return this.cache.getOrLoad(key, 'facilities', async () => {
+      const colInfo = await handle.db.getAllAsync<{ name: string }>(
+        'PRAGMA table_info(station_facilities);',
+      );
+      const colNames = new Set(colInfo.map((c) => c.name));
+      if (colNames.has('category')) {
+        const rows = await handle.db.getAllAsync<
+          StationFacilityRow & { category: string }
+        >(
+          `SELECT station_id, category, has_parking, parking_details, raw_attributes_json
+           FROM station_facilities
+           WHERE has_parking IS NOT NULL OR raw_attributes_json IS NOT NULL
+           ORDER BY station_id ASC, CASE WHEN category = 'PARKING' THEN 0 ELSE 1 END ASC;`,
+        );
+        const byStation = new Map<string, StationFacilityRecord>();
+        for (const r of rows) {
+          if (!byStation.has(r.station_id)) {
+            byStation.set(r.station_id, mapStationFacilityRow(r));
+          }
+        }
+        return [...byStation.values()];
+      }
+
       const rows = await handle.db.getAllAsync<StationFacilityRow>(
         `SELECT station_id, has_parking, parking_details, raw_attributes_json
          FROM station_facilities
@@ -581,6 +668,150 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       );
       return rows.map(mapStationFacilityRow);
     });
+  }
+
+  private async listAllFacilityItems(
+    handle: SnapshotHandle,
+  ): Promise<readonly StationFacilityItem[]> {
+    const tables = await this.getTableNames(handle);
+    if (!tables.has('station_facilities')) {
+      return [];
+    }
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'facilityItems', async () => {
+      const colInfo = await handle.db.getAllAsync<{ name: string }>(
+        'PRAGMA table_info(station_facilities);',
+      );
+      const colNames = new Set(colInfo.map((c) => c.name));
+      if (!colNames.has('category')) {
+        return [];
+      }
+      const rows = await handle.db.getAllAsync<StationFacilityItemRow>(
+        `SELECT facility_id, station_id, category, title, availability_status,
+                zone, level, nearest_gate_code, quantity, is_accessible,
+                details, metadata_json, verification_level
+         FROM station_facilities
+         ORDER BY station_id ASC, category ASC, facility_id ASC;`,
+      );
+      return rows.map((r) => ({
+        facilityId: r.facility_id,
+        stationId: r.station_id,
+        category: r.category,
+        title: r.title,
+        availabilityStatus: r.availability_status,
+        zone: r.zone,
+        level: r.level,
+        nearestGateCode: r.nearest_gate_code,
+        quantity: r.quantity,
+        isAccessible: intToOptionalBool(r.is_accessible),
+        details: r.details,
+        metadataJson: r.metadata_json,
+        verificationLevel: r.verification_level,
+      }));
+    });
+  }
+
+  private async listAllFoodRetail(
+    handle: SnapshotHandle,
+  ): Promise<readonly StationFoodRetailItem[]> {
+    const tables = await this.getTableNames(handle);
+    if (!tables.has('station_food_retail')) {
+      return [];
+    }
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'foodRetail', async () => {
+      const rows = await handle.db.getAllAsync<StationFoodRetailRow>(
+        `SELECT venue_id, station_id, name, venue_type, zone, level,
+                nearest_gate_code, summary, opening_hours,
+                verification_level, updated_at
+         FROM station_food_retail
+         ORDER BY station_id ASC, venue_type ASC, venue_id ASC;`,
+      );
+      return rows.map((r) => ({
+        venueId: r.venue_id,
+        stationId: r.station_id,
+        name: r.name,
+        venueType: r.venue_type,
+        zone: r.zone,
+        level: r.level,
+        nearestGateCode: r.nearest_gate_code,
+        summary: r.summary,
+        openingHours: r.opening_hours,
+        verificationLevel: r.verification_level,
+        updatedAt: r.updated_at,
+      }));
+    });
+  }
+
+  private async listAllStationLandmarkLinks(
+    handle: SnapshotHandle,
+  ): Promise<readonly StationLandmarkLinkItem[]> {
+    const tables = await this.getTableNames(handle);
+    if (!tables.has('linked_landmarks') || !tables.has('station_landmark_links')) {
+      return [];
+    }
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'landmarkLinks', async () => {
+      const rows = await handle.db.getAllAsync<StationLandmarkLinkRow>(
+        `SELECT lk.station_id, lm.landmark_id, lm.name, lm.aliases_text,
+                lm.category, lm.locality, lm.lat, lm.lng,
+                lm.popularity_score, lm.external_maps_query, lm.verification_level,
+                lk.link_type, lk.recommended_gate_code, lk.walk_distance_m,
+                lk.walk_time_min, lk.wayfinding_note, lk.is_primary_station,
+                lk.display_order
+         FROM station_landmark_links lk
+         JOIN linked_landmarks lm ON lm.landmark_id = lk.landmark_id
+         ORDER BY lk.station_id ASC, lk.display_order ASC, lk.walk_distance_m ASC;`,
+      );
+      return rows.map((r) => ({
+        stationId: r.station_id,
+        landmarkId: r.landmark_id,
+        name: r.name,
+        aliasesText: r.aliases_text,
+        category: r.category,
+        locality: r.locality,
+        lat: r.lat,
+        lng: r.lng,
+        popularityScore: r.popularity_score,
+        externalMapsQuery: r.external_maps_query,
+        verificationLevel: r.verification_level,
+        linkType: r.link_type,
+        recommendedGateCode: r.recommended_gate_code,
+        walkDistanceM: r.walk_distance_m,
+        walkTimeMin: r.walk_time_min,
+        wayfindingNote: r.wayfinding_note,
+        isPrimaryStation: r.is_primary_station === 1,
+        displayOrder: r.display_order,
+      }));
+    });
+  }
+
+  async getStationHubData(stationId: string): Promise<StationHubData> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return buildStationHubData(stationId, [], [], []);
+    }
+    const key = this.cacheKey(handle);
+    const [facMap, foodMap, linkMap] = await Promise.all([
+      this.cache.getOrLoad(key, 'facilityItemsByStation', async () =>
+        indexByStation(await this.listAllFacilityItems(handle), (i) => i.stationId),
+      ),
+      this.cache.getOrLoad(key, 'foodRetailByStation', async () =>
+        indexByStation(await this.listAllFoodRetail(handle), (i) => i.stationId),
+      ),
+      this.cache.getOrLoad(key, 'landmarkLinksByStation', async () =>
+        indexByStation(
+          await this.listAllStationLandmarkLinks(handle),
+          (i) => i.stationId,
+        ),
+      ),
+    ]);
+    return buildStationHubData(
+      stationId,
+      facMap.get(stationId) ?? [],
+      foodMap.get(stationId) ?? [],
+      linkMap.get(stationId) ?? [],
+    );
   }
 
   async getStationById(stationId: string): Promise<OfflineStationRecord | null> {

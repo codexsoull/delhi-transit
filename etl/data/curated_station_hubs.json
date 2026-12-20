@@ -1,0 +1,1310 @@
+{
+  "seed_id": "delhi_ncr_curated_station_hubs",
+  "version": "1.2.0",
+  "updated_at": "2026-12-20",
+  "verification_level": "VERIFIED",
+  "landmarks": [
+    {
+      "landmark_id": "LM_PACIFIC_TAGORE",
+      "name": "Pacific Mall Tagore Garden",
+      "aliases_text": "Pacific Mall Subhash Nagar Pacific Mall West Delhi",
+      "category": "MALL",
+      "locality": "Tagore Garden / Subhash Nagar",
+      "lat": 28.6419,
+      "lng": 77.1066,
+      "popularity_score": 92,
+      "external_maps_query": "Pacific Mall Tagore Garden New Delhi"
+    },
+    {
+      "landmark_id": "LM_PACIFIC_D21",
+      "name": "Pacific D21 Mall",
+      "aliases_text": "Pacific Mall Dwarka 21 D21 Mall Dwarka Sector 21 Mall",
+      "category": "MALL",
+      "locality": "Dwarka Sector 21",
+      "lat": 28.5522,
+      "lng": 77.0581,
+      "popularity_score": 88,
+      "external_maps_query": "Pacific D21 Mall Dwarka Sector 21 New Delhi"
+    },
+    {
+      "landmark_id": "LM_VEGAS_MALL",
+      "name": "Vegas Mall",
+      "aliases_text": "Vegas Mall Dwarka Dwarka Sector 14 Mall",
+      "category": "MALL",
+      "locality": "Dwarka Sector 14",
+      "lat": 28.6009,
+      "lng": 77.0289,
+      "popularity_score": 90,
+      "external_maps_query": "Vegas Mall Dwarka Sector 14 New Delhi"
+    },
+    {
+      "landmark_id": "LM_DLF_MOI",
+      "name": "DLF Mall of India",
+      "aliases_text": "Mall of India Noida DLF MOI Noida Sector 18 Mall",
+      "category": "MALL",
+      "locality": "Noida Sector 18",
+      "lat": 28.5673,
+      "lng": 77.3211,
+      "popularity_score": 97,
+      "external_maps_query": "DLF Mall of India Noida Sector 18"
+    },
+    {
+      "landmark_id": "LM_GIP_MALL",
+      "name": "The Great India Place (GIP Mall)",
+      "aliases_text": "GIP Mall Noida Gardens Galleria Sector 38A",
+      "category": "MALL",
+      "locality": "Noida Sector 38A",
+      "lat": 28.5675,
+      "lng": 77.3261,
+      "popularity_score": 90,
+      "external_maps_query": "The Great India Place Mall Noida"
+    },
+    {
+      "landmark_id": "LM_DLF_CYBERHUB",
+      "name": "DLF CyberHub",
+      "aliases_text": "CyberHub Cyber Hub DLF Cyber City Gurugram",
+      "category": "OFFICE_HUB",
+      "locality": "DLF Cyber City, Gurugram",
+      "lat": 28.4950,
+      "lng": 77.0895,
+      "popularity_score": 96,
+      "external_maps_query": "DLF CyberHub Gurugram"
+    },
+    {
+      "landmark_id": "LM_WORLDMARK_AEROCITY",
+      "name": "Worldmark Aerocity",
+      "aliases_text": "Aerocity Worldmark Delhi Aerocity Hotels Dining",
+      "category": "HOTEL_HUB",
+      "locality": "Aerocity, New Delhi",
+      "lat": 28.5499,
+      "lng": 77.1214,
+      "popularity_score": 91,
+      "external_maps_query": "Worldmark Aerocity New Delhi"
+    },
+    {
+      "landmark_id": "LM_DMALL_NSP",
+      "name": "D-Mall Pitampura",
+      "aliases_text": "D Mall NSP Netaji Subhash Place Mall",
+      "category": "MALL",
+      "locality": "Netaji Subhash Place",
+      "lat": 28.6939,
+      "lng": 77.1516,
+      "popularity_score": 82,
+      "external_maps_query": "D-Mall Netaji Subhash Place New Delhi"
+    },
+    {
+      "landmark_id": "LM_PACIFIC_NSP",
+      "name": "Pacific Mall NSP",
+      "aliases_text": "Pacific Mall Netaji Subhash Place NSP Pitampura",
+      "category": "MALL",
+      "locality": "Netaji Subhash Place",
+      "lat": 28.6967,
+      "lng": 77.1536,
+      "popularity_score": 86,
+      "external_maps_query": "Pacific Mall NSP Pitampura New Delhi"
+    },
+    {
+      "landmark_id": "LM_UNITY_ONE_ROHINI",
+      "name": "Unity One Mall Rohini",
+      "aliases_text": "Unity One Rohini West Mall Madhuban Rohini",
+      "category": "MALL",
+      "locality": "Rohini Sector 10",
+      "lat": 28.7145,
+      "lng": 77.1160,
+      "popularity_score": 84,
+      "external_maps_query": "Unity One Mall Rohini New Delhi"
+    },
+    {
+      "landmark_id": "LM_DR_BSA_HOSPITAL",
+      "name": "Dr. Baba Saheb Ambedkar Hospital",
+      "aliases_text": "BSA Hospital Ambedkar Hospital Rohini Sector 6",
+      "category": "HOSPITAL",
+      "locality": "Rohini Sector 6",
+      "lat": 28.7124,
+      "lng": 77.1140,
+      "popularity_score": 83,
+      "external_maps_query": "Dr Baba Saheb Ambedkar Hospital Rohini New Delhi"
+    },
+    {
+      "landmark_id": "LM_METRO_WORLD_MALL",
+      "name": "Metro World Mall",
+      "aliases_text": "HUDA City Centre Mall Millennium City Mall Gurugram",
+      "category": "MALL",
+      "locality": "Sector 29, Gurugram",
+      "lat": 28.4596,
+      "lng": 77.0724,
+      "popularity_score": 78,
+      "external_maps_query": "Metro World Mall Sector 29 Gurugram"
+    },
+    {
+      "landmark_id": "LM_FORTIS_GURUGRAM",
+      "name": "Fortis Memorial Research Institute",
+      "aliases_text": "Fortis Hospital Gurugram FMRI Gurgaon",
+      "category": "HOSPITAL",
+      "locality": "Sector 44, Gurugram",
+      "lat": 28.4561,
+      "lng": 77.0729,
+      "popularity_score": 89,
+      "external_maps_query": "Fortis Memorial Research Institute Gurugram"
+    },
+    {
+      "landmark_id": "LM_ARDEE_MALL",
+      "name": "Ardee Mall",
+      "aliases_text": "Ardee City Mall Sector 52 Gurugram",
+      "category": "MALL",
+      "locality": "Sector 52, Gurugram",
+      "lat": 28.4426,
+      "lng": 77.0811,
+      "popularity_score": 80,
+      "external_maps_query": "Ardee Mall Gurugram"
+    },
+    {
+      "landmark_id": "LM_SELECT_CITYWALK",
+      "name": "Select Citywalk",
+      "aliases_text": "Nexus Select Citywalk Saket Mall",
+      "category": "MALL",
+      "locality": "Saket District Centre",
+      "lat": 28.5284,
+      "lng": 77.2193,
+      "popularity_score": 97,
+      "external_maps_query": "Nexus Select Citywalk Saket New Delhi"
+    },
+    {
+      "landmark_id": "LM_DLF_AVENUE_SAKET",
+      "name": "DLF Avenue Saket",
+      "aliases_text": "DLF Place Saket Mall",
+      "category": "MALL",
+      "locality": "Saket District Centre",
+      "lat": 28.5276,
+      "lng": 77.2165,
+      "popularity_score": 90,
+      "external_maps_query": "DLF Avenue Saket New Delhi"
+    },
+    {
+      "landmark_id": "LM_PACIFIC_GHAZIABAD",
+      "name": "Pacific Mall Ghaziabad",
+      "aliases_text": "Pacific Mall Kaushambi Sahibabad",
+      "category": "MALL",
+      "locality": "Kaushambi, Ghaziabad",
+      "lat": 28.6458,
+      "lng": 77.3248,
+      "popularity_score": 84,
+      "external_maps_query": "Pacific Mall Kaushambi Ghaziabad"
+    },
+    {
+      "landmark_id": "LM_EDM_MALL",
+      "name": "East Delhi Mall (EDM)",
+      "aliases_text": "EDM Mall Kaushambi Anand Vihar",
+      "category": "MALL",
+      "locality": "Kaushambi, Ghaziabad",
+      "lat": 28.6435,
+      "lng": 77.3193,
+      "popularity_score": 79,
+      "external_maps_query": "East Delhi Mall EDM Kaushambi"
+    },
+    {
+      "landmark_id": "LM_CROSS_RIVER_MALL",
+      "name": "Cross River Mall",
+      "aliases_text": "Cross River Mall Karkardooma Shahdara",
+      "category": "MALL",
+      "locality": "Karkardooma",
+      "lat": 28.6540,
+      "lng": 77.3025,
+      "popularity_score": 80,
+      "external_maps_query": "Cross River Mall Karkardooma New Delhi"
+    },
+    {
+      "landmark_id": "LM_KARKARDOOMA_COURT",
+      "name": "Karkardooma District Court",
+      "aliases_text": "Karkardooma Court Complex",
+      "category": "GOVERNMENT",
+      "locality": "Karkardooma",
+      "lat": 28.6512,
+      "lng": 77.2957,
+      "popularity_score": 82,
+      "external_maps_query": "Karkardooma Court New Delhi"
+    },
+    {
+      "landmark_id": "LM_ANAND_VIHAR_TERMINAL",
+      "name": "Anand Vihar Terminal & ISBT",
+      "aliases_text": "ANVT Railway Station Anand Vihar Bus Terminal ISBT",
+      "category": "RAILWAY",
+      "locality": "Anand Vihar",
+      "lat": 28.6469,
+      "lng": 77.3156,
+      "popularity_score": 95,
+      "external_maps_query": "Anand Vihar Terminal Railway Station New Delhi"
+    },
+    {
+      "landmark_id": "LM_YASHOBHOOMI_IICC",
+      "name": "Yashobhoomi (IICC) Convention Centre",
+      "aliases_text": "Yashobhoomi IICC Dwarka Sector 25 Convention Centre Expo",
+      "category": "GOVERNMENT",
+      "locality": "Dwarka Sector 25",
+      "lat": 28.5562,
+      "lng": 77.0432,
+      "popularity_score": 91,
+      "external_maps_query": "Yashobhoomi IICC Dwarka Sector 25 New Delhi"
+    },
+    {
+      "landmark_id": "LM_CITY_SQUARE_MALL",
+      "name": "City Square Mall",
+      "aliases_text": "City Square Mall Rajouri Garden",
+      "category": "MALL",
+      "locality": "Rajouri Garden",
+      "lat": 28.6484,
+      "lng": 77.1223,
+      "popularity_score": 82,
+      "external_maps_query": "City Square Mall Rajouri Garden New Delhi"
+    },
+    {
+      "landmark_id": "LM_TDI_MALL_RAJOURI",
+      "name": "TDI Mall Rajouri Garden",
+      "aliases_text": "TDI Mall Rajouri Garden West Delhi",
+      "category": "MALL",
+      "locality": "Rajouri Garden",
+      "lat": 28.6497,
+      "lng": 77.1244,
+      "popularity_score": 81,
+      "external_maps_query": "TDI Mall Rajouri Garden New Delhi"
+    },
+    {
+      "landmark_id": "LM_PARSVNATH_INDERLOK",
+      "name": "Parsvnath Mall Inderlok",
+      "aliases_text": "Parsvnath Mall Inderlok Metro",
+      "category": "MALL",
+      "locality": "Inderlok",
+      "lat": 28.6736,
+      "lng": 77.1704,
+      "popularity_score": 70,
+      "external_maps_query": "Parsvnath Mall Inderlok New Delhi"
+    },
+    {
+      "landmark_id": "LM_CONNAUGHT_PLACE",
+      "name": "Connaught Place",
+      "aliases_text": "CP Rajiv Chowk Inner Circle Outer Circle",
+      "category": "MARKET",
+      "locality": "Central Delhi",
+      "lat": 28.6315,
+      "lng": 77.2167,
+      "popularity_score": 99,
+      "external_maps_query": "Connaught Place New Delhi"
+    },
+    {
+      "landmark_id": "LM_PALIKA_BAZAR",
+      "name": "Palika Bazar",
+      "aliases_text": "Palika Bazaar Underground Market CP",
+      "category": "MARKET",
+      "locality": "Connaught Place",
+      "lat": 28.6319,
+      "lng": 77.2194,
+      "popularity_score": 92,
+      "external_maps_query": "Palika Bazar Connaught Place New Delhi"
+    },
+    {
+      "landmark_id": "LM_ISBT_KASHMERE_GATE",
+      "name": "Maharana Pratap ISBT",
+      "aliases_text": "ISBT Kashmere Gate Bus Terminal",
+      "category": "BUS_TERMINAL",
+      "locality": "Kashmere Gate",
+      "lat": 28.6673,
+      "lng": 77.2298,
+      "popularity_score": 96,
+      "external_maps_query": "ISBT Kashmere Gate New Delhi"
+    },
+    {
+      "landmark_id": "LM_NDLS_RAILWAY",
+      "name": "New Delhi Railway Station (NDLS)",
+      "aliases_text": "NDLS New Delhi Station Ajmeri Gate Paharganj",
+      "category": "RAILWAY",
+      "locality": "New Delhi",
+      "lat": 28.6429,
+      "lng": 77.2191,
+      "popularity_score": 99,
+      "external_maps_query": "New Delhi Railway Station Ajmeri Gate"
+    },
+    {
+      "landmark_id": "LM_DU_SOUTH_CAMPUS",
+      "name": "Delhi University South Campus",
+      "aliases_text": "DU South Campus South Campus Benito Juarez",
+      "category": "COLLEGE",
+      "locality": "Dhaula Kuan / Moti Bagh",
+      "lat": 28.5872,
+      "lng": 77.1670,
+      "popularity_score": 90,
+      "external_maps_query": "University of Delhi South Campus New Delhi"
+    },
+    {
+      "landmark_id": "LM_IGI_T3",
+      "name": "IGI Airport Terminal 3",
+      "aliases_text": "Terminal 3 T3 Delhi Airport International Airport",
+      "category": "AIRPORT",
+      "locality": "Indira Gandhi International Airport",
+      "lat": 28.5562,
+      "lng": 77.0860,
+      "popularity_score": 100,
+      "external_maps_query": "Indira Gandhi International Airport Terminal 3 New Delhi"
+    },
+    {
+      "landmark_id": "LM_IGI_T1",
+      "name": "IGI Airport Terminal 1",
+      "aliases_text": "Terminal 1 T1 Domestic Airport Delhi",
+      "category": "AIRPORT",
+      "locality": "Palam / IGI Airport",
+      "lat": 28.5621,
+      "lng": 77.1190,
+      "popularity_score": 94,
+      "external_maps_query": "Indira Gandhi International Airport Terminal 1 New Delhi"
+    },
+    {
+      "landmark_id": "LM_IIT_DELHI",
+      "name": "IIT Delhi",
+      "aliases_text": "Indian Institute of Technology Delhi Hauz Khas",
+      "category": "COLLEGE",
+      "locality": "Hauz Khas",
+      "lat": 28.5450,
+      "lng": 77.1926,
+      "popularity_score": 95,
+      "external_maps_query": "IIT Delhi Hauz Khas New Delhi"
+    },
+    {
+      "landmark_id": "LM_HAUZ_KHAS_VILLAGE",
+      "name": "Hauz Khas Village",
+      "aliases_text": "HKV Hauz Khas Fort Deer Park",
+      "category": "MARKET",
+      "locality": "Hauz Khas",
+      "lat": 28.5535,
+      "lng": 77.1943,
+      "popularity_score": 91,
+      "external_maps_query": "Hauz Khas Village New Delhi"
+    },
+    {
+      "landmark_id": "LM_KALKAJI_MANDIR",
+      "name": "Kalkaji Mandir",
+      "aliases_text": "Shri Kalka Ji Temple Kalkaji",
+      "category": "RELIGIOUS",
+      "locality": "Kalkaji",
+      "lat": 28.5503,
+      "lng": 77.2602,
+      "popularity_score": 92,
+      "external_maps_query": "Kalkaji Mandir New Delhi"
+    },
+    {
+      "landmark_id": "LM_LOTUS_TEMPLE",
+      "name": "Lotus Temple",
+      "aliases_text": "Bahai House of Worship Kalkaji",
+      "category": "MONUMENT",
+      "locality": "Kalkaji",
+      "lat": 28.5535,
+      "lng": 77.2588,
+      "popularity_score": 96,
+      "external_maps_query": "Lotus Temple New Delhi"
+    },
+    {
+      "landmark_id": "LM_LAJPAT_CENTRAL_MKT",
+      "name": "Lajpat Nagar Central Market",
+      "aliases_text": "Central Market Lajpat Nagar II",
+      "category": "MARKET",
+      "locality": "Lajpat Nagar",
+      "lat": 28.5692,
+      "lng": 77.2430,
+      "popularity_score": 94,
+      "external_maps_query": "Central Market Lajpat Nagar New Delhi"
+    },
+    {
+      "landmark_id": "LM_UNITY_ONE_JANAKPURI",
+      "name": "Unity One Mall Janakpuri",
+      "aliases_text": "Unity One Janakpuri West Mall District Centre",
+      "category": "MALL",
+      "locality": "Janakpuri West",
+      "lat": 28.6290,
+      "lng": 77.0785,
+      "popularity_score": 83,
+      "external_maps_query": "Unity One Mall Janakpuri New Delhi"
+    },
+    {
+      "landmark_id": "LM_JANAKPURI_DC",
+      "name": "Janakpuri District Centre",
+      "aliases_text": "District Centre Janakpuri West",
+      "category": "OFFICE_HUB",
+      "locality": "Janakpuri",
+      "lat": 28.6294,
+      "lng": 77.0815,
+      "popularity_score": 82,
+      "external_maps_query": "Janakpuri District Centre New Delhi"
+    },
+    {
+      "landmark_id": "LM_NSD_MANDI_HOUSE",
+      "name": "National School of Drama & Shri Ram Centre",
+      "aliases_text": "NSD Mandi House Kamani Auditorium",
+      "category": "GOVERNMENT",
+      "locality": "Mandi House",
+      "lat": 28.6272,
+      "lng": 77.2323,
+      "popularity_score": 85,
+      "external_maps_query": "National School of Drama Mandi House New Delhi"
+    },
+    {
+      "landmark_id": "LM_INDIA_GATE",
+      "name": "India Gate & Kartavya Path",
+      "aliases_text": "India Gate Rajpath Kartavya Path War Memorial",
+      "category": "MONUMENT",
+      "locality": "Central Delhi",
+      "lat": 28.6129,
+      "lng": 77.2295,
+      "popularity_score": 100,
+      "external_maps_query": "India Gate New Delhi"
+    },
+    {
+      "landmark_id": "LM_AIIMS_DELHI",
+      "name": "AIIMS New Delhi",
+      "aliases_text": "All India Institute of Medical Sciences AIIMS Hospital",
+      "category": "HOSPITAL",
+      "locality": "Ansari Nagar",
+      "lat": 28.5672,
+      "lng": 77.2100,
+      "popularity_score": 99,
+      "external_maps_query": "AIIMS New Delhi"
+    },
+    {
+      "landmark_id": "LM_SAFDARJUNG_HOSPITAL",
+      "name": "Safdarjung Hospital",
+      "aliases_text": "VMMC Safdarjung Hospital",
+      "category": "HOSPITAL",
+      "locality": "Ansari Nagar West",
+      "lat": 28.5680,
+      "lng": 77.2063,
+      "popularity_score": 93,
+      "external_maps_query": "Safdarjung Hospital New Delhi"
+    },
+    {
+      "landmark_id": "LM_DU_NORTH_CAMPUS",
+      "name": "Delhi University North Campus",
+      "aliases_text": "DU North Campus Vishwavidyalaya SRCC Hindu St Stephens",
+      "category": "COLLEGE",
+      "locality": "North Campus",
+      "lat": 28.6892,
+      "lng": 77.2107,
+      "popularity_score": 96,
+      "external_maps_query": "Delhi University North Campus Vishwavidyalaya"
+    },
+    {
+      "landmark_id": "LM_CHANDNI_CHOWK",
+      "name": "Chandni Chowk Market",
+      "aliases_text": "Chandni Chowk Old Delhi Paranthe Wali Gali",
+      "category": "MARKET",
+      "locality": "Old Delhi",
+      "lat": 28.6562,
+      "lng": 77.2300,
+      "popularity_score": 97,
+      "external_maps_query": "Chandni Chowk Market Old Delhi"
+    },
+    {
+      "landmark_id": "LM_OLD_DELHI_RAILWAY",
+      "name": "Old Delhi Railway Station (DLI)",
+      "aliases_text": "DLI Delhi Junction Old Delhi Station",
+      "category": "RAILWAY",
+      "locality": "Old Delhi",
+      "lat": 28.6619,
+      "lng": 77.2279,
+      "popularity_score": 93,
+      "external_maps_query": "Old Delhi Railway Station DLI"
+    },
+    {
+      "landmark_id": "LM_RED_FORT",
+      "name": "Red Fort (Lal Qila)",
+      "aliases_text": "Lal Qila Red Fort Old Delhi",
+      "category": "MONUMENT",
+      "locality": "Old Delhi",
+      "lat": 28.6562,
+      "lng": 77.2410,
+      "popularity_score": 99,
+      "external_maps_query": "Red Fort Lal Qila New Delhi"
+    },
+    {
+      "landmark_id": "LM_DILLI_HAAT_INA",
+      "name": "Dilli Haat INA",
+      "aliases_text": "Dilli Haat Craft Market INA",
+      "category": "MARKET",
+      "locality": "INA",
+      "lat": 28.5733,
+      "lng": 77.2089,
+      "popularity_score": 93,
+      "external_maps_query": "Dilli Haat INA New Delhi"
+    },
+    {
+      "landmark_id": "LM_INA_MARKET",
+      "name": "INA Market",
+      "aliases_text": "INA Vegetable Spice Market",
+      "category": "MARKET",
+      "locality": "INA",
+      "lat": 28.5746,
+      "lng": 77.2111,
+      "popularity_score": 86,
+      "external_maps_query": "INA Market New Delhi"
+    },
+    {
+      "landmark_id": "LM_EPICURIA_NEHRU_PLACE",
+      "name": "Epicuria Food Mall",
+      "aliases_text": "Epicuria Nehru Place Metro Food Court",
+      "category": "MALL",
+      "locality": "Nehru Place",
+      "lat": 28.5515,
+      "lng": 77.2512,
+      "popularity_score": 88,
+      "external_maps_query": "Epicuria Food Mall Nehru Place New Delhi"
+    },
+    {
+      "landmark_id": "LM_NEHRU_PLACE_MARKET",
+      "name": "Nehru Place IT Market",
+      "aliases_text": "Nehru Place Computer Market District Centre",
+      "category": "MARKET",
+      "locality": "Nehru Place",
+      "lat": 28.5494,
+      "lng": 77.2519,
+      "popularity_score": 93,
+      "external_maps_query": "Nehru Place Market New Delhi"
+    },
+    {
+      "landmark_id": "LM_SAROJINI_NAGAR_MKT",
+      "name": "Sarojini Nagar Market",
+      "aliases_text": "Sarojini Market SN Market",
+      "category": "MARKET",
+      "locality": "Sarojini Nagar",
+      "lat": 28.5774,
+      "lng": 77.1966,
+      "popularity_score": 96,
+      "external_maps_query": "Sarojini Nagar Market New Delhi"
+    },
+    {
+      "landmark_id": "LM_BHARAT_MANDAPAM",
+      "name": "Bharat Mandapam (Pragati Maidan)",
+      "aliases_text": "Bharat Mandapam Pragati Maidan ITPO Exhibition",
+      "category": "GOVERNMENT",
+      "locality": "Pragati Maidan",
+      "lat": 28.6186,
+      "lng": 77.2430,
+      "popularity_score": 94,
+      "external_maps_query": "Bharat Mandapam Pragati Maidan New Delhi"
+    },
+    {
+      "landmark_id": "LM_SUPREME_COURT",
+      "name": "Supreme Court of India",
+      "aliases_text": "Supreme Court Tilak Marg",
+      "category": "GOVERNMENT",
+      "locality": "Tilak Marg",
+      "lat": 28.6221,
+      "lng": 77.2392,
+      "popularity_score": 92,
+      "external_maps_query": "Supreme Court of India New Delhi"
+    },
+    {
+      "landmark_id": "LM_NIZAMUDDIN_RAILWAY",
+      "name": "Hazrat Nizamuddin Railway Station (NZM)",
+      "aliases_text": "NZM Nizamuddin Railway Station Sarai Kale Khan",
+      "category": "RAILWAY",
+      "locality": "Nizamuddin / Sarai Kale Khan",
+      "lat": 28.5877,
+      "lng": 77.2535,
+      "popularity_score": 95,
+      "external_maps_query": "Hazrat Nizamuddin Railway Station New Delhi"
+    },
+    {
+      "landmark_id": "LM_SARAI_KALE_KHAN_ISBT",
+      "name": "Sarai Kale Khan ISBT",
+      "aliases_text": "ISBT Sarai Kale Khan Vir Hakikat Rai Bus Terminal",
+      "category": "BUS_TERMINAL",
+      "locality": "Sarai Kale Khan",
+      "lat": 28.5898,
+      "lng": 77.2564,
+      "popularity_score": 89,
+      "external_maps_query": "Sarai Kale Khan ISBT New Delhi"
+    },
+    {
+      "landmark_id": "LM_NIRMAN_BHAWAN",
+      "name": "Nirman Bhawan & Udyog Bhawan",
+      "aliases_text": "Udyog Bhawan Nirman Bhawan Seva Teerth Ministries",
+      "category": "GOVERNMENT",
+      "locality": "Lutyens Delhi",
+      "lat": 28.6105,
+      "lng": 77.2116,
+      "popularity_score": 85,
+      "external_maps_query": "Nirman Bhawan New Delhi"
+    },
+    {
+      "landmark_id": "LM_KHAN_MARKET",
+      "name": "Khan Market",
+      "aliases_text": "Khan Market Dining Shopping",
+      "category": "MARKET",
+      "locality": "Central Delhi",
+      "lat": 28.6001,
+      "lng": 77.2270,
+      "popularity_score": 93,
+      "external_maps_query": "Khan Market New Delhi"
+    },
+    {
+      "landmark_id": "LM_KAROL_BAGH_MARKET",
+      "name": "Karol Bagh Market",
+      "aliases_text": "Ajmal Khan Road Gaffar Market Karol Bagh",
+      "category": "MARKET",
+      "locality": "Karol Bagh",
+      "lat": 28.6512,
+      "lng": 77.1907,
+      "popularity_score": 92,
+      "external_maps_query": "Karol Bagh Market Ajmal Khan Road New Delhi"
+    },
+    {
+      "landmark_id": "LM_JAMA_MASJID",
+      "name": "Jama Masjid",
+      "aliases_text": "Jama Masjid Old Delhi",
+      "category": "RELIGIOUS",
+      "locality": "Old Delhi",
+      "lat": 28.6507,
+      "lng": 77.2334,
+      "popularity_score": 94,
+      "external_maps_query": "Jama Masjid Old Delhi"
+    }
+  ],
+  "stations": [
+    {
+      "station_id": "105",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_105_PACIFIC", "name": "Pacific Mall Food Court & Retail", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Adjacent Mall", "nearest_gate_code": "Gate No. 3", "summary": "Full mall food court and dining directly outside station" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_PACIFIC_TAGORE", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 3", "walk_distance_m": 250, "walk_time_min": 4, "wayfinding_note": "Exit Gate 3 and walk along Najafgarh Road towards Pacific Mall", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "104",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_PACIFIC_TAGORE", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 350, "walk_time_min": 5, "wayfinding_note": "Exit Gate 2 toward Pacific Mall Tagore Garden", "is_primary_station": false, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "121",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "WATER", "title": "Drinking Water", "availability_status": "AVAILABLE", "zone": "PAID", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_121_D21", "name": "Pacific D21 Food Court", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Mall Level", "nearest_gate_code": "Gate No. 1", "summary": "Connected mall food court, cafes & retail inside the station complex" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_PACIFIC_D21", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 20, "walk_time_min": 1, "wayfinding_note": "Direct indoor entry from concourse toward Pacific D21 Mall", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "114",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_VEGAS_MALL", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 280, "walk_time_min": 4, "wayfinding_note": "Exit Gate 2 and walk straight toward Vegas Mall plaza", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "82",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_82_CONCOURSE", "name": "Sector 18 Concourse Cafes & Kiosks", "venue_type": "QUICK_BITES", "zone": "UNPAID", "level": "Concourse", "nearest_gate_code": "Gate No. 1", "summary": "Quick bites and coffee kiosks near station exit" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_DLF_MOI", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 450, "walk_time_min": 6, "wayfinding_note": "Walk southwest from Gate 1 toward DLF Mall of India", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_GIP_MALL", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 320, "walk_time_min": 4, "wayfinding_note": "Head south across Sector 18 market road to GIP Mall", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "151",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "SKYWALK_TRAVELATOR", "title": "Skywalk to CyberHub", "availability_status": "AVAILABLE", "zone": "EXTERNAL", "level": "CONCOURSE", "details": "Covered elevated pedestrian bridge linking Cyber City station and DLF CyberHub offices" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_151_CYBERHUB", "name": "DLF CyberHub Dining Plaza", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Via Skywalk", "summary": "Large open-air dining, cafe and brewery plaza connected by skywalk" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_DLF_CYBERHUB", "link_type": "SKYWALK", "recommended_gate_code": null, "walk_distance_m": 180, "walk_time_min": 3, "wayfinding_note": "Follow elevated skywalk signs directly from concourse to DLF CyberHub", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "155",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "WHEELCHAIR", "title": "Wheelchair Assistance", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE", "is_accessible": true }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_155_WORLDMARK", "name": "Worldmark Aerocity Food Court & Cafes", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Ground / Concourse", "nearest_gate_code": "Gate No. 1", "summary": "Connected business plaza with food court and restaurants" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_WORLDMARK_AEROCITY", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 90, "walk_time_min": 2, "wayfinding_note": "Exit Gate 1 straight into the Worldmark Aerocity plaza", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "16",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_16_NSP", "name": "NSP Concourse & Plaza Eateries", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Plaza Level", "nearest_gate_code": "Gate No. 1", "summary": "Dense cluster of quick bites, cafes and food courts around D-Mall and Pacific NSP" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_DMALL_NSP", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 150, "walk_time_min": 2, "wayfinding_note": "Exit Gate 1 into Netaji Subhash Place commercial complex", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_PACIFIC_NSP", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 220, "walk_time_min": 3, "wayfinding_note": "Walk north from Gate 2 toward Pacific Mall NSP", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "20",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_20_UNITY", "name": "Unity One Mall Food Court", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Connected Mall", "nearest_gate_code": "Gate No. 3", "summary": "Connected mall food court directly accessible from station premises" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_UNITY_ONE_ROHINI", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": "Gate No. 3", "walk_distance_m": 30, "walk_time_min": 1, "wayfinding_note": "Direct link into Unity One Mall from station exit", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_DR_BSA_HOSPITAL", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 320, "walk_time_min": 4, "wayfinding_note": "Exit Gate 1 and head south toward Dr. BSA Hospital", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "71",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_71_MWM", "name": "Metro World Mall Dining & Cafes", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Ground / Mall", "nearest_gate_code": "Gate No. 1", "summary": "Cafes, quick bites and retail attached to station complex" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_METRO_WORLD_MALL", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 40, "walk_time_min": 1, "wayfinding_note": "Attached mall directly accessible via station forecourt", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_FORTIS_GURUGRAM", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 3", "walk_distance_m": 350, "walk_time_min": 5, "wayfinding_note": "Exit toward Sector 44 road for Fortis Memorial Research Institute", "is_primary_station": true, "display_order": 2 },
+        { "landmark_id": "LM_ARDEE_MALL", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 1900, "walk_time_min": 24, "wayfinding_note": "Take an auto/cab from Gate 2 toward Sector 52 Ardee Mall", "is_primary_station": true, "display_order": 3 }
+      ]
+    },
+    {
+      "station_id": "61",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_SELECT_CITYWALK", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 1400, "walk_time_min": 18, "wayfinding_note": "Auto/e-rickshaw readily available from Gate 2 to Saket District Centre malls", "is_primary_station": false, "display_order": 1 },
+        { "landmark_id": "LM_DLF_AVENUE_SAKET", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 1300, "walk_time_min": 17, "wayfinding_note": "Exit Gate 2 and take a short auto ride to DLF Avenue Saket", "is_primary_station": false, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "60",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_SELECT_CITYWALK", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 3", "walk_distance_m": 1200, "walk_time_min": 15, "wayfinding_note": "Closest Yellow Line hub to Saket malls; autos/e-rickshaws wait outside Gate 3", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_DLF_AVENUE_SAKET", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 3", "walk_distance_m": 1050, "walk_time_min": 14, "wayfinding_note": "Direct e-rickshaw/auto corridor along Press Enclave Marg", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "73",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_PACIFIC_GHAZIABAD", "link_type": "SHORT_WALK", "recommended_gate_code": null, "walk_distance_m": 260, "walk_time_min": 4, "wayfinding_note": "Short walk east from station exit to Pacific Mall Ghaziabad", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_EDM_MALL", "link_type": "SHORT_WALK", "recommended_gate_code": null, "walk_distance_m": 320, "walk_time_min": 4, "wayfinding_note": "Walk southwest across the main road to East Delhi Mall", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "211",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_KARKARDOOMA_COURT", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 200, "walk_time_min": 3, "wayfinding_note": "Exit Gate 1 directly opposite the Karkardooma District Court complex", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_CROSS_RIVER_MALL", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 550, "walk_time_min": 7, "wayfinding_note": "Walk northeast from Gate 2 toward Cross River Mall", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "74",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "SKYWALK_TRAVELATOR", "title": "Skywalk to Railway & ISBT", "availability_status": "AVAILABLE", "zone": "EXTERNAL", "level": "CONCOURSE", "details": "Foot-over-bridge linking Blue/Pink metro concourse to Anand Vihar Terminal (ANVT) and ISBT" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_74_KIOSKS", "name": "Transit Concourse Quick Bites", "venue_type": "QUICK_BITES", "zone": "UNPAID", "level": "Concourse", "nearest_gate_code": "Gate No. 1", "summary": "Snacks and beverage kiosks serving railway and ISBT passengers" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_ANAND_VIHAR_TERMINAL", "link_type": "SKYWALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 120, "walk_time_min": 2, "wayfinding_note": "Use the elevated foot-over-bridge connecting metro concourse to ANVT platforms & ISBT", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "YASHOBHOOMI_DWARKA_25",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE" },
+        { "category": "WHEELCHAIR", "title": "Step-Free Access", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "WATER", "title": "Drinking Water", "availability_status": "AVAILABLE", "zone": "PAID", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_YASHOBHOOMI_IICC", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": null, "walk_distance_m": 40, "walk_time_min": 1, "wayfinding_note": "Direct underground subway link straight into Yashobhoomi (IICC) Convention Centre", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "103",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_CITY_SQUARE_MALL", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 120, "walk_time_min": 2, "wayfinding_note": "Exit Gate 1 adjacent to City Square Mall", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_TDI_MALL_RAJOURI", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 200, "walk_time_min": 3, "wayfinding_note": "Walk east from Gate 2 toward TDI Mall", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "13",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_PARSVNATH_INDERLOK", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 40, "walk_time_min": 1, "wayfinding_note": "Adjacent retail mall integrated at station level", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "50",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE", "details": "Available in both paid concourse and unpaid passages" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE", "details": "Multiple bank ATMs on the concourse level" },
+        { "category": "WATER", "title": "Drinking Water", "availability_status": "AVAILABLE", "zone": "PAID", "level": "CONCOURSE" },
+        { "category": "FIRST_AID", "title": "First Aid / Customer Care", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE" },
+        { "category": "WHEELCHAIR", "title": "Wheelchair Assistance", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE", "is_accessible": true }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_50_FOOD_COURT", "name": "Concourse Food Court", "venue_type": "FOOD_COURT", "zone": "BOTH", "level": "Concourse", "summary": "Major interchange food court with QSR outlets, cafes and bakery counters" },
+        { "venue_id": "FR_50_PHARMACY", "name": "Concourse Pharmacy & Convenience", "venue_type": "PHARMACY", "zone": "UNPAID", "level": "Concourse", "summary": "Essential medicines and convenience items near customer care" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_CONNAUGHT_PLACE", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": "Gate No. 6", "walk_distance_m": 20, "walk_time_min": 1, "wayfinding_note": "Exits 1–8 open straight onto Connaught Place Inner & Radial Roads", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_PALIKA_BAZAR", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 6", "walk_distance_m": 90, "walk_time_min": 2, "wayfinding_note": "Exit Gate 6 directly beside Palika Bazar entrance", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "8",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "WATER", "title": "Drinking Water", "availability_status": "AVAILABLE", "zone": "PAID", "level": "CONCOURSE" },
+        { "category": "FIRST_AID", "title": "First Aid / Customer Care", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_8_FOOD_COURT", "name": "Kashmere Gate Concourse Food Court", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Concourse", "nearest_gate_code": "Gate No. 7", "summary": "Large concourse food court serving Yellow, Red & Violet interchange commuters" },
+        { "venue_id": "FR_8_CONVENIENCE", "name": "Travel Convenience & Snack Stalls", "venue_type": "CONVENIENCE", "zone": "UNPAID", "level": "Concourse", "nearest_gate_code": "Gate No. 7", "summary": "Water, packaged snacks and travel essentials near ISBT exit" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_ISBT_KASHMERE_GATE", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": "Gate No. 7", "walk_distance_m": 60, "walk_time_min": 1, "wayfinding_note": "Follow ISBT signs via Gate 7/8 directly into Maharana Pratap ISBT", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "49",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "LOCKER", "title": "Cloakroom & Luggage Lockers", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE", "details": "Airport Express concourse cloakroom and paid digital lockers for rail/flight travelers" },
+        { "category": "SKYWALK_TRAVELATOR", "title": "NDLS Skywalk & Check-in", "availability_status": "AVAILABLE", "zone": "EXTERNAL", "level": "CONCOURSE", "details": "Direct elevated skywalk to New Delhi Railway Station Ajmeri Gate; airline city check-in on Airport Express level" },
+        { "category": "WHEELCHAIR", "title": "Wheelchair & Baggage Trolleys", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE", "is_accessible": true }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_49_FOOD", "name": "Airport Express Concourse Cafes", "venue_type": "CAFE", "zone": "UNPAID", "level": "Airport Express Concourse", "summary": "Cafes and quick bites near flight check-in desks and locker area" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_NDLS_RAILWAY", "link_type": "SKYWALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 150, "walk_time_min": 2, "wayfinding_note": "Take the covered skywalk directly to Ajmeri Gate side of New Delhi Railway Station", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "156",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "SKYWALK_TRAVELATOR", "title": "1 km Travelator Skywalk", "availability_status": "AVAILABLE", "zone": "EXTERNAL", "level": "CONCOURSE", "details": "Covered elevated skywalk with moving travelators linking Airport Express Dhaula Kuan to Pink Line South Campus" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_156_POD", "name": "Pod Food Court", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Ground / Forecourt", "summary": "Food court and quick-service restaurants at Dhaula Kuan hub" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_DU_SOUTH_CAMPUS", "link_type": "SKYWALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 1200, "walk_time_min": 14, "wayfinding_note": "Covered skywalk with moving travelators connects directly to South Campus", "is_primary_station": false, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "181",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "SKYWALK_TRAVELATOR", "title": "1 km Travelator Skywalk", "availability_status": "AVAILABLE", "zone": "EXTERNAL", "level": "CONCOURSE", "details": "Covered elevated skywalk with moving travelators to Dhaula Kuan Airport Express station" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_DU_SOUTH_CAMPUS", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 250, "walk_time_min": 3, "wayfinding_note": "Exit Gate 2 along Benito Juarez Marg for DU South Campus colleges", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "154",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "WHEELCHAIR", "title": "Baggage Trolleys & Wheelchair", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE", "is_accessible": true },
+        { "category": "WATER", "title": "Drinking Water", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_154_CAFE", "name": "Airport Concourse Cafes", "venue_type": "CAFE", "zone": "UNPAID", "level": "Concourse", "summary": "Coffee and travel snacks before Terminal 3 escalators" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_IGI_T3", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": null, "walk_distance_m": 50, "walk_time_min": 2, "wayfinding_note": "Follow Terminal 3 signs straight up to Arrivals & Departures plaza", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "191",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_IGI_T1", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 3", "walk_distance_m": 300, "walk_time_min": 4, "wayfinding_note": "Exit Gate 3 for Terminal 1 Domestic Departures walkway / shuttle", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "59",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_59_CONCOURSE", "name": "Hauz Khas Concourse Quick Bites", "venue_type": "QUICK_BITES", "zone": "UNPAID", "level": "Concourse", "summary": "Snack kiosks and coffee counters at the Yellow-Magenta interchange" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_IIT_DELHI", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 4", "walk_distance_m": 1300, "walk_time_min": 16, "wayfinding_note": "Exit Gate 4 along Outer Ring Road for IIT Delhi Main Gate", "is_primary_station": false, "display_order": 1 },
+        { "landmark_id": "LM_HAUZ_KHAS_VILLAGE", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 1600, "walk_time_min": 20, "wayfinding_note": "Take an auto/e-rickshaw from Gate 2 to Hauz Khas Village", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "131",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_KALKAJI_MANDIR", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 160, "walk_time_min": 2, "wayfinding_note": "Exit Gate 2 directly facing the Kalkaji Mandir entrance road", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_LOTUS_TEMPLE", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 4", "walk_distance_m": 450, "walk_time_min": 6, "wayfinding_note": "Walk north from Gate 4 toward Lotus Temple visitor gate", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "127",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_LAJPAT_CENTRAL_MKT", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 5", "walk_distance_m": 400, "walk_time_min": 5, "wayfinding_note": "Exit Gate 5 and walk east along Feroze Gandhi Marg into Central Market", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "81",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_81_KIOSKS", "name": "Interchange Snack Kiosks", "venue_type": "QUICK_BITES", "zone": "UNPAID", "level": "Concourse", "summary": "Quick snacks and drinks serving Blue-Magenta interchange commuters" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_GIP_MALL", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 1000, "walk_time_min": 13, "wayfinding_note": "Short auto/e-rickshaw ride from Gate 1 to GIP Mall", "is_primary_station": false, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "108",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_108_UNITY", "name": "Unity One Janakpuri Food Court", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Adjacent Mall", "nearest_gate_code": "Gate No. 3", "summary": "Food court and restaurants adjacent to the Blue-Magenta interchange" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_UNITY_ONE_JANAKPURI", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 3", "walk_distance_m": 100, "walk_time_min": 2, "wayfinding_note": "Exit Gate 3 straight into Unity One Mall Janakpuri", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_JANAKPURI_DC", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 250, "walk_time_min": 4, "wayfinding_note": "Walk east from Gate 2 into District Centre office towers", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "92",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_NSD_MANDI_HOUSE", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 240, "walk_time_min": 3, "wayfinding_note": "Walk north from Mandi House roundabout toward NSD & Shri Ram Centre", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "52",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "WATER", "title": "Drinking Water", "availability_status": "AVAILABLE", "zone": "PAID", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_INDIA_GATE", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 1600, "walk_time_min": 20, "wayfinding_note": "Exit Gate 1 onto Kartavya Path; walk east or take an auto to India Gate", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_NIRMAN_BHAWAN", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 450, "walk_time_min": 6, "wayfinding_note": "Exit Gate 2 south toward central ministry buildings", "is_primary_station": false, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "57",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" },
+        { "category": "WHEELCHAIR", "title": "Wheelchair Assistance", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE", "is_accessible": true }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_AIIMS_DELHI", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 60, "walk_time_min": 1, "wayfinding_note": "Subway under Aurobindo Marg connects directly to AIIMS hospital campus", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_SAFDARJUNG_HOSPITAL", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 4", "walk_distance_m": 180, "walk_time_min": 3, "wayfinding_note": "Exit Gate 4 directly opposite Safdarjung Hospital main gate", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "44",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_DU_NORTH_CAMPUS", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 4", "walk_distance_m": 400, "walk_time_min": 5, "wayfinding_note": "Exit Gate 4 for e-rickshaws or walk down Chhatra Marg into DU North Campus", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "47",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_CHANDNI_CHOWK", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 150, "walk_time_min": 2, "wayfinding_note": "Exit Gate 1 directly into Chandni Chowk main street", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_OLD_DELHI_RAILWAY", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 3", "walk_distance_m": 550, "walk_time_min": 7, "wayfinding_note": "Exit Gate 3 north toward Delhi Junction (Old Delhi Railway Station)", "is_primary_station": true, "display_order": 2 },
+        { "landmark_id": "LM_RED_FORT", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 1200, "walk_time_min": 15, "wayfinding_note": "Walk east or take a cycle rickshaw down Chandni Chowk to Red Fort", "is_primary_station": false, "display_order": 3 }
+      ]
+    },
+    {
+      "station_id": "56",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_56_DILLI_HAAT", "name": "Dilli Haat Regional Food Stalls", "venue_type": "FOOD_COURT", "zone": "UNKNOWN", "level": "Adjacent Market", "nearest_gate_code": "Gate No. 5", "summary": "Iconic open-air regional Indian state food stalls inside Dilli Haat (ticketed entry)" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_DILLI_HAAT_INA", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": "Gate No. 5", "walk_distance_m": 40, "walk_time_min": 1, "wayfinding_note": "Exit Gate 5 directly beside Dilli Haat INA ticket counter", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_INA_MARKET", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 150, "walk_time_min": 2, "wayfinding_note": "Exit Gate 2 straight into INA Market", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "130",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" }
+      ],
+      "food_retail": [
+        { "venue_id": "FR_130_EPICURIA", "name": "Epicuria Food Mall", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Lower Concourse", "nearest_gate_code": "Gate No. 1", "summary": "Major station-integrated dining mall with restaurants, cafes and food court" }
+      ],
+      "landmark_links": [
+        { "landmark_id": "LM_EPICURIA_NEHRU_PLACE", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 20, "walk_time_min": 1, "wayfinding_note": "Built directly beneath Nehru Place metro station concourse", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_NEHRU_PLACE_MARKET", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 180, "walk_time_min": 3, "wayfinding_note": "Exit Gate 2 into Nehru Place IT & electronics market plaza", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "205",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_SAROJINI_NAGAR_MKT", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 180, "walk_time_min": 3, "wayfinding_note": "Exit Gate 1 straight onto Sarojini Nagar Market entry road", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "91",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_BHARAT_MANDAPAM", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 250, "walk_time_min": 4, "wayfinding_note": "Formerly Pragati Maidan; short walk to Bharat Mandapam exhibition gates", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_SUPREME_COURT", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 320, "walk_time_min": 4, "wayfinding_note": "Walk west along Bhagwan Das Road to Supreme Court of India", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "223",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_NIZAMUDDIN_RAILWAY", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 220, "walk_time_min": 3, "wayfinding_note": "Exit Gate 2 toward Hazrat Nizamuddin Railway Station (Sarai Kale Khan side)", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_SARAI_KALE_KHAN_ISBT", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 350, "walk_time_min": 5, "wayfinding_note": "Walk east from Gate 1 to Sarai Kale Khan ISBT bus terminal", "is_primary_station": true, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "53",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_NIRMAN_BHAWAN", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 150, "walk_time_min": 2, "wayfinding_note": "Formerly Udyog Bhawan; exits serve central government ministry offices", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "18",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": []
+    },
+    {
+      "station_id": "124",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_KHAN_MARKET", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 4", "walk_distance_m": 320, "walk_time_min": 4, "wayfinding_note": "Exit Gate 4 along Subramaniam Bharti Marg into Khan Market", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "96",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_KAROL_BAGH_MARKET", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 4", "walk_distance_m": 250, "walk_time_min": 4, "wayfinding_note": "Exit Gate 4 onto Ajmal Khan Road market stretch", "is_primary_station": true, "display_order": 1 }
+      ]
+    },
+    {
+      "station_id": "159",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" }
+      ],
+      "food_retail": [],
+      "landmark_links": [
+        { "landmark_id": "LM_JAMA_MASJID", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 3", "walk_distance_m": 400, "walk_time_min": 5, "wayfinding_note": "Exit Gate 3 straight up toward Jama Masjid steps", "is_primary_station": true, "display_order": 1 },
+        { "landmark_id": "LM_RED_FORT", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 4", "walk_distance_m": 650, "walk_time_min": 8, "wayfinding_note": "Exit Gate 4 and walk east along Netaji Subhash Marg to Red Fort", "is_primary_station": false, "display_order": 2 }
+      ]
+    },
+    {
+      "station_id": "68",
+      "facilities": [
+        { "category": "LIFT", "title": "Lift / Elevator", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI", "is_accessible": true },
+        { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
+        { "category": "SKYWALK_TRAVELATOR", "title": "Rapid Metro Interchange Bridge", "availability_status": "AVAILABLE", "zone": "EXTERNAL", "level": "CONCOURSE", "details": "Covered interchange walkway linking Yellow Line Sikanderpur to Rapid Metro Gurugram" }
+      ],
+      "food_retail": [],
+      "landmark_links": []
+    }
+  ]
+}

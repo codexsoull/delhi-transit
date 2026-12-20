@@ -21,8 +21,15 @@ REQUIRED_TABLES_V1_2: tuple[str, ...] = REQUIRED_TABLES_V1_1 + (
     "station_platforms",
 )
 
-REQUIRED_TABLES: tuple[str, ...] = REQUIRED_TABLES_V1_2 + (
+REQUIRED_TABLES_V1_3: tuple[str, ...] = REQUIRED_TABLES_V1_2 + (
     "station_amenities",
+)
+
+REQUIRED_TABLES: tuple[str, ...] = REQUIRED_TABLES_V1_3 + (
+    "station_food_retail",
+    "linked_landmarks",
+    "station_landmark_links",
+    "landmark_search_fts",
 )
 
 REQUIRED_INDEXES_V1_0: tuple[str, ...] = (
@@ -41,8 +48,15 @@ REQUIRED_INDEXES_V1_2: tuple[str, ...] = REQUIRED_INDEXES_V1_1 + (
     "idx_station_platforms_station_line",
 )
 
-REQUIRED_INDEXES: tuple[str, ...] = REQUIRED_INDEXES_V1_2 + (
+REQUIRED_INDEXES_V1_3: tuple[str, ...] = REQUIRED_INDEXES_V1_2 + (
     "idx_station_aliases_station",
+)
+
+REQUIRED_INDEXES: tuple[str, ...] = REQUIRED_INDEXES_V1_3 + (
+    "idx_station_facilities_station_cat",
+    "idx_station_food_retail_station_type",
+    "idx_station_landmark_links_station_order",
+    "idx_station_landmark_links_landmark_primary",
 )
 
 REQUIRED_META_KEYS: tuple[str, ...] = (
@@ -131,7 +145,29 @@ CREATE TABLE station_gates (
 );
 
 CREATE TABLE station_facilities (
-  station_id TEXT PRIMARY KEY NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
+  facility_id TEXT PRIMARY KEY NOT NULL,
+  station_id TEXT NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
+  category TEXT NOT NULL CHECK (category IN (
+    'LIFT', 'ESCALATOR', 'ATM', 'WASHROOM', 'PARKING', 'WATER',
+    'LOCKER', 'FIRST_AID', 'FEEDING_ROOM', 'WHEELCHAIR',
+    'EV_CHARGING', 'SKYWALK_TRAVELATOR'
+  )),
+  title TEXT NOT NULL,
+  availability_status TEXT NOT NULL DEFAULT 'AVAILABLE' CHECK (availability_status IN (
+    'AVAILABLE', 'LIMITED', 'UNAVAILABLE', 'UNKNOWN'
+  )),
+  zone TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (zone IN (
+    'PAID', 'UNPAID', 'BOTH', 'EXTERNAL', 'UNKNOWN'
+  )),
+  level TEXT CHECK (level IS NULL OR level IN ('STREET', 'CONCOURSE', 'PLATFORM', 'MULTI')),
+  nearest_gate_code TEXT,
+  quantity INTEGER,
+  is_accessible INTEGER CHECK (is_accessible IS NULL OR is_accessible IN (0, 1)),
+  details TEXT,
+  metadata_json TEXT,
+  verification_level TEXT NOT NULL DEFAULT 'DMRC_OFFICIAL' CHECK (verification_level IN (
+    'VERIFIED', 'DMRC_OFFICIAL', 'OSM_DERIVED', 'COMMUNITY'
+  )),
   has_parking INTEGER CHECK (has_parking IS NULL OR has_parking IN (0, 1)),
   parking_details TEXT,
   raw_attributes_json TEXT
@@ -173,6 +209,68 @@ CREATE TABLE station_amenities (
   last_verified_date TEXT
 );
 
+CREATE TABLE station_food_retail (
+  venue_id TEXT PRIMARY KEY NOT NULL,
+  station_id TEXT NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
+  name TEXT NOT NULL,
+  venue_type TEXT NOT NULL CHECK (venue_type IN (
+    'FOOD_COURT', 'CAFE', 'QUICK_BITES', 'KIOSK',
+    'CONVENIENCE', 'PHARMACY', 'RETAIL'
+  )),
+  zone TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (zone IN ('PAID', 'UNPAID', 'BOTH', 'UNKNOWN')),
+  level TEXT,
+  nearest_gate_code TEXT,
+  summary TEXT,
+  opening_hours TEXT,
+  verification_level TEXT NOT NULL DEFAULT 'VERIFIED' CHECK (verification_level IN (
+    'VERIFIED', 'DMRC_OFFICIAL', 'OSM_DERIVED', 'COMMUNITY'
+  )),
+  updated_at TEXT
+);
+
+CREATE TABLE linked_landmarks (
+  landmark_id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  aliases_text TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL CHECK (category IN (
+    'MALL', 'MARKET', 'HOSPITAL', 'COLLEGE', 'OFFICE_HUB', 'MONUMENT',
+    'RAILWAY', 'AIRPORT', 'BUS_TERMINAL', 'STADIUM', 'GOVERNMENT',
+    'PARK', 'RELIGIOUS', 'HOTEL_HUB'
+  )),
+  locality TEXT,
+  lat REAL,
+  lng REAL,
+  popularity_score INTEGER NOT NULL DEFAULT 50 CHECK (popularity_score BETWEEN 1 AND 100),
+  external_maps_query TEXT,
+  verification_level TEXT NOT NULL DEFAULT 'VERIFIED' CHECK (verification_level IN (
+    'VERIFIED', 'DMRC_OFFICIAL', 'OSM_DERIVED', 'COMMUNITY'
+  ))
+);
+
+CREATE TABLE station_landmark_links (
+  station_id TEXT NOT NULL REFERENCES stations(station_id) ON DELETE RESTRICT,
+  landmark_id TEXT NOT NULL REFERENCES linked_landmarks(landmark_id) ON DELETE RESTRICT,
+  link_type TEXT NOT NULL CHECK (link_type IN (
+    'DIRECT_CONCOURSE', 'SKYWALK', 'BASEMENT_LINK', 'SHORT_WALK', 'LAST_MILE'
+  )),
+  recommended_gate_code TEXT,
+  walk_distance_m INTEGER,
+  walk_time_min INTEGER,
+  wayfinding_note TEXT,
+  is_primary_station INTEGER NOT NULL DEFAULT 0 CHECK (is_primary_station IN (0, 1)),
+  display_order INTEGER NOT NULL DEFAULT 100,
+  PRIMARY KEY (station_id, landmark_id)
+);
+
+CREATE VIRTUAL TABLE landmark_search_fts USING fts5(
+  landmark_id UNINDEXED,
+  name,
+  aliases_text,
+  locality,
+  category,
+  tokenize='unicode61 remove_diacritics 2'
+);
+
 CREATE INDEX idx_stations_normalized_name
   ON stations (normalized_name);
 
@@ -196,4 +294,16 @@ CREATE INDEX idx_station_timings_station
 
 CREATE INDEX idx_station_platforms_station_line
   ON station_platforms (station_id, line_id);
+
+CREATE INDEX idx_station_facilities_station_cat
+  ON station_facilities (station_id, category);
+
+CREATE INDEX idx_station_food_retail_station_type
+  ON station_food_retail (station_id, venue_type);
+
+CREATE INDEX idx_station_landmark_links_station_order
+  ON station_landmark_links (station_id, display_order);
+
+CREATE INDEX idx_station_landmark_links_landmark_primary
+  ON station_landmark_links (landmark_id, is_primary_station DESC, walk_distance_m ASC);
 """

@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-SNAPSHOT_SCHEMA_VERSION = "1.4.0"
-SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0")
+SNAPSHOT_SCHEMA_VERSION = "1.5.0"
+SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0")
 
 SnapshotIssueSeverity = Literal["error", "warning"]
 
@@ -100,6 +100,76 @@ class SnapshotAmenityRecord:
     area_access: str = "unknown"
     source_attribution: str = "OpenStreetMap contributors (ODbL)"
     last_verified_date: str | None = None
+
+
+@dataclass(frozen=True)
+class SnapshotFacilityItemRecord:
+    """Normalized multi-category station facility item for SQLite schema 1.5.0."""
+
+    facility_id: str
+    station_id: str
+    category: str
+    title: str
+    availability_status: str = "AVAILABLE"
+    zone: str = "UNKNOWN"
+    level: str | None = None
+    nearest_gate_code: str | None = None
+    quantity: int | None = None
+    is_accessible: bool | None = None
+    details: str | None = None
+    metadata_json: str | None = None
+    verification_level: str = "DMRC_OFFICIAL"
+    has_parking: bool | None = None
+    parking_details: str | None = None
+    raw_attributes_json: str | None = None
+
+
+@dataclass(frozen=True)
+class SnapshotFoodRetailRecord:
+    """Station food-court, cafe, convenience & retail venue for SQLite schema 1.5.0."""
+
+    venue_id: str
+    station_id: str
+    name: str
+    venue_type: str
+    zone: str = "UNKNOWN"
+    level: str | None = None
+    nearest_gate_code: str | None = None
+    summary: str | None = None
+    opening_hours: str | None = None
+    verification_level: str = "VERIFIED"
+    updated_at: str | None = None
+
+
+@dataclass(frozen=True)
+class SnapshotLandmarkRecord:
+    """Canonical linked mall/landmark record for SQLite schema 1.5.0 & FTS5 search."""
+
+    landmark_id: str
+    name: str
+    aliases_text: str = ""
+    category: str = "MALL"
+    locality: str | None = None
+    lat: float | None = None
+    lng: float | None = None
+    popularity_score: int = 50
+    external_maps_query: str | None = None
+    verification_level: str = "VERIFIED"
+
+
+@dataclass(frozen=True)
+class SnapshotStationLandmarkLinkRecord:
+    """Many-to-many link connecting a station to a mall or landmark (schema 1.5.0)."""
+
+    station_id: str
+    landmark_id: str
+    link_type: str = "SHORT_WALK"
+    recommended_gate_code: str | None = None
+    walk_distance_m: int | None = None
+    walk_time_min: int | None = None
+    wayfinding_note: str | None = None
+    is_primary_station: bool = False
+    display_order: int = 100
 
 
 @dataclass(frozen=True)

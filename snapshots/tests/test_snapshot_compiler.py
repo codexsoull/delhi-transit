@@ -23,9 +23,13 @@ from snapshots.models import (
     SnapshotAliasRecord,
     SnapshotAmenityRecord,
     SnapshotBuildError,
+    SnapshotFacilityItemRecord,
     SnapshotFacilityRecord,
+    SnapshotFoodRetailRecord,
     SnapshotGateRecord,
+    SnapshotLandmarkRecord,
     SnapshotPlatformRecord,
+    SnapshotStationLandmarkLinkRecord,
     SnapshotTimingRecord,
 )
 from snapshots.verifier import verify_sqlite_snapshot
@@ -405,6 +409,142 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
                 self.tmp_dir / "bad_amenities_fk.sqlite",
                 station_amenities=bad_amenities,
             )
+
+    def test_schema_v1_5_hub_tables_fts5_and_osm_zone_gate(self) -> None:
+        graph = _make_synthetic_graph()
+        station_ids = sorted(graph.station_nodes.keys())
+        stn_a = station_ids[0]
+
+        sqlite_path = self.tmp_dir / "v1_5_hub.sqlite"
+        manifest_path = self.tmp_dir / "v1_5_hub.manifest.json"
+        fac_items = (
+            SnapshotFacilityItemRecord(
+                facility_id=f"CUR__{stn_a}__LIFT",
+                station_id=stn_a,
+                category="LIFT",
+                title="Lift / Elevator",
+                availability_status="AVAILABLE",
+                zone="BOTH",
+                level="MULTI",
+                is_accessible=True,
+                verification_level="VERIFIED",
+            ),
+            SnapshotFacilityItemRecord(
+                facility_id=f"OSM__{stn_a}__ATM",
+                station_id=stn_a,
+                category="ATM",
+                title="ATMs",
+                availability_status="AVAILABLE",
+                zone="UNKNOWN",
+                verification_level="OSM_DERIVED",
+            ),
+        )
+        food_items = (
+            SnapshotFoodRetailRecord(
+                venue_id="FR_SYNTH_1",
+                station_id=stn_a,
+                name="Synth Food Court",
+                venue_type="FOOD_COURT",
+                zone="UNPAID",
+                verification_level="VERIFIED",
+            ),
+        )
+        landmarks = (
+            SnapshotLandmarkRecord(
+                landmark_id="LM_SYNTH_MALL",
+                name="Synth Pacific Plaza",
+                aliases_text="Pacific Plaza Mall",
+                category="MALL",
+                locality="Central",
+                lat=28.61,
+                lng=77.21,
+                popularity_score=90,
+                verification_level="VERIFIED",
+            ),
+        )
+        links = (
+            SnapshotStationLandmarkLinkRecord(
+                station_id=stn_a,
+                landmark_id="LM_SYNTH_MALL",
+                link_type="DIRECT_CONCOURSE",
+                recommended_gate_code="Gate No. 1",
+                walk_distance_m=30,
+                walk_time_min=1,
+                is_primary_station=True,
+                display_order=1,
+            ),
+        )
+        manifest = compile_sqlite_snapshot(
+            graph,
+            sqlite_path,
+            output_manifest_path=manifest_path,
+            station_facility_items=fac_items,
+            station_food_retail=food_items,
+            linked_landmarks=landmarks,
+            station_landmark_links=links,
+        )
+        self.assertEqual(manifest.schema_version, "1.5.0")
+        self.assertEqual(manifest.table_counts["station_facilities"], 2)
+        self.assertEqual(manifest.table_counts["station_food_retail"], 1)
+        self.assertEqual(manifest.table_counts["linked_landmarks"], 1)
+        self.assertEqual(manifest.table_counts["station_landmark_links"], 1)
+        self.assertEqual(manifest.table_counts["landmark_search_fts"], 1)
+
+        report = verify_sqlite_snapshot(sqlite_path, manifest_path)
+        self.assertTrue(report.is_valid, [e.message for e in report.errors])
+
+        conn = sqlite3.connect(f"{sqlite_path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            hits = conn.execute(
+                """
+                SELECT lm.name, lk.station_id, lk.recommended_gate_code
+                FROM landmark_search_fts f
+                JOIN linked_landmarks lm ON lm.landmark_id = f.landmark_id
+                JOIN station_landmark_links lk ON lk.landmark_id = lm.landmark_id
+                WHERE landmark_search_fts MATCH 'pacific*';
+                """
+            ).fetchall()
+            self.assertEqual(hits, [("Synth Pacific Plaza", stn_a, "Gate No. 1")])
+        finally:
+            conn.close()
+
+        # Verifier must reject OSM_DERIVED rows carrying a guessed PAID zone
+        bad_db = self.tmp_dir / "v1_5_bad_osm_zone.sqlite"
+        compile_sqlite_snapshot(
+            graph,
+            bad_db,
+            station_facility_items=(
+                SnapshotFacilityItemRecord(
+                    facility_id="OSM_BAD",
+                    station_id=stn_a,
+                    category="ATM",
+                    title="ATMs",
+                    zone="PAID",
+                    verification_level="OSM_DERIVED",
+                ),
+            ),
+        )
+        bad_report = verify_sqlite_snapshot(bad_db)
+        self.assertFalse(bad_report.is_valid)
+        self.assertTrue(any(e.code == "INVALID_OSM_ZONE" for e in bad_report.errors))
+
+        # If local v1.2.0 release snapshot exists, verify FTS5 landmarks and 275 stations
+        local_v12 = Path("etl/reports/releases/v1.2.0/delhi_transit_v1.2.0.sqlite")
+        if local_v12.is_file():
+            lrep = verify_sqlite_snapshot(local_v12)
+            self.assertTrue(lrep.is_valid, [e.message for e in lrep.errors])
+            self.assertEqual(lrep.table_counts["stations"], 275)
+            lconn = sqlite3.connect(f"{local_v12.resolve().as_uri()}?mode=ro", uri=True)
+            try:
+                for q in ("Pacific Mall", "CyberHub", "Select Citywalk", "AIIMS", "Yashobhoomi"):
+                    match_q = " ".join(f"{tok}*" for tok in q.split())
+                    res = lconn.execute(
+                        "SELECT landmark_id, name FROM landmark_search_fts WHERE landmark_search_fts MATCH ?;",
+                        (match_q,),
+                    ).fetchall()
+                    self.assertGreater(len(res), 0, f"Expected FTS5 match for {q}")
+            finally:
+                lconn.close()
 
 
 if __name__ == "__main__":

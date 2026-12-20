@@ -3,7 +3,7 @@
     "name": "Delhi Transit",
     "slug": "delhi-transit",
     "scheme": "delhi-transit",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "assetBundlePatterns": [
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "com.delhitransit.app",
-      "versionCode": 3,
+      "versionCode": 4,
       "adaptiveIcon": {
         "backgroundColor": "#121213",
         "foregroundImage": "./assets/android-icon-foreground.png",

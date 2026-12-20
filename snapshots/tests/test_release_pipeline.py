@@ -144,7 +144,8 @@ class TestSnapshotReleasePipeline(unittest.TestCase):
             "https://releases.example.org/delhi-transit/v0.1.0-synth.1/delhi_transit_v0.1.0-synth.1.sqlite",
         )
         self.assertEqual(summary["table_counts"]["station_gates"], 1)
-        self.assertEqual(summary["table_counts"]["station_facilities"], 1)
+        # Schema 1.5.0 maps legacy parking + toilet="1" into PARKING & WASHROOM rows.
+        self.assertEqual(summary["table_counts"]["station_facilities"], 2)
         self.assertEqual(summary["table_counts"]["station_aliases"], 1)
         self.assertEqual(summary["table_counts"]["station_platforms"], 1)
 

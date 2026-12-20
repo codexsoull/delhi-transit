@@ -6,8 +6,8 @@
  * can run directly in Node.js without native binaries.
  */
 
-export const SNAPSHOT_SCHEMA_VERSION = '1.4.0' as const;
-export const SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0'] as const;
+export const SNAPSHOT_SCHEMA_VERSION = '1.5.0' as const;
+export const SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0'] as const;
 
 export function isSupportedSnapshotSchemaVersion(version: string): boolean {
   return (SUPPORTED_SNAPSHOT_SCHEMA_VERSIONS as readonly string[]).includes(version);
@@ -192,6 +192,128 @@ export interface StationAmenityRecord {
   readonly lastVerifiedDate: string | null;
 }
 
+export type FacilityCategory =
+  | 'LIFT'
+  | 'ESCALATOR'
+  | 'ATM'
+  | 'WASHROOM'
+  | 'PARKING'
+  | 'WATER'
+  | 'LOCKER'
+  | 'FIRST_AID'
+  | 'FEEDING_ROOM'
+  | 'WHEELCHAIR'
+  | 'EV_CHARGING'
+  | 'SKYWALK_TRAVELATOR';
+
+export type FacilityAvailabilityStatus =
+  | 'AVAILABLE'
+  | 'LIMITED'
+  | 'UNAVAILABLE'
+  | 'UNKNOWN';
+
+export type FacilityZone = 'PAID' | 'UNPAID' | 'BOTH' | 'EXTERNAL' | 'UNKNOWN';
+
+export type FacilityLevel = 'STREET' | 'CONCOURSE' | 'PLATFORM' | 'MULTI';
+
+export type VerificationLevel =
+  | 'VERIFIED'
+  | 'DMRC_OFFICIAL'
+  | 'OSM_DERIVED'
+  | 'COMMUNITY';
+
+export interface StationFacilityItem {
+  readonly facilityId: string;
+  readonly stationId: string;
+  readonly category: FacilityCategory;
+  readonly title: string;
+  readonly availabilityStatus: FacilityAvailabilityStatus;
+  readonly zone: FacilityZone;
+  readonly level: FacilityLevel | null;
+  readonly nearestGateCode: string | null;
+  readonly quantity: number | null;
+  readonly isAccessible: boolean | null;
+  readonly details: string | null;
+  readonly metadataJson: string | null;
+  readonly verificationLevel: VerificationLevel;
+}
+
+export type FoodRetailVenueType =
+  | 'FOOD_COURT'
+  | 'CAFE'
+  | 'QUICK_BITES'
+  | 'KIOSK'
+  | 'CONVENIENCE'
+  | 'PHARMACY'
+  | 'RETAIL';
+
+export type FoodRetailZone = 'PAID' | 'UNPAID' | 'BOTH' | 'UNKNOWN';
+
+export interface StationFoodRetailItem {
+  readonly venueId: string;
+  readonly stationId: string;
+  readonly name: string;
+  readonly venueType: FoodRetailVenueType;
+  readonly zone: FoodRetailZone;
+  readonly level: string | null;
+  readonly nearestGateCode: string | null;
+  readonly summary: string | null;
+  readonly openingHours: string | null;
+  readonly verificationLevel: VerificationLevel;
+  readonly updatedAt: string | null;
+}
+
+export type LandmarkCategory =
+  | 'MALL'
+  | 'MARKET'
+  | 'HOSPITAL'
+  | 'COLLEGE'
+  | 'OFFICE_HUB'
+  | 'MONUMENT'
+  | 'RAILWAY'
+  | 'AIRPORT'
+  | 'BUS_TERMINAL'
+  | 'STADIUM'
+  | 'GOVERNMENT'
+  | 'PARK'
+  | 'RELIGIOUS'
+  | 'HOTEL_HUB';
+
+export type LandmarkLinkType =
+  | 'DIRECT_CONCOURSE'
+  | 'SKYWALK'
+  | 'BASEMENT_LINK'
+  | 'SHORT_WALK'
+  | 'LAST_MILE';
+
+export interface StationLandmarkLinkItem {
+  readonly stationId: string;
+  readonly landmarkId: string;
+  readonly name: string;
+  readonly aliasesText: string;
+  readonly category: LandmarkCategory;
+  readonly locality: string | null;
+  readonly lat: number | null;
+  readonly lng: number | null;
+  readonly popularityScore: number;
+  readonly externalMapsQuery: string | null;
+  readonly verificationLevel: VerificationLevel;
+  readonly linkType: LandmarkLinkType;
+  readonly recommendedGateCode: string | null;
+  readonly walkDistanceM: number | null;
+  readonly walkTimeMin: number | null;
+  readonly wayfindingNote: string | null;
+  readonly isPrimaryStation: boolean;
+  readonly displayOrder: number;
+}
+
+export interface StationHubData {
+  readonly stationId: string;
+  readonly facilities: readonly StationFacilityItem[];
+  readonly foodRetail: readonly StationFoodRetailItem[];
+  readonly linkedSpots: readonly StationLandmarkLinkItem[];
+}
+
 export interface StationDetailsRecord {
   readonly station: OfflineStationRecord;
   readonly boardingNodes: readonly BoardingNodeRecord[];
@@ -238,6 +360,7 @@ export interface TransitRepository {
   listAllStationPlatforms(): Promise<StationPlatformRecord[]>;
   getStationAmenities(stationId: string): Promise<StationAmenityRecord | null>;
   listAllStationAmenities(): Promise<StationAmenityRecord[]>;
+  getStationHubData(stationId: string): Promise<StationHubData>;
   getStationDetails(stationId: string): Promise<StationDetailsRecord | null>;
   loadGraphSnapshot(): Promise<OfflineTransitGraph>;
   getFareRules(): Promise<FareRuleRecord[]>;
