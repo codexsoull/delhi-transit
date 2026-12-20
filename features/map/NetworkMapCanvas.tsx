@@ -13,6 +13,7 @@ import {
   Layer,
   Map as MapLibreMap,
   type CameraRef,
+  type LayerProps,
   type PressEventWithFeatures,
   type StyleSpecification,
   type ViewStateChangeEvent,
@@ -28,23 +29,37 @@ import { useFeedback } from '@/hooks/useFeedback';
 import { useTheme } from '@/hooks/useTheme';
 import type { GeoCoordinates } from '@/services/location/nearbyStations';
 import {
+  buildCorridorLayerSpecs,
   buildCorridorLinesGeoJson,
   buildOfflineFallbackStyle,
+  buildStationLayerSpecs,
   buildStationsGeoJson,
   buildUserLocationGeoJson,
+  buildUserLocationLayerSpecs,
   DELHI_NCR_CENTER,
   getBasemapStyleUrl,
   MAP_DEFAULT_ZOOM,
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
   MAP_RECENTER_GPS_ZOOM,
+  YOU_ARE_HERE_BLUE,
+  type MapLibreLayerSpec,
 } from '@/services/map/metroGeoJson';
 import { formatMetroLineShortLabel } from '@/services/stations/textFormatters';
 import type { OfflineTransitGraph } from '@/services/storage/types';
 import { impactLight, selectionTick } from '@/utils/haptics';
 
-const YOU_ARE_HERE_BLUE = '#3B82F6';
 const ZOOM_BUTTON_STEP = 1.2;
+const STATION_HITBOX = { top: 24, right: 24, bottom: 24, left: 24 } as const;
+
+function renderLayerFromSpec(spec: MapLibreLayerSpec) {
+  return (
+    <Layer
+      key={spec.id}
+      {...(spec as unknown as LayerProps)}
+    />
+  );
+}
 
 const ORDERED_LEGEND_IDS = [
   'red',
@@ -99,7 +114,6 @@ export function NetworkMapCanvas({
 }: NetworkMapCanvasProps) {
   const { theme } = useTheme();
   const { openFeedback } = useFeedback();
-  const isDark = theme.mode === 'dark';
   const cameraRef = useRef<CameraRef>(null);
 
   const [legendOpen, setLegendOpen] = useState(false);
@@ -283,13 +297,18 @@ export function NetworkMapCanvas({
     ? primaryFormerByStation?.get(selectedStation.stationId) ?? null
     : null;
 
-  const haloColor = isDark ? '#0E0E11' : '#FFFFFF';
-  const labelTextColor = isDark ? '#F4F4F5' : '#111114';
-  const labelMutedColor = isDark ? '#E4E4E7' : '#27272A';
-  const rapidCasingColor = isDark ? '#0E0E11' : '#FFFFFF';
-  const ringContrastColor = isDark ? '#F4F4F5' : '#111114';
-  const dotInnerFill = isDark ? '#18181D' : '#FFFFFF';
-  const accentColor = theme.colors.brandAccent;
+  const corridorLayerSpecs = useMemo(
+    () => buildCorridorLayerSpecs(theme.mode),
+    [theme.mode],
+  );
+  const stationLayerSpecs = useMemo(
+    () => buildStationLayerSpecs(theme.mode, theme.colors.brandAccent),
+    [theme.mode, theme.colors.brandAccent],
+  );
+  const userLocationLayerSpecs = useMemo(
+    () => buildUserLocationLayerSpecs(),
+    [],
+  );
 
   const controlsBottom = selectedStation
     ? bottomDockOffset + 196
@@ -329,284 +348,22 @@ export function NetworkMapCanvas({
 
         {/* Corridors + Walk Connectors */}
         <GeoJSONSource id="metro-corridors" data={corridorsGeoJson}>
-          {/* 1. Walk Connectors (dashed grey) */}
-          <Layer
-            id="metro-walk-connectors"
-            type="line"
-            filter={['==', ['get', 'isWalkConnector'], true]}
-            layout={{
-              'line-cap': 'round',
-              'line-join': 'round',
-            }}
-            paint={{
-              'line-color': '#94A3B8',
-              'line-width': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                10,
-                1.8,
-                15,
-                3.2,
-              ],
-              'line-dasharray': [2, 2],
-              'line-opacity': ['case', ['get', 'isDimmed'], 0.25, 0.9],
-            }}
-          />
-
-          {/* 2. Rapid Metro outer casing for unmistakable separation from Blue/Aqua */}
-          <Layer
-            id="metro-rapid-casing"
-            type="line"
-            filter={['==', ['get', 'isRapidMetro'], true]}
-            layout={{
-              'line-cap': 'round',
-              'line-join': 'round',
-            }}
-            paint={{
-              'line-color': rapidCasingColor,
-              'line-width': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                10,
-                5.0,
-                15,
-                9.0,
-              ],
-              'line-opacity': ['case', ['get', 'isDimmed'], 0.16, 0.95],
-            }}
-          />
-
-          {/* 3. Solid Metro Tracks */}
-          <Layer
-            id="metro-tracks"
-            type="line"
-            filter={['!=', ['get', 'isWalkConnector'], true]}
-            layout={{
-              'line-cap': 'round',
-              'line-join': 'round',
-            }}
-            paint={{
-              'line-color': ['get', 'color'],
-              'line-width': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                10,
-                2.5,
-                15,
-                5.5,
-              ],
-              'line-opacity': ['case', ['get', 'isDimmed'], 0.22, 1.0],
-            }}
-          />
+          {corridorLayerSpecs.map(renderLayerFromSpec)}
         </GeoJSONSource>
 
-        {/* Stations + Labels */}
+        {/* Stations + Labels (explicitly chained above metro-tracks) */}
         <GeoJSONSource
           id="metro-stations"
           data={stationsGeoJson}
+          hitbox={STATION_HITBOX}
           onPress={handleStationPress}
         >
-          {/* 4. Regular Station Dots */}
-          <Layer
-            id="metro-stations-regular"
-            type="circle"
-            filter={['!', ['get', 'isInterchange']]}
-            paint={{
-              'circle-radius': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                10,
-                2.6,
-                13,
-                4.2,
-                15,
-                5.5,
-              ],
-              'circle-color': dotInnerFill,
-              'circle-stroke-color': ['get', 'primaryColor'],
-              'circle-stroke-width': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                10,
-                1.5,
-                15,
-                2.4,
-              ],
-              'circle-opacity': ['case', ['get', 'isDimmed'], 0.22, 1.0],
-              'circle-stroke-opacity': ['case', ['get', 'isDimmed'], 0.22, 1.0],
-            }}
-          />
-
-          {/* 5a. Concentric Double-Ring Interchange Outer Halo */}
-          <Layer
-            id="metro-interchanges-outer"
-            type="circle"
-            filter={['==', ['get', 'isInterchange'], true]}
-            paint={{
-              'circle-radius': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                10,
-                5.5,
-                13,
-                7.5,
-                15,
-                9.5,
-              ],
-              'circle-color': ringContrastColor,
-              'circle-stroke-color': haloColor,
-              'circle-stroke-width': 1.6,
-              'circle-opacity': ['case', ['get', 'isDimmed'], 0.25, 1.0],
-              'circle-stroke-opacity': ['case', ['get', 'isDimmed'], 0.25, 1.0],
-            }}
-          />
-
-          {/* 5b. Concentric Double-Ring Interchange Inner Core */}
-          <Layer
-            id="metro-interchanges-inner"
-            type="circle"
-            filter={['==', ['get', 'isInterchange'], true]}
-            paint={{
-              'circle-radius': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                10,
-                2.6,
-                13,
-                3.8,
-                15,
-                4.8,
-              ],
-              'circle-color': dotInnerFill,
-              'circle-stroke-color': ringContrastColor,
-              'circle-stroke-width': 1.0,
-              'circle-opacity': ['case', ['get', 'isDimmed'], 0.25, 1.0],
-            }}
-          />
-
-          {/* 6. Selected Station Highlight Glow */}
-          <Layer
-            id="metro-station-selected-ring"
-            type="circle"
-            filter={['==', ['get', 'isSelected'], true]}
-            paint={{
-              'circle-radius': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                10,
-                12,
-                14,
-                16,
-              ],
-              'circle-color': accentColor,
-              'circle-opacity': 0.28,
-              'circle-stroke-color': accentColor,
-              'circle-stroke-width': 2.2,
-            }}
-          />
-
-          {/* 7a. Native Labels — Major Interchanges & Termini (all zoom levels) */}
-          <Layer
-            id="metro-labels-major"
-            type="symbol"
-            filter={['==', ['get', 'priorityRank'], 1]}
-            layout={{
-              'text-field': ['get', 'name'],
-              'text-size': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                10,
-                10.5,
-                13,
-                12,
-                15,
-                13.5,
-              ],
-              'text-max-width': 10,
-              'text-offset': [0, 0.95],
-              'text-anchor': 'top',
-              'text-allow-overlap': false,
-              'symbol-sort-key': [
-                'case',
-                ['get', 'isSelected'],
-                0,
-                ['get', 'isInterchange'],
-                1,
-                2,
-              ],
-            }}
-            paint={{
-              'text-color': labelTextColor,
-              'text-halo-color': haloColor,
-              'text-halo-width': 1.8,
-              'text-opacity': ['case', ['get', 'isDimmed'], 0.25, 1.0],
-            }}
-          />
-
-          {/* 7b. Native Labels — Regular Stations (z >= 11.4, GPU collision free) */}
-          <Layer
-            id="metro-labels-regular"
-            type="symbol"
-            minzoom={11.4}
-            filter={['==', ['get', 'priorityRank'], 2]}
-            layout={{
-              'text-field': ['get', 'name'],
-              'text-size': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                11.4,
-                10,
-                13.8,
-                11.5,
-                15.5,
-                12.5,
-              ],
-              'text-max-width': 10,
-              'text-offset': [0, 0.85],
-              'text-anchor': 'top',
-              'text-allow-overlap': false,
-              'symbol-sort-key': ['case', ['get', 'isSelected'], 0, 10],
-            }}
-            paint={{
-              'text-color': labelMutedColor,
-              'text-halo-color': haloColor,
-              'text-halo-width': 1.8,
-              'text-opacity': ['case', ['get', 'isDimmed'], 0.2, 1.0],
-            }}
-          />
+          {stationLayerSpecs.map(renderLayerFromSpec)}
         </GeoJSONSource>
 
-        {/* 8. "You Are Here" Passive GPS Marker */}
+        {/* "You Are Here" Passive GPS Marker (above station labels) */}
         <GeoJSONSource id="user-location-source" data={userLocationGeoJson}>
-          <Layer
-            id="user-location-halo"
-            type="circle"
-            paint={{
-              'circle-radius': 16,
-              'circle-color': YOU_ARE_HERE_BLUE,
-              'circle-opacity': 0.24,
-            }}
-          />
-          <Layer
-            id="user-location-core"
-            type="circle"
-            paint={{
-              'circle-radius': 6.5,
-              'circle-color': YOU_ARE_HERE_BLUE,
-              'circle-stroke-color': '#FFFFFF',
-              'circle-stroke-width': 2.2,
-            }}
-          />
+          {userLocationLayerSpecs.map(renderLayerFromSpec)}
         </GeoJSONSource>
       </MapLibreMap>
 

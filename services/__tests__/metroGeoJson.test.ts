@@ -4,16 +4,24 @@
  */
 
 import {
+  buildCorridorLayerSpecs,
   buildCorridorLinesGeoJson,
   buildOfflineFallbackStyle,
+  buildStationLayerSpecs,
   buildStationsGeoJson,
   buildUserLocationGeoJson,
+  buildUserLocationLayerSpecs,
   DELHI_NCR_CENTER,
   getBasemapStyleUrl,
   MAP_DEFAULT_ZOOM,
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
+  OPENFREEMAP_FONT_BOLD,
+  OPENFREEMAP_FONT_REGULAR,
+  OPENFREEMAP_GLYPHS_URL,
   OPENFREEMAP_STYLE_URLS,
+  YOU_ARE_HERE_BLUE,
+  type MapLibreLayerSpec,
 } from '../map/metroGeoJson';
 import {
   SNAPSHOT_SCHEMA_VERSION,
@@ -172,9 +180,20 @@ registerTest('buildStationsGeoJson emits valid [lng, lat] Points with full names
   assertEqual(hub.geometry.coordinates[0], 77.21, 'longitude first');
   assertEqual(hub.geometry.coordinates[1], 28.62, 'latitude second');
   assertEqual(hub.properties.isInterchange, true, 'hub flagged interchange');
+  assertEqual(hub.properties.lineCount, 2, 'hub serves 2 lines');
   assertEqual(hub.properties.priorityRank, 1, 'interchange gets priorityRank 1');
   assertEqual(hub.properties.isSelected, true, 'selected station flagged');
   assertEqual(hub.properties.isDimmed, false, 'blue hub not dimmed');
+
+  for (const feature of fc.features) {
+    for (const [key, value] of Object.entries(feature.properties)) {
+      const t = typeof value;
+      assert(
+        t === 'string' || t === 'number' || t === 'boolean',
+        `station property "${key}" must be a primitive, got ${t}`,
+      );
+    }
+  }
 
   const termW = byId.get('S_TERM_W')!;
   assertEqual(termW.properties.name, 'West Terminal Long Name Station', 'full name preserved');
@@ -220,6 +239,7 @@ registerTest('OpenFreeMap style URLs, offline Yamuna fallback style, and camera 
 
   const darkFallback = buildOfflineFallbackStyle('dark');
   assertEqual(darkFallback.version, 8, 'style spec v8');
+  assertEqual(darkFallback.glyphs, OPENFREEMAP_GLYPHS_URL, 'dark fallback glyphs URL');
   assertEqual(darkFallback.layers[0].paint['background-color'], '#0E0E11', 'dark background');
   assertEqual(darkFallback.layers[1].paint['line-color'], '#172538', 'dark yamuna');
   assert(
@@ -228,8 +248,155 @@ registerTest('OpenFreeMap style URLs, offline Yamuna fallback style, and camera 
   );
 
   const lightFallback = buildOfflineFallbackStyle('light');
+  assertEqual(lightFallback.glyphs, OPENFREEMAP_GLYPHS_URL, 'light fallback glyphs URL');
   assertEqual(lightFallback.layers[0].paint['background-color'], '#F5F6F8', 'light background');
   assertEqual(lightFallback.layers[1].paint['line-color'], '#CBD5E1', 'light yamuna');
+});
+
+const KNOWN_EXPRESSION_OPS = new Set([
+  '==',
+  '!=',
+  'get',
+  'case',
+  'coalesce',
+  'interpolate',
+  'linear',
+  'zoom',
+  'literal',
+]);
+
+function assertNoBareStringArrays(
+  record: Readonly<Record<string, unknown>> | undefined,
+  layerId: string,
+): void {
+  if (!record) return;
+  for (const [key, value] of Object.entries(record)) {
+    assert(
+      /^[a-z0-9-]+$/.test(key),
+      `Layer ${layerId} style key "${key}" must be kebab-case`,
+    );
+    if (Array.isArray(value) && value.length > 0 && typeof value[0] === 'string') {
+      assert(
+        KNOWN_EXPRESSION_OPS.has(value[0]),
+        `Layer ${layerId} key "${key}" passes bare string array starting with "${value[0]}" — wrap in ['literal', [...]] for Android MLRNStyleValue`,
+      );
+    }
+  }
+}
+
+function assertValidLayerSpec(spec: MapLibreLayerSpec): void {
+  assertNoBareStringArrays(spec.layout, spec.id);
+  assertNoBareStringArrays(spec.paint, spec.id);
+  if (spec.filter) {
+    assert(
+      Array.isArray(spec.filter) && typeof spec.filter[0] === 'string',
+      `Layer ${spec.id} filter must be a valid expression array`,
+    );
+    assert(
+      spec.filter[0] !== '!',
+      `Layer ${spec.id} filter should use explicit ['==', ..., false] instead of un-coerced '!'`,
+    );
+  }
+}
+
+registerTest('buildCorridorLayerSpecs, buildStationLayerSpecs, and buildUserLocationLayerSpecs validate for MapLibre v11 Android', () => {
+  for (const mode of ['dark', 'light'] as const) {
+    const accent = mode === 'dark' ? '#7C5CFF' : '#6344E8';
+    const corridors = buildCorridorLayerSpecs(mode);
+    const stations = buildStationLayerSpecs(mode, accent);
+    const gps = buildUserLocationLayerSpecs();
+
+    assertEqual(corridors.length, 3, `${mode} corridor layers`);
+    assertEqual(stations.length, 6, `${mode} station layers`);
+    assertEqual(gps.length, 2, `${mode} gps layers`);
+
+    const allSpecs = [...corridors, ...stations, ...gps];
+    for (const spec of allSpecs) {
+      assertValidLayerSpec(spec);
+    }
+
+    // Verify deterministic z-order chain anchored above metro-tracks
+    assertEqual(corridors[2]!.id, 'metro-tracks', 'last corridor layer is metro-tracks');
+    assertEqual(stations[0]!.afterId, 'metro-tracks', 'regular dots anchored above metro-tracks');
+    for (let i = 1; i < stations.length; i++) {
+      assertEqual(
+        stations[i]!.afterId,
+        stations[i - 1]!.id,
+        `station layer ${stations[i]!.id} chained after ${stations[i - 1]!.id}`,
+      );
+    }
+    assertEqual(gps[0]!.afterId, 'metro-labels-regular', 'GPS halo above station labels');
+    assertEqual(gps[1]!.afterId, 'user-location-halo', 'GPS core above GPS halo');
+
+    // Verify CircleLayer specs for dots, double-ring interchanges, selected ring
+    const regularDots = stations[0]!;
+    assertEqual(regularDots.id, 'metro-stations-regular', 'regular dots id');
+    assertEqual(regularDots.type, 'circle', 'regular dots type');
+    assertEqual(
+      JSON.stringify(regularDots.filter),
+      JSON.stringify(['==', ['get', 'isInterchange'], false]),
+      'regular dots explicit false filter',
+    );
+    assertEqual(
+      JSON.stringify(regularDots.paint?.['circle-stroke-color']),
+      JSON.stringify(['coalesce', ['get', 'primaryColor'], '#94A3B8']),
+      'regular dots coalesced stroke color',
+    );
+
+    const outer = stations[1]!;
+    const inner = stations[2]!;
+    assertEqual(outer.id, 'metro-interchanges-outer', 'interchange outer id');
+    assertEqual(inner.id, 'metro-interchanges-inner', 'interchange inner id');
+    assertEqual(inner.paint?.['circle-color'], '#FFFFFF', 'interchange white inner core');
+
+    const selected = stations[3]!;
+    assertEqual(selected.id, 'metro-station-selected-ring', 'selected ring id');
+    assertEqual(selected.paint?.['circle-stroke-color'], accent, 'selected ring accent color');
+
+    // Verify SymbolLayer font stacks (OpenFreeMap Noto Sans), zoom tiers, and halos
+    const majorLabels = stations[4]!;
+    const regularLabels = stations[5]!;
+    assertEqual(majorLabels.type, 'symbol', 'major labels type');
+    assertEqual(majorLabels.minzoom, 9, 'major labels minzoom 9');
+    assertEqual(
+      JSON.stringify(majorLabels.layout?.['text-font']),
+      JSON.stringify(['literal', [OPENFREEMAP_FONT_BOLD]]),
+      'major labels verified Noto Sans Bold wrapped in literal',
+    );
+    assertEqual(
+      JSON.stringify(majorLabels.layout?.['text-field']),
+      JSON.stringify(['get', 'name']),
+      'major labels full name field',
+    );
+    assertEqual(majorLabels.layout?.['text-max-width'], 10, 'major labels max width');
+    assertEqual(majorLabels.layout?.['text-radial-offset'], 0.9, 'major labels radial offset');
+    assertEqual(majorLabels.layout?.['text-allow-overlap'], false, 'major labels collision enabled');
+    assertEqual(
+      JSON.stringify(majorLabels.layout?.['text-variable-anchor']),
+      JSON.stringify(['literal', ['left', 'right', 'top', 'bottom']]),
+      'major labels variable anchor wrapped in literal',
+    );
+    assertEqual(majorLabels.paint?.['text-halo-width'], 2.0, 'major labels halo width 2.0');
+
+    assertEqual(regularLabels.type, 'symbol', 'regular labels type');
+    assertEqual(regularLabels.minzoom, 11.2, 'regular labels minzoom 11.2');
+    assertEqual(
+      JSON.stringify(regularLabels.layout?.['text-font']),
+      JSON.stringify(['literal', [OPENFREEMAP_FONT_REGULAR]]),
+      'regular labels verified Noto Sans Regular wrapped in literal',
+    );
+    assertEqual(
+      JSON.stringify(regularLabels.layout?.['text-field']),
+      JSON.stringify(['get', 'name']),
+      'regular labels full name field',
+    );
+    assertEqual(regularLabels.paint?.['text-halo-width'], 2.0, 'regular labels halo width 2.0');
+
+    // Verify GPS locator colors
+    assertEqual(gps[0]!.paint?.['circle-color'], YOU_ARE_HERE_BLUE, 'GPS halo blue');
+    assertEqual(gps[1]!.paint?.['circle-color'], YOU_ARE_HERE_BLUE, 'GPS core blue');
+    assertEqual(gps[1]!.paint?.['circle-stroke-color'], '#FFFFFF', 'GPS core white border');
+  }
 });
 
 registerTest('buildUserLocationGeoJson handles valid coordinates and null safely', () => {

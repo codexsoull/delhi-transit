@@ -28,6 +28,31 @@ export const OPENFREEMAP_STYLE_URLS = {
 export const OPENFREEMAP_GLYPHS_URL =
   'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 
+/**
+ * Verified verbatim from live OpenFreeMap style JSONs (`dark` & `positron`)
+ * and confirmed HTTP 200 OK against `/fonts/<name>/0-255.pbf`.
+ *
+ * NOTE: MapLibre RN Android (`MLRNStyleValue.kt`) parses any array starting
+ * with a string as a MapLibre Expression, so string-array layout values MUST
+ * be wrapped in `['literal', [...]]`.
+ */
+export const OPENFREEMAP_FONT_REGULAR = 'Noto Sans Regular';
+export const OPENFREEMAP_FONT_BOLD = 'Noto Sans Bold';
+export const OPENFREEMAP_FONT_STACK_BOLD = [
+  'literal',
+  [OPENFREEMAP_FONT_BOLD],
+] as const;
+export const OPENFREEMAP_FONT_STACK_REGULAR = [
+  'literal',
+  [OPENFREEMAP_FONT_REGULAR],
+] as const;
+export const STATION_LABEL_VARIABLE_ANCHORS = [
+  'literal',
+  ['left', 'right', 'top', 'bottom'],
+] as const;
+
+export const YOU_ARE_HERE_BLUE = '#3B82F6';
+
 export function getBasemapStyleUrl(themeMode: 'dark' | 'light'): string {
   return OPENFREEMAP_STYLE_URLS[themeMode];
 }
@@ -45,7 +70,7 @@ export interface MetroCorridorFeatureProperties {
 export interface MetroStationFeatureProperties {
   readonly stationId: string;
   readonly name: string;
-  readonly lineIds: readonly string[];
+  readonly lineCount: number;
   readonly primaryLineId: string;
   readonly primaryColor: string;
   readonly isInterchange: boolean;
@@ -53,6 +78,16 @@ export interface MetroStationFeatureProperties {
   readonly priorityRank: 1 | 2;
   readonly isSelected: boolean;
   readonly isDimmed: boolean;
+}
+
+export interface MapLibreLayerSpec {
+  readonly id: string;
+  readonly type: 'line' | 'circle' | 'symbol';
+  readonly afterId?: string;
+  readonly minzoom?: number;
+  readonly filter?: readonly unknown[];
+  readonly layout?: Readonly<Record<string, unknown>>;
+  readonly paint?: Readonly<Record<string, unknown>>;
 }
 
 export interface OfflineFallbackStyleSpec {
@@ -285,7 +320,7 @@ export function buildStationsGeoJson(
       properties: {
         stationId: station.stationId,
         name: station.stationName,
-        lineIds,
+        lineCount: lineIds.length,
         primaryLineId,
         primaryColor,
         isInterchange,
@@ -389,4 +424,334 @@ export function buildOfflineFallbackStyle(
       },
     ],
   };
+}
+
+/**
+ * Pure-TS MapLibre v8 layer specifications for the metro corridor source.
+ * Strictly kebab-case v11 keys and explicit boolean expression checks.
+ */
+export function buildCorridorLayerSpecs(
+  themeMode: 'dark' | 'light',
+): readonly MapLibreLayerSpec[] {
+  const isDark = themeMode === 'dark';
+  const rapidCasingColor = isDark ? '#0E0E11' : '#FFFFFF';
+
+  return [
+    {
+      id: 'metro-walk-connectors',
+      type: 'line',
+      filter: ['==', ['get', 'isWalkConnector'], true],
+      layout: {
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': '#94A3B8',
+        'line-width': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          10,
+          1.8,
+          15,
+          3.2,
+        ],
+        'line-dasharray': [2, 2],
+        'line-opacity': ['case', ['==', ['get', 'isDimmed'], true], 0.25, 0.9],
+      },
+    },
+    {
+      id: 'metro-rapid-casing',
+      type: 'line',
+      afterId: 'metro-walk-connectors',
+      filter: ['==', ['get', 'isRapidMetro'], true],
+      layout: {
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': rapidCasingColor,
+        'line-width': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          10,
+          5.0,
+          15,
+          9.0,
+        ],
+        'line-opacity': ['case', ['==', ['get', 'isDimmed'], true], 0.16, 0.95],
+      },
+    },
+    {
+      id: 'metro-tracks',
+      type: 'line',
+      afterId: 'metro-rapid-casing',
+      filter: ['!=', ['get', 'isWalkConnector'], true],
+      layout: {
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': ['coalesce', ['get', 'color'], '#94A3B8'],
+        'line-width': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          10,
+          2.5,
+          15,
+          5.5,
+        ],
+        'line-opacity': ['case', ['==', ['get', 'isDimmed'], true], 0.22, 1.0],
+      },
+    },
+  ];
+}
+
+/**
+ * Pure-TS MapLibre v8 layer specifications for station dots, concentric
+ * double-ring interchanges, selected highlight, and zoom-tiered labels.
+ *
+ * Anchored deterministically above `metro-tracks` via `afterId` so unordered
+ * source initialization on Android never buries stations under corridor lines.
+ */
+export function buildStationLayerSpecs(
+  themeMode: 'dark' | 'light',
+  accentColor: string,
+): readonly MapLibreLayerSpec[] {
+  const isDark = themeMode === 'dark';
+  const haloColor = isDark ? '#0E0E11' : '#FFFFFF';
+  const labelTextColor = isDark ? '#F4F4F5' : '#111114';
+  const labelMutedColor = isDark ? '#E4E4E7' : '#27272A';
+  const regularFill = isDark ? '#F4F4F5' : '#FFFFFF';
+  const interchangeOuterColor = isDark ? '#F4F4F5' : '#111114';
+  const interchangeInnerStroke = isDark ? '#0E0E11' : '#111114';
+
+  return [
+    {
+      id: 'metro-stations-regular',
+      type: 'circle',
+      afterId: 'metro-tracks',
+      filter: ['==', ['get', 'isInterchange'], false],
+      paint: {
+        'circle-radius': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          10,
+          3.0,
+          13,
+          4.8,
+          15,
+          6.5,
+        ],
+        'circle-color': regularFill,
+        'circle-stroke-color': ['coalesce', ['get', 'primaryColor'], '#94A3B8'],
+        'circle-stroke-width': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          10,
+          1.8,
+          15,
+          2.4,
+        ],
+        'circle-opacity': ['case', ['==', ['get', 'isDimmed'], true], 0.22, 1.0],
+        'circle-stroke-opacity': [
+          'case',
+          ['==', ['get', 'isDimmed'], true],
+          0.22,
+          1.0,
+        ],
+      },
+    },
+    {
+      id: 'metro-interchanges-outer',
+      type: 'circle',
+      afterId: 'metro-stations-regular',
+      filter: ['==', ['get', 'isInterchange'], true],
+      paint: {
+        'circle-radius': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          10,
+          6.0,
+          13,
+          8.0,
+          15,
+          10.0,
+        ],
+        'circle-color': interchangeOuterColor,
+        'circle-stroke-color': haloColor,
+        'circle-stroke-width': 2.0,
+        'circle-opacity': ['case', ['==', ['get', 'isDimmed'], true], 0.25, 1.0],
+        'circle-stroke-opacity': [
+          'case',
+          ['==', ['get', 'isDimmed'], true],
+          0.25,
+          1.0,
+        ],
+      },
+    },
+    {
+      id: 'metro-interchanges-inner',
+      type: 'circle',
+      afterId: 'metro-interchanges-outer',
+      filter: ['==', ['get', 'isInterchange'], true],
+      paint: {
+        'circle-radius': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          10,
+          3.5,
+          13,
+          5.0,
+          15,
+          6.5,
+        ],
+        'circle-color': '#FFFFFF',
+        'circle-stroke-color': interchangeInnerStroke,
+        'circle-stroke-width': 1.5,
+        'circle-opacity': ['case', ['==', ['get', 'isDimmed'], true], 0.25, 1.0],
+        'circle-stroke-opacity': [
+          'case',
+          ['==', ['get', 'isDimmed'], true],
+          0.25,
+          1.0,
+        ],
+      },
+    },
+    {
+      id: 'metro-station-selected-ring',
+      type: 'circle',
+      afterId: 'metro-interchanges-inner',
+      filter: ['==', ['get', 'isSelected'], true],
+      paint: {
+        'circle-radius': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          10,
+          12,
+          14,
+          16,
+        ],
+        'circle-color': accentColor,
+        'circle-opacity': 0.28,
+        'circle-stroke-color': accentColor,
+        'circle-stroke-width': 2.4,
+      },
+    },
+    {
+      id: 'metro-labels-major',
+      type: 'symbol',
+      afterId: 'metro-station-selected-ring',
+      minzoom: 9,
+      filter: ['==', ['get', 'priorityRank'], 1],
+      layout: {
+        'text-field': ['get', 'name'],
+        'text-font': OPENFREEMAP_FONT_STACK_BOLD,
+        'text-size': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          9,
+          11.5,
+          13,
+          12.5,
+          15,
+          13,
+        ],
+        'text-max-width': 10,
+        'text-variable-anchor': STATION_LABEL_VARIABLE_ANCHORS,
+        'text-radial-offset': 0.9,
+        'text-allow-overlap': false,
+        'symbol-sort-key': [
+          'case',
+          ['==', ['get', 'isSelected'], true],
+          0,
+          ['==', ['get', 'isInterchange'], true],
+          1,
+          2,
+        ],
+      },
+      paint: {
+        'text-color': labelTextColor,
+        'text-halo-color': haloColor,
+        'text-halo-width': 2.0,
+        'text-opacity': ['case', ['==', ['get', 'isDimmed'], true], 0.25, 1.0],
+      },
+    },
+    {
+      id: 'metro-labels-regular',
+      type: 'symbol',
+      afterId: 'metro-labels-major',
+      minzoom: 11.2,
+      filter: ['==', ['get', 'priorityRank'], 2],
+      layout: {
+        'text-field': ['get', 'name'],
+        'text-font': OPENFREEMAP_FONT_STACK_REGULAR,
+        'text-size': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          11.2,
+          10.5,
+          13.5,
+          11.5,
+          15.5,
+          12.5,
+        ],
+        'text-max-width': 10,
+        'text-variable-anchor': STATION_LABEL_VARIABLE_ANCHORS,
+        'text-radial-offset': 0.9,
+        'text-allow-overlap': false,
+        'symbol-sort-key': [
+          'case',
+          ['==', ['get', 'isSelected'], true],
+          0,
+          10,
+        ],
+      },
+      paint: {
+        'text-color': labelMutedColor,
+        'text-halo-color': haloColor,
+        'text-halo-width': 2.0,
+        'text-opacity': ['case', ['==', ['get', 'isDimmed'], true], 0.2, 1.0],
+      },
+    },
+  ];
+}
+
+/**
+ * Pure-TS MapLibre v8 layer specifications for the passive GPS "You Are Here"
+ * marker anchored above all metro station labels.
+ */
+export function buildUserLocationLayerSpecs(): readonly MapLibreLayerSpec[] {
+  return [
+    {
+      id: 'user-location-halo',
+      type: 'circle',
+      afterId: 'metro-labels-regular',
+      paint: {
+        'circle-radius': 16,
+        'circle-color': YOU_ARE_HERE_BLUE,
+        'circle-opacity': 0.24,
+      },
+    },
+    {
+      id: 'user-location-core',
+      type: 'circle',
+      afterId: 'user-location-halo',
+      paint: {
+        'circle-radius': 6.5,
+        'circle-color': YOU_ARE_HERE_BLUE,
+        'circle-stroke-color': '#FFFFFF',
+        'circle-stroke-width': 2.2,
+      },
+    },
+  ];
 }
