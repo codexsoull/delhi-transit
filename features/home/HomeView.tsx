@@ -2,6 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 
 import {
   RouteInputField,
@@ -21,6 +26,15 @@ import {
 } from '@/constants/metroLines';
 import { useTheme } from '@/hooks/useTheme';
 import {
+  consumePendingAutoRoute,
+  getRideSelectionState,
+  setRideDestination,
+  setRideOrigin,
+  subscribeToRideSelection,
+  swapRideStations,
+  type RideSelectionState,
+} from '@/services/journey/rideSelectionStore';
+import {
   getPassiveLocationState,
   requestCurrentLocation,
   type LocationLookupResult,
@@ -30,6 +44,11 @@ import {
   type NearbyStationResult,
 } from '@/services/location/nearbyStations';
 import type { RoutePreference } from '@/services/routing/types';
+import {
+  formatRelativeUpdatedLabel,
+  shouldAutoPrefillOrigin,
+} from '@/services/stations/rideHelpers';
+import { formatStationScheduledFrequency } from '@/services/stations/timeFormatter';
 import {
   getActiveSnapshotState,
   subscribeToSnapshotChanges,
@@ -45,19 +64,21 @@ import {
   SNAPSHOT_SCHEMA_VERSION,
   type OfflineStationRecord,
   type SnapshotState,
+  type StationTimingRecord,
 } from '@/services/storage/types';
 import {
   expoUserDataRepository,
   subscribeToUserDataChanges,
 } from '@/services/storage/userDataRepository';
 import type { SavedJourneyRecord } from '@/services/storage/userDataTypes';
+import { impactLight, selectionTick } from '@/utils/haptics';
 
 type ActivePickerField = 'origin' | 'destination' | null;
 
 const PREFERENCE_LABELS: Record<RoutePreference, string> = {
   FASTEST: 'Fastest',
   CHEAPEST: 'Smart',
-  FEWEST_CHANGES: 'Fewest changes',
+  FEWEST_CHANGES: 'Min changes',
   LEAST_WALK: 'Least walk',
 };
 
@@ -69,10 +90,9 @@ export function HomeView() {
   }>();
 
   const [snapshotState, setSnapshotState] = useState<SnapshotState | null>(null);
-  const [originStation, setOriginStation] =
-    useState<OfflineStationRecord | null>(null);
-  const [destinationStation, setDestinationStation] =
-    useState<OfflineStationRecord | null>(null);
+  const [rideState, setRideState] = useState<RideSelectionState>(() =>
+    getRideSelectionState(),
+  );
   const [activeField, setActiveField] = useState<ActivePickerField>(null);
   const [inputNotice, setInputNotice] = useState<string | null>(null);
 
@@ -81,6 +101,11 @@ export function HomeView() {
   const [nearbyStations, setNearbyStations] = useState<NearbyStationResult[]>(
     [],
   );
+  const [lastUpdatedMs, setLastUpdatedMs] = useState<number | null>(null);
+  const [clockTick, setClockTick] = useState(0);
+  const [timingsByStation, setTimingsByStation] = useState<
+    Map<string, StationTimingRecord[]>
+  >(() => new Map());
   const [stationLinesMap, setStationLinesMap] = useState<
     Map<string, { readonly lineIds: readonly string[]; readonly lineCodes: readonly string[] }>
   >(() => new Map());
@@ -92,6 +117,50 @@ export function HomeView() {
   const [onboardingBusy, setOnboardingBusy] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
 
+  const swapRotation = useSharedValue(0);
+  const swapAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${swapRotation.value}deg` }],
+  }));
+
+  useEffect(() => {
+    const unsub = subscribeToRideSelection(setRideState);
+    const interval = setInterval(() => setClockTick((t) => t + 1), 60_000);
+    return () => {
+      unsub();
+      clearInterval(interval);
+    };
+  }, []);
+
+  const originStation = rideState.origin;
+  const destinationStation = rideState.destination;
+
+  const navigateToRoute = useCallback(
+    (from: OfflineStationRecord, to: OfflineStationRecord) => {
+      if (from.stationId === to.stationId) {
+        setInputNotice('Origin and destination stations must be different.');
+        return;
+      }
+      setInputNotice(null);
+      router.push({
+        pathname: '/route-results',
+        params: {
+          originStationId: from.stationId,
+          destinationStationId: to.stationId,
+          preference: 'SMART',
+        },
+      });
+    },
+    [],
+  );
+
+  // Consume Map -> Ride handoff auto-route trigger cleanly
+  useEffect(() => {
+    const pair = consumePendingAutoRoute();
+    if (pair) {
+      navigateToRoute(pair.origin, pair.destination);
+    }
+  }, [navigateToRoute, rideState.pendingAutoRoute]);
+
   const computeNearby = useCallback(async (loc: LocationLookupResult) => {
     setLocationResult(loc);
     if (loc.status !== 'granted') {
@@ -100,9 +169,10 @@ export function HomeView() {
     }
 
     try {
-      const [stations, boardingNodes] = await Promise.all([
+      const [stations, boardingNodes, allTimings] = await Promise.all([
         offlineTransitRepository.listAllStations(),
         offlineTransitRepository.listAllBoardingNodes(),
+        offlineTransitRepository.listAllStationTimings().catch(() => []),
       ]);
 
       const linesMap = new Map<
@@ -120,10 +190,38 @@ export function HomeView() {
       }
       setStationLinesMap(linesMap);
 
+      const tMap = new Map<string, StationTimingRecord[]>();
+      for (const t of allTimings) {
+        const list = tMap.get(t.stationId);
+        if (list) {
+          list.push(t);
+        } else {
+          tMap.set(t.stationId, [t]);
+        }
+      }
+      setTimingsByStation(tMap);
+
       const ranked = findNearbyStations(loc.coords, stations, boardingNodes, {
         limit: 5,
       });
       setNearbyStations(ranked);
+      setLastUpdatedMs(Date.now());
+
+      const closest = ranked[0];
+      const curRide = getRideSelectionState();
+      if (
+        closest &&
+        shouldAutoPrefillOrigin(
+          {
+            stationId: closest.station.stationId,
+            distanceMeters: closest.distanceMeters,
+          },
+          curRide.origin?.stationId,
+          curRide.originTouchedByUser,
+        )
+      ) {
+        setRideOrigin(closest.station, { touchedByUser: false });
+      }
     } catch {
       setNearbyStations([]);
     }
@@ -145,14 +243,12 @@ export function HomeView() {
     if (state.status !== 'ready') {
       setNearbyStations([]);
       setLocationResult(null);
-      setOriginStation(null);
-      setDestinationStation(null);
+      setRideOrigin(null, { touchedByUser: false });
+      setRideDestination(null);
       setActiveField(null);
       return;
     }
 
-    // Populate line lookup map even before location permission so Pinned rows
-    // can show compact metro line dots cleanly.
     offlineTransitRepository
       .listAllBoardingNodes()
       .then((nodes) => {
@@ -173,6 +269,7 @@ export function HomeView() {
       })
       .catch(() => undefined);
 
+    // Strictly silent location check — never auto-prompts on app launch.
     const passiveLoc = await getPassiveLocationState();
     await computeNearby(passiveLoc);
   }, [computeNearby, refreshSavedJourneys]);
@@ -207,7 +304,7 @@ export function HomeView() {
       .getStationById(originId)
       .then((station) => {
         if (!cancelled && station) {
-          setOriginStation(station);
+          setRideOrigin(station, { touchedByUser: true });
           setInputNotice(null);
         }
       })
@@ -230,7 +327,7 @@ export function HomeView() {
       .getStationById(destId)
       .then((station) => {
         if (!cancelled && station) {
-          setDestinationStation(station);
+          setRideDestination(station);
           setInputNotice(null);
         }
       })
@@ -240,30 +337,12 @@ export function HomeView() {
     };
   }, [isSnapshotReady, params.destinationStationId]);
 
-  const navigateToRoute = useCallback(
-    (from: OfflineStationRecord, to: OfflineStationRecord) => {
-      if (from.stationId === to.stationId) {
-        setInputNotice('Origin and destination stations must be different.');
-        return;
-      }
-      setInputNotice(null);
-      router.push({
-        pathname: '/route-results',
-        params: {
-          originStationId: from.stationId,
-          destinationStationId: to.stationId,
-          preference: 'SMART',
-        },
-      });
-    },
-    [],
-  );
-
   const handleOpenPicker = (field: 'origin' | 'destination') => {
     if (!isSnapshotReady) {
       router.push('/settings');
       return;
     }
+    selectionTick();
     setInputNotice(null);
     setActiveField(field);
   };
@@ -272,12 +351,12 @@ export function HomeView() {
     const field = activeField;
     setActiveField(null);
     if (field === 'origin') {
-      setOriginStation(station);
+      setRideOrigin(station, { touchedByUser: true });
       if (destinationStation && destinationStation.stationId !== station.stationId) {
         navigateToRoute(station, destinationStation);
       }
     } else if (field === 'destination') {
-      setDestinationStation(station);
+      setRideDestination(station);
       if (originStation && originStation.stationId !== station.stationId) {
         navigateToRoute(originStation, station);
       }
@@ -286,22 +365,40 @@ export function HomeView() {
 
   const handleSwapStations = () => {
     if (!isSnapshotReady) return;
+    impactLight();
+    swapRotation.value = withSpring(swapRotation.value + 180, {
+      damping: 14,
+      stiffness: 180,
+    });
     setInputNotice(null);
-    setOriginStation(destinationStation);
-    setDestinationStation(originStation);
+    swapRideStations();
   };
 
   const handleUseNearestOrigin = () => {
     const closest = nearbyStations[0]?.station;
     if (!closest) return;
-    setOriginStation(closest);
+    selectionTick();
+    setRideOrigin(closest, { touchedByUser: true });
     setInputNotice(null);
     if (destinationStation && destinationStation.stationId !== closest.stationId) {
       navigateToRoute(closest, destinationStation);
     }
   };
 
+  const handleClearOrigin = () => {
+    selectionTick();
+    setInputNotice(null);
+    setRideOrigin(null, { touchedByUser: true });
+  };
+
+  const handleClearDestination = () => {
+    selectionTick();
+    setInputNotice(null);
+    setRideDestination(null);
+  };
+
   const handleFindNearby = async () => {
+    impactLight();
     setLocating(true);
     try {
       const result = await requestCurrentLocation();
@@ -360,6 +457,7 @@ export function HomeView() {
       router.push('/settings');
       return;
     }
+    selectionTick();
     await expoUserDataRepository.touchSavedJourney(journey.id);
     router.push({
       pathname: '/route-results',
@@ -384,8 +482,18 @@ export function HomeView() {
     ? stationLinesMap.get(destinationStation.stationId)
     : undefined;
   const closestNearby = nearbyStations[0];
-  const canSuggestNearestOrigin =
-    isSnapshotReady && !originStation && closestNearby !== undefined;
+  const originIsNearest =
+    originStation !== null &&
+    closestNearby !== undefined &&
+    originStation.stationId === closestNearby.station.stationId;
+  const showUseNearestButton =
+    isSnapshotReady && closestNearby !== undefined && !originIsNearest;
+
+  const updatedLabel = formatRelativeUpdatedLabel(
+    lastUpdatedMs,
+    lastUpdatedMs !== null ? Date.now() + clockTick * 0 : Date.now(),
+  );
+  const nowDate = new Date();
 
   return (
     <Screen
@@ -395,8 +503,10 @@ export function HomeView() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Open Settings"
-          onPress={() => router.push('/settings')}
-          hitSlop={8}
+          onPress={() => {
+            selectionTick();
+            router.push('/settings');
+          }}
           style={({ pressed }) => [
             styles.settingsIconBtn,
             {
@@ -408,7 +518,7 @@ export function HomeView() {
         >
           <Ionicons
             name="settings-outline"
-            size={21}
+            size={22}
             color={theme.colors.textPrimary}
           />
           {needsSettingsAttention ? (
@@ -459,11 +569,16 @@ export function HomeView() {
       ) : null}
 
       {/* Direct From -> To Selector Block */}
-      <Card padding="md" style={{ marginBottom: theme.spacing.xl, gap: 8 }}>
+      <Card padding="md" style={{ marginBottom: theme.spacing.xl, gap: 10 }}>
         <RouteInputField
           label="From"
           placeholder="Origin station"
           value={originStation?.stationName ?? null}
+          inlineTag={
+            originIsNearest && closestNearby
+              ? `Near you · ${closestNearby.formattedDistance}`
+              : null
+          }
           subtitle={
             originLineInfo && originLineInfo.lineIds.length > 0 ? (
               <StationLineBadges
@@ -475,6 +590,7 @@ export function HomeView() {
           }
           markerColor={theme.colors.textPrimary}
           onPress={() => handleOpenPicker('origin')}
+          onClear={originStation ? handleClearOrigin : undefined}
         />
 
         <View style={styles.swapRow}>
@@ -488,23 +604,25 @@ export function HomeView() {
               {
                 backgroundColor: pressed
                   ? theme.colors.surfacePressed
-                  : theme.colors.surfaceElevated,
-                borderColor: theme.colors.hairline,
+                  : theme.colors.surfaceContainerHigh,
+                borderColor: theme.colors.borderStrong,
               },
             ]}
           >
-            <Ionicons
-              name="swap-vertical"
-              size={16}
-              color={theme.colors.textSecondary}
-            />
+            <Animated.View style={swapAnimatedStyle}>
+              <Ionicons
+                name="swap-vertical"
+                size={20}
+                color={theme.colors.textPrimary}
+              />
+            </Animated.View>
           </Pressable>
           <Divider style={styles.swapDivider} />
         </View>
 
         <RouteInputField
           label="To"
-          placeholder="Where to? (e.g. Connaught Place)"
+          placeholder="Where to?"
           value={destinationStation?.stationName ?? null}
           subtitle={
             destLineInfo && destLineInfo.lineIds.length > 0 ? (
@@ -515,32 +633,41 @@ export function HomeView() {
               />
             ) : undefined
           }
-          markerColor={theme.colors.statusPositive}
+          markerColor={theme.colors.brandAccent}
           onPress={() => handleOpenPicker('destination')}
+          onClear={destinationStation ? handleClearDestination : undefined}
         />
 
-        {canSuggestNearestOrigin ? (
+        {showUseNearestButton && closestNearby ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Use nearest station ${closestNearby.station.stationName}`}
             onPress={handleUseNearestOrigin}
             style={({ pressed }) => [
-              styles.nearestFillChip,
+              styles.nearestActionBtn,
               {
                 backgroundColor: pressed
                   ? theme.colors.surfacePressed
-                  : theme.colors.surfaceElevated,
+                  : theme.colors.brandAccentSoft,
+                borderColor: theme.colors.brandAccent,
                 borderRadius: theme.radii.pill,
               },
             ]}
           >
             <Ionicons
-              name="navigate-outline"
-              size={13}
-              color={theme.colors.textSecondary}
+              name="navigate"
+              size={14}
+              color={theme.colors.accentText}
             />
-            <AppText variant="caption" tone="primary" tabular>
-              {`Near ${closestNearby.station.stationName} · ${closestNearby.formattedDistance}`}
+            <AppText
+              variant="caption"
+              tabular
+              style={{
+                color: theme.colors.accentText,
+                fontWeight: '600',
+              }}
+            >
+              {`Use nearest: ${closestNearby.station.stationName} (${closestNearby.formattedDistance})`}
             </AppText>
           </Pressable>
         ) : null}
@@ -566,15 +693,15 @@ export function HomeView() {
       {pinnedJourneys.length > 0 ? (
         <View style={{ marginBottom: theme.spacing.xl }}>
           <View style={styles.sectionHeader}>
-            <AppText variant="label" tone="tertiary">
+            <AppText variant="label" tone="secondary">
               PINNED
             </AppText>
             <Pressable
               accessibilityRole="button"
               onPress={() => router.push('/(tabs)/saved')}
-              hitSlop={6}
+              hitSlop={8}
             >
-              <AppText variant="caption" tone="secondary">
+              <AppText variant="caption" tone="secondary" style={{ fontWeight: '600' }}>
                 See all
               </AppText>
             </Pressable>
@@ -625,6 +752,7 @@ export function HomeView() {
                                 {
                                   backgroundColor: getMetroLineColor(
                                     resolveMetroLineTokenId(null, lineId),
+                                    theme.mode,
                                   ),
                                 },
                               ]}
@@ -632,7 +760,7 @@ export function HomeView() {
                           ))}
                         </View>
                       ) : null}
-                      <AppText variant="caption" tone="tertiary">
+                      <AppText variant="caption" tone="secondary">
                         {journey.label ?? PREFERENCE_LABELS[journey.preference]}
                       </AppText>
                     </View>
@@ -640,7 +768,7 @@ export function HomeView() {
                   <Ionicons
                     name="chevron-forward"
                     size={16}
-                    color={theme.colors.textTertiary}
+                    color={theme.colors.textSecondary}
                   />
                 </Pressable>
                 <Divider />
@@ -653,18 +781,42 @@ export function HomeView() {
       {/* Borderless Hairline List: Nearby Stations */}
       <View style={{ marginBottom: theme.spacing.lg }}>
         <View style={styles.sectionHeader}>
-          <AppText variant="label" tone="tertiary">
-            NEARBY STATIONS
-          </AppText>
+          <View style={styles.nearbyTitleCol}>
+            <AppText variant="label" tone="secondary">
+              NEARBY STATIONS
+            </AppText>
+            {updatedLabel ? (
+              <AppText variant="caption" tone="secondary" style={{ fontSize: 12 }}>
+                {updatedLabel}
+              </AppText>
+            ) : null}
+          </View>
           {isSnapshotReady && locationResult?.status === 'granted' ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Refresh nearby stations"
               onPress={handleFindNearby}
               disabled={locating}
-              hitSlop={6}
+              style={({ pressed }) => [
+                styles.refreshBtn,
+                {
+                  borderColor: theme.colors.borderStrong,
+                  backgroundColor: pressed
+                    ? theme.colors.surfacePressed
+                    : theme.colors.surface,
+                },
+              ]}
             >
-              <AppText variant="caption" tone="secondary">
+              <Ionicons
+                name="refresh-outline"
+                size={15}
+                color={theme.colors.textPrimary}
+              />
+              <AppText
+                variant="caption"
+                tone="primary"
+                style={{ fontWeight: '600' }}
+              >
                 {locating ? 'Updating...' : 'Refresh'}
               </AppText>
             </Pressable>
@@ -687,7 +839,7 @@ export function HomeView() {
                 : locationResult?.reason ??
                   'Allow location to see the closest stations around you.'}
             </AppText>
-            {locationResult?.status === 'denied' && !locationResult.canAskAgain ||
+            {(locationResult?.status === 'denied' && !locationResult.canAskAgain) ||
             locationResult?.status === 'unavailable' ? (
               <Button
                 label="Open Settings"
@@ -711,18 +863,27 @@ export function HomeView() {
           </View>
         ) : (
           nearbyStations.map((item) => {
-            const lineInfo = stationLinesMap.get(item.station.stationId);
+            const uniqueLineIds = [...new Set(item.lineIds)].slice(0, 4);
+            const freq = formatStationScheduledFrequency(
+              timingsByStation.get(item.station.stationId) ?? [],
+              nowDate,
+            );
+            const metaText = freq
+              ? `${freq} · ${item.formattedDistance}`
+              : item.formattedDistance;
+
             return (
               <View key={item.station.stationId}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${item.station.stationName}, ${item.formattedDistance}`}
-                  onPress={() =>
+                  accessibilityLabel={`${item.station.stationName}, ${metaText}`}
+                  onPress={() => {
+                    selectionTick();
                     router.push({
                       pathname: '/station-details',
                       params: { stationId: item.station.stationId },
-                    })
-                  }
+                    });
+                  }}
                   style={({ pressed }) => [
                     styles.listRow,
                     {
@@ -732,6 +893,22 @@ export function HomeView() {
                     },
                   ]}
                 >
+                  <View style={styles.nearbyCorridorBars}>
+                    {uniqueLineIds.map((lineId) => (
+                      <View
+                        key={lineId}
+                        style={[
+                          styles.corridorDot,
+                          {
+                            backgroundColor: getMetroLineColor(
+                              resolveMetroLineTokenId(null, lineId),
+                              theme.mode,
+                            ),
+                          },
+                        ]}
+                      />
+                    ))}
+                  </View>
                   <View style={styles.listRowMain}>
                     <AppText
                       variant="bodyMedium"
@@ -740,16 +917,15 @@ export function HomeView() {
                     >
                       {item.station.stationName}
                     </AppText>
-                    <StationLineBadges
-                      lineIds={item.lineIds}
-                      lineCodes={lineInfo?.lineCodes}
-                      compact
-                      maxVisible={4}
-                    />
+                    <AppText variant="caption" tone="secondary" tabular>
+                      {metaText}
+                    </AppText>
                   </View>
-                  <AppText variant="caption" tone="secondary" tabular>
-                    {item.formattedDistance}
-                  </AppText>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={16}
+                    color={theme.colors.textSecondary}
+                  />
                 </Pressable>
                 <Divider />
               </View>
@@ -777,43 +953,46 @@ export function HomeView() {
 
 const styles = StyleSheet.create({
   settingsIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
   attentionDot: {
     position: 'absolute',
-    top: 7,
-    right: 7,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+    top: 9,
+    right: 9,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   swapRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    marginVertical: -2,
   },
   swapDivider: {
     flex: 1,
   },
   swapBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  nearestFillChip: {
+  nearestActionBtn: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 38,
+    borderWidth: 1,
     marginTop: 2,
   },
   sectionHeader: {
@@ -821,6 +1000,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 8,
+    gap: 8,
+  },
+  nearbyTitleCol: {
+    gap: 1,
+  },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    minHeight: 36,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   listRow: {
     flexDirection: 'row',
@@ -830,9 +1022,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     gap: 12,
   },
+  nearbyCorridorBars: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    minWidth: 14,
+  },
+  corridorDot: {
+    width: 8,
+    height: 18,
+    borderRadius: 4,
+  },
   listRowMain: {
     flex: 1,
-    gap: 4,
+    gap: 3,
   },
   pinnedSubRow: {
     flexDirection: 'row',

@@ -345,7 +345,7 @@ export function AssistantView() {
 
   return (
     <Screen
-      title="Ask"
+      title="AI Guide"
       compactHeader
       scrollable={false}
       headerRight={
@@ -378,7 +378,10 @@ export function AssistantView() {
           </AppText>
         </Pressable>
       }
-      contentStyle={styles.screenContent}
+      contentStyle={[
+        styles.screenContent,
+        { paddingBottom: theme.layout.floatingDockOffset },
+      ]}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

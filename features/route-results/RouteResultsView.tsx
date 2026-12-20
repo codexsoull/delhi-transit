@@ -13,7 +13,8 @@ import {
   RouteTimeline,
   StartJourneyButton,
 } from '@/components/journey';
-import { AppText, Button, Divider, PlaceholderBanner } from '@/components/ui';
+import { AppText, Button, Divider, LineAmbientGlow, PlaceholderBanner } from '@/components/ui';
+import { getMetroLineColor } from '@/constants/metroLines';
 import {
   DEV_PREFERENCE_DEFAULT_ROUTE_ID,
   DEV_SAMPLE_ROUTES,
@@ -30,6 +31,7 @@ import {
   evaluateSmartRoutes,
   sortEvaluatedRoutes,
 } from '@/services/routing/recommendation';
+import { shouldShowExitGatesSection } from '@/services/routing/routePresentation';
 import { formatGateLandmark } from '@/services/stations/textFormatters';
 import { subscribeToSnapshotChanges } from '@/services/storage/database';
 import { syncDevLanSnapshot } from '@/services/storage/devLanSnapshot';
@@ -41,7 +43,9 @@ import type {
   PaymentMethod,
   StationGateRecord,
   StationPlatformRecord,
+  StationTimingRecord,
 } from '@/services/storage/types';
+import { selectionTick } from '@/utils/haptics';
 import {
   expoUserDataRepository,
   subscribeToUserDataChanges,
@@ -56,6 +60,7 @@ interface OfflineSnapshotDataState {
   readonly graph: OfflineTransitGraph;
   readonly fareRules: readonly FareRuleRecord[];
   readonly platforms: readonly StationPlatformRecord[];
+  readonly timings: readonly StationTimingRecord[];
   readonly travelDateIso: string;
 }
 
@@ -204,14 +209,16 @@ export function RouteResultsView() {
       offlineTransitRepository.loadGraphSnapshot(),
       offlineTransitRepository.getFareRules(),
       offlineTransitRepository.listAllStationPlatforms(),
+      offlineTransitRepository.listAllStationTimings().catch(() => [] as StationTimingRecord[]),
     ])
-      .then(([graph, fareRules, platforms]) => {
+      .then(([graph, fareRules, platforms, timings]) => {
         if (cancelled) return;
         const { travelDateIso } = getTodayIsoAndDayType();
         setSnapshotData({
           graph,
           fareRules,
           platforms,
+          timings,
           travelDateIso,
         });
         setOfflineLoading(false);
@@ -280,6 +287,7 @@ export function RouteResultsView() {
           snapshotData.graph,
           idx,
           snapshotData.platforms,
+          snapshotData.timings,
         ),
       );
       return { routes: viewModels, error: null };
@@ -396,6 +404,7 @@ export function RouteResultsView() {
   };
 
   const handleSelectPreference = (preference: RoutePreferenceId) => {
+    selectionTick();
     setSelectedPreference(preference);
     if (isDevPreviewMode) {
       setSelectedRouteId(DEV_PREFERENCE_DEFAULT_ROUTE_ID[preference]);
@@ -407,6 +416,7 @@ export function RouteResultsView() {
   };
 
   const handleSelectAlternative = (routeId: string) => {
+    selectionTick();
     setSelectedRouteId(routeId);
     setJourneyStarted(false);
   };
@@ -433,11 +443,17 @@ export function RouteResultsView() {
     setJourneyStarted((prev) => !prev);
   };
 
+  const primaryGlowColor = getMetroLineColor(
+    activeRoute?.lineRibbonIds?.[0] ?? 'violet',
+    theme.mode,
+  );
+
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}
       style={[styles.safeArea, { backgroundColor: theme.colors.background }]}
     >
+      <LineAmbientGlow color={primaryGlowColor} />
       <View
         style={[
           styles.frame,
@@ -673,7 +689,9 @@ export function RouteResultsView() {
               <RouteTimeline steps={activeRoute.steps} />
 
               {/* Destination Exit Gates — Hairline Section */}
-              {!isDevPreviewMode && destinationStationId && destinationGates.length > 0 ? (
+              {!isDevPreviewMode &&
+              destinationStationId &&
+              shouldShowExitGatesSection(destinationGates) ? (
                 <View style={styles.sectionBlock}>
                   <AppText
                     variant="label"

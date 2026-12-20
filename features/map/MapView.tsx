@@ -16,6 +16,12 @@ import { PlaceExitFinder } from '@/features/map/PlaceExitFinder';
 import { resolveMetroLineToken } from '@/features/route-results/routeMapper';
 import { useTheme } from '@/hooks/useTheme';
 import {
+  setRideDestination,
+  setRideOrigin,
+} from '@/services/journey/rideSelectionStore';
+import { getPassiveLocationState } from '@/services/location/deviceLocation';
+import type { GeoCoordinates } from '@/services/location/nearbyStations';
+import {
   buildNetworkLineDirectory,
   type NetworkLineSummary,
 } from '@/services/network/lineExplorer';
@@ -29,7 +35,11 @@ import {
 } from '@/services/storage/database';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
 import { formatMetroLineShortLabel } from '@/services/stations/textFormatters';
-import type { SnapshotState } from '@/services/storage/types';
+import type {
+  OfflineStationRecord,
+  SnapshotState,
+} from '@/services/storage/types';
+import { selectionTick } from '@/utils/haptics';
 
 type MapMode = 'map' | 'lines' | 'places';
 
@@ -57,6 +67,13 @@ export function MapView() {
   const [mapHighlightLineId, setMapHighlightLineId] = useState<string | null>(null);
   const [schematic, setSchematic] = useState<SchematicLayout | null>(null);
   const [schematicError, setSchematicError] = useState<string | null>(null);
+  const [stationsById, setStationsById] = useState<
+    Map<string, OfflineStationRecord>
+  >(() => new Map());
+  const [primaryFormerByStation, setPrimaryFormerByStation] = useState<
+    Map<string, string>
+  >(() => new Map());
+  const [userCoords, setUserCoords] = useState<GeoCoordinates | null>(null);
 
   const loadDirectory = useCallback(async () => {
     const state = await getActiveSnapshotState();
@@ -66,6 +83,8 @@ export function MapView() {
     if (state.status !== 'ready') {
       setLines([]);
       setSelectedLineId(null);
+      setStationsById(new Map());
+      setPrimaryFormerByStation(new Map());
       return;
     }
 
@@ -76,11 +95,32 @@ export function MapView() {
         setSchematicError('Unable to read the network graph from the offline snapshot.'),
       );
 
+    getPassiveLocationState()
+      .then((res) => {
+        setUserCoords(res.status === 'granted' ? res.coords : null);
+      })
+      .catch(() => setUserCoords(null));
+
     try {
-      const [stations, boardingNodes] = await Promise.all([
+      const [stations, boardingNodes, aliases] = await Promise.all([
         offlineTransitRepository.listAllStations(),
         offlineTransitRepository.listAllBoardingNodes(),
+        offlineTransitRepository.listAllStationAliases().catch(() => []),
       ]);
+      const stationMap = new Map<string, OfflineStationRecord>();
+      for (const stn of stations) {
+        stationMap.set(stn.stationId, stn);
+      }
+      setStationsById(stationMap);
+
+      const formerMap = new Map<string, string>();
+      for (const alias of aliases) {
+        if (alias.isPrimaryFormerName && !formerMap.has(alias.stationId)) {
+          formerMap.set(alias.stationId, alias.aliasName);
+        }
+      }
+      setPrimaryFormerByStation(formerMap);
+
       const directory = buildNetworkLineDirectory(stations, boardingNodes);
       setLines(directory);
       setSelectedLineId((prev) =>
@@ -91,8 +131,30 @@ export function MapView() {
     } catch {
       setLines([]);
       setSelectedLineId(null);
+      setStationsById(new Map());
+      setPrimaryFormerByStation(new Map());
     }
   }, []);
+
+  const handleSetOriginFromMap = useCallback(
+    (stationId: string) => {
+      const record = stationsById.get(stationId);
+      if (!record) return;
+      setRideOrigin(record, { touchedByUser: true, autoRoute: true });
+      router.push('/');
+    },
+    [stationsById],
+  );
+
+  const handleSetDestinationFromMap = useCallback(
+    (stationId: string) => {
+      const record = stationsById.get(stationId);
+      if (!record) return;
+      setRideDestination(record, { autoRoute: true });
+      router.push('/');
+    },
+    [stationsById],
+  );
 
   useEffect(() => {
     loadDirectory();
@@ -119,6 +181,7 @@ export function MapView() {
   const activeLineColor = activeLine
     ? getMetroLineColor(
         resolveMetroLineToken(activeLine.lineCode, activeLine.lineId),
+        theme.mode,
       )
     : theme.colors.accent;
 
@@ -131,7 +194,7 @@ export function MapView() {
       scrollable={!isMapCanvasMode}
       contentStyle={
         isMapCanvasMode
-          ? { flex: 1, paddingBottom: theme.spacing.md }
+          ? { flex: 1, paddingBottom: theme.layout.floatingDockOffset }
           : undefined
       }
     >
@@ -183,7 +246,10 @@ export function MapView() {
                   key={option.id}
                   accessibilityRole="tab"
                   accessibilityState={{ selected }}
-                  onPress={() => setMode(option.id)}
+                  onPress={() => {
+                    selectionTick();
+                    setMode(option.id);
+                  }}
                   style={[
                     styles.modeBtn,
                     {
@@ -226,7 +292,10 @@ export function MapView() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ selected: mapHighlightLineId === null }}
-                onPress={() => setMapHighlightLineId(null)}
+                onPress={() => {
+                  selectionTick();
+                  setMapHighlightLineId(null);
+                }}
                 style={[
                   styles.lineChip,
                   {
@@ -257,6 +326,7 @@ export function MapView() {
                   : line.lineId === activeLine?.lineId;
               const swatchColor = getMetroLineColor(
                 resolveMetroLineToken(line.lineCode, line.lineId),
+                theme.mode,
               );
               return (
                 <Pressable
@@ -264,6 +334,7 @@ export function MapView() {
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   onPress={() => {
+                    selectionTick();
                     if (mode === 'map') {
                       setMapHighlightLineId((prev) =>
                         prev === line.lineId ? null : line.lineId,
@@ -316,19 +387,25 @@ export function MapView() {
                 </AppText>
               </Card>
             ) : (
-              <View style={{ flex: 1, gap: theme.spacing.xs }}>
+              <View style={{ flex: 1 }}>
                 <NetworkMapCanvas
                   layout={schematic}
                   highlightLineId={mapHighlightLineId}
+                  userCoords={userCoords}
+                  primaryFormerByStation={primaryFormerByStation}
                   onSelectStation={openStation}
+                  onSetOrigin={handleSetOriginFromMap}
+                  onSetDestination={handleSetDestinationFromMap}
                 />
-                <AppText variant="caption" tone="tertiary">
-                  {`Pinch with 2 fingers or drag to pan. Tap any dot to inspect.${
-                    schematic.unplacedStationCount > 0
-                      ? ` ${schematic.unplacedStationCount} station(s) lack coordinates.`
-                      : ''
-                  }`}
-                </AppText>
+                {schematic.unplacedStationCount > 0 ? (
+                  <AppText
+                    variant="caption"
+                    tone="tertiary"
+                    style={{ marginTop: 6 }}
+                  >
+                    {`${schematic.unplacedStationCount} station(s) lack coordinates.`}
+                  </AppText>
+                ) : null}
               </View>
             )
           ) : activeLine ? (

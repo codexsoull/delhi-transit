@@ -12,6 +12,10 @@
  * clusters while keeping compass directions intact.
  */
 
+import {
+  calculateHaversineDistanceMeters,
+  type GeoCoordinates,
+} from '../location/nearbyStations';
 import type { OfflineTransitGraph } from '../storage/types';
 
 export interface SchematicStationPoint {
@@ -23,6 +27,9 @@ export interface SchematicStationPoint {
   readonly y: number;
   readonly lineIds: readonly string[];
   readonly isInterchange: boolean;
+  readonly isTerminus: boolean;
+  readonly latitude: number | null;
+  readonly longitude: number | null;
 }
 
 export interface SchematicLineSegment {
@@ -35,6 +42,7 @@ export interface SchematicLineSegment {
   readonly y1: number;
   readonly x2: number;
   readonly y2: number;
+  readonly isWalkConnector?: boolean;
 }
 
 export interface SchematicLineInfo {
@@ -59,7 +67,7 @@ export const EMPTY_SCHEMATIC_LAYOUT: SchematicLayout = {
   unplacedStationCount: 0,
 };
 
-const PADDING_RATIO = 0.04;
+const PADDING_RATIO = 0.08;
 const DENSE_NETWORK_THRESHOLD = 15;
 const RADIAL_EXPANSION_EXPONENT = 0.72;
 const RELAXATION_ITERATIONS = 14;
@@ -388,11 +396,39 @@ export function buildSchematicLayout(graph: OfflineTransitGraph): SchematicLayou
   }
 
   const nameById = new Map(placeable.map((p) => [p.id, p.name] as const));
+  const geoById = new Map(
+    placeable.map((p) => [p.id, { lat: p.lat, lon: p.lon }] as const),
+  );
+
+  // Track undirected per-line degree so terminal stations get priority labels at low zoom
+  const lineNeighbors = new Map<string, Map<string, Set<string>>>();
+  for (const edges of graph.adjacency.values()) {
+    for (const edge of edges) {
+      if (edge.edgeType !== 'TRACK' || !edge.lineId) continue;
+      const fromNode = graph.nodes.get(edge.fromNodeId);
+      const toNode = graph.nodes.get(edge.toNodeId);
+      if (!fromNode || !toNode || fromNode.stationId === toNode.stationId) continue;
+      let byStation = lineNeighbors.get(edge.lineId);
+      if (!byStation) {
+        byStation = new Map();
+        lineNeighbors.set(edge.lineId, byStation);
+      }
+      if (!byStation.has(fromNode.stationId)) byStation.set(fromNode.stationId, new Set());
+      if (!byStation.has(toNode.stationId)) byStation.set(toNode.stationId, new Set());
+      byStation.get(fromNode.stationId)!.add(toNode.stationId);
+      byStation.get(toNode.stationId)!.add(fromNode.stationId);
+    }
+  }
+
   const position = new Map<string, { x: number; y: number }>();
   const stations: SchematicStationPoint[] = [];
   for (const c of coords) {
     position.set(c.id, { x: c.x, y: c.y });
     const lineIds = [...(linesByStation.get(c.id) ?? [])].sort();
+    const isTerminus = lineIds.some(
+      (lid) => (lineNeighbors.get(lid)?.get(c.id)?.size ?? 0) === 1,
+    );
+    const geo = geoById.get(c.id);
     stations.push({
       stationId: c.id,
       stationName: nameById.get(c.id)!,
@@ -400,6 +436,9 @@ export function buildSchematicLayout(graph: OfflineTransitGraph): SchematicLayou
       y: c.y,
       lineIds,
       isInterchange: lineIds.length > 1,
+      isTerminus,
+      latitude: geo ? geo.lat : null,
+      longitude: geo ? geo.lon : null,
     });
   }
   stations.sort((a, b) => (a.stationId < b.stationId ? -1 : a.stationId > b.stationId ? 1 : 0));
@@ -407,7 +446,8 @@ export function buildSchematicLayout(graph: OfflineTransitGraph): SchematicLayou
   const segmentMap = new Map<string, SchematicLineSegment>();
   for (const edges of graph.adjacency.values()) {
     for (const edge of edges) {
-      if (edge.edgeType !== 'TRACK' || !edge.lineId) continue;
+      const isWalk = edge.edgeType === 'WALK';
+      if (!isWalk && (edge.edgeType !== 'TRACK' || !edge.lineId)) continue;
       const fromNode = graph.nodes.get(edge.fromNodeId);
       const toNode = graph.nodes.get(edge.toNodeId);
       if (!fromNode || !toNode || fromNode.stationId === toNode.stationId) continue;
@@ -419,20 +459,22 @@ export function buildSchematicLayout(graph: OfflineTransitGraph): SchematicLayou
         fromNode.stationId < toNode.stationId
           ? [fromNode.stationId, toNode.stationId]
           : [toNode.stationId, fromNode.stationId];
-      const segmentId = `${edge.lineId}|${s1}|${s2}`;
+      const lineId = isWalk ? 'WALK' : edge.lineId!;
+      const segmentId = `${lineId}|${s1}|${s2}`;
       if (segmentMap.has(segmentId)) continue;
       const p1 = position.get(s1)!;
       const p2 = position.get(s2)!;
       segmentMap.set(segmentId, {
         segmentId,
-        lineId: edge.lineId,
-        lineCode: lineCodes.get(edge.lineId) ?? edge.lineId,
+        lineId,
+        lineCode: isWalk ? 'WALK' : (lineCodes.get(lineId) ?? lineId),
         fromStationId: s1,
         toStationId: s2,
         x1: p1.x,
         y1: p1.y,
         x2: p2.x,
         y2: p2.y,
+        ...(isWalk ? { isWalkConnector: true } : {}),
       });
     }
   }
@@ -466,16 +508,68 @@ export interface VisibleStationLabel {
   readonly screenX: number;
   readonly screenY: number;
   readonly isInterchange: boolean;
+  readonly isTerminus: boolean;
+  readonly width: number;
 }
 
-const LABEL_BOX_WIDTH = 108;
-const LABEL_BOX_HEIGHT = 16;
-const LABEL_OFFSET_X = 7;
-const LABEL_OFFSET_Y = -8;
+const LABEL_BOX_HEIGHT = 18;
+const LABEL_OFFSET_X = 9;
+const LABEL_OFFSET_Y = -9;
+const MAX_GPS_PROJECTION_DISTANCE_M = 3500;
+
+/**
+ * Projects a real WGS-84 GPS coordinate onto the schematic 0..1 map canvas
+ * via inverse-distance weighting over the 3 nearest stations within 3.5 km.
+ */
+export function projectGpsToSchematicPoint(
+  stations: readonly SchematicStationPoint[],
+  coords: GeoCoordinates,
+  maxDistanceMeters: number = MAX_GPS_PROJECTION_DISTANCE_M,
+): { readonly x: number; readonly y: number } | null {
+  if (
+    !Number.isFinite(coords.latitude) ||
+    !Number.isFinite(coords.longitude)
+  ) {
+    return null;
+  }
+
+  const nearest: { readonly station: SchematicStationPoint; readonly distM: number }[] = [];
+  for (const stn of stations) {
+    if (!isFiniteCoord(stn.latitude) || !isFiniteCoord(stn.longitude)) continue;
+    const distM = calculateHaversineDistanceMeters(coords, {
+      latitude: stn.latitude,
+      longitude: stn.longitude,
+    });
+    if (distM > maxDistanceMeters) continue;
+    nearest.push({ station: stn, distM });
+  }
+
+  if (nearest.length === 0) return null;
+  nearest.sort((a, b) => a.distM - b.distM);
+
+  const closest = nearest[0]!;
+  if (closest.distM < 5) {
+    return { x: closest.station.x, y: closest.station.y };
+  }
+
+  const top = nearest.slice(0, 3);
+  let weightSum = 0;
+  let xSum = 0;
+  let ySum = 0;
+  for (const item of top) {
+    const w = 1 / Math.max(item.distM, 1);
+    weightSum += w;
+    xSum += item.station.x * w;
+    ySum += item.station.y * w;
+  }
+  if (weightSum <= 0) return null;
+  return { x: xSum / weightSum, y: ySum / weightSum };
+}
 
 /**
  * Selects a non-overlapping subset of station labels inside the active
- * viewport, prioritizing interchange hubs and highlighted corridors.
+ * viewport, showing ONLY interchanges & termini at low zoom and revealing
+ * intermediate stations as the user zooms in or filters to a corridor.
  */
 export function selectVisibleStationLabels(
   stations: readonly SchematicStationPoint[],
@@ -493,13 +587,14 @@ export function selectVisibleStationLabels(
   } = options;
 
   const showRegular =
-    scale >= 1.9 || (highlightLineId !== null && scale >= 1.35);
+    scale >= 1.55 || (highlightLineId !== null && scale >= 1.15);
 
   interface Candidate {
     readonly station: SchematicStationPoint;
     readonly sx: number;
     readonly sy: number;
     readonly priority: number;
+    readonly width: number;
   }
 
   const candidates: Candidate[] = [];
@@ -507,7 +602,7 @@ export function selectVisibleStationLabels(
     const onHighlight =
       highlightLineId === null || stn.lineIds.includes(highlightLineId);
     if (highlightLineId !== null && !onHighlight) continue;
-    if (!stn.isInterchange && !showRegular) continue;
+    if (!stn.isInterchange && !stn.isTerminus && !showRegular) continue;
 
     const sx = stn.x * worldWidth * scale + translateX;
     const sy = stn.y * worldHeight * scale + translateY;
@@ -523,9 +618,11 @@ export function selectVisibleStationLabels(
 
     const priority =
       (stn.isInterchange ? 10 : 0) +
+      (stn.isTerminus ? 6 : 0) +
       (highlightLineId !== null && onHighlight ? 5 : 0) +
       stn.lineIds.length;
-    candidates.push({ station: stn, sx, sy, priority });
+    const width = Math.max(56, Math.round(stn.stationName.length * 6.5 + 14));
+    candidates.push({ station: stn, sx, sy, priority, width });
   }
 
   candidates.sort((a, b) => {
@@ -546,12 +643,15 @@ export function selectVisibleStationLabels(
   const visible: VisibleStationLabel[] = [];
 
   for (const cand of candidates) {
-    const left = cand.sx + LABEL_OFFSET_X;
+    let left = cand.sx + LABEL_OFFSET_X;
     const top = cand.sy + LABEL_OFFSET_Y;
-    const right = left + LABEL_BOX_WIDTH;
+    if (left + cand.width > viewportWidth - 4 && cand.sx - LABEL_OFFSET_X - cand.width >= 4) {
+      left = cand.sx - LABEL_OFFSET_X - cand.width;
+    }
+    const right = left + cand.width;
     const bottom = top + LABEL_BOX_HEIGHT;
 
-    if (right > viewportWidth - 4 || top < 2 || bottom > viewportHeight - 2) {
+    if (left < 2 || right > viewportWidth - 2 || top < 2 || bottom > viewportHeight - 2) {
       continue;
     }
 
@@ -576,6 +676,8 @@ export function selectVisibleStationLabels(
       screenX: left,
       screenY: top,
       isInterchange: cand.station.isInterchange,
+      isTerminus: cand.station.isTerminus,
+      width: cand.width,
     });
   }
 

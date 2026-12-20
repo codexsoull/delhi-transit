@@ -856,6 +856,29 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
     return map.get(stationId) ?? null;
   }
 
+  async listAllStationTimings(): Promise<StationTimingRecord[]> {
+    const handle = await getActiveSnapshotHandle();
+    if (!handle) {
+      return [];
+    }
+
+    const tables = await this.getTableNames(handle);
+    if (!tables.has('station_timings')) {
+      return [];
+    }
+
+    const key = this.cacheKey(handle);
+    return this.cache.getOrLoad(key, 'timings', async () => {
+      const rows = await handle.db.getAllAsync<StationTimingRow>(
+        `SELECT timing_id, station_id, line_id, line_code,
+                direction_headsign, day_type, first_train_time, last_train_time, trip_count
+         FROM station_timings
+         ORDER BY station_id ASC, line_id ASC, day_type ASC, direction_headsign ASC;`,
+      );
+      return rows.map(mapStationTimingRow);
+    });
+  }
+
   async getStationTimings(stationId: string): Promise<StationTimingRecord[]> {
     const handle = await getActiveSnapshotHandle();
     if (!handle) {
@@ -867,15 +890,11 @@ export class ExpoSqliteTransitRepository implements TransitRepository {
       return [];
     }
 
-    const rows = await handle.db.getAllAsync<StationTimingRow>(
-      `SELECT timing_id, station_id, line_id, line_code,
-              direction_headsign, day_type, first_train_time, last_train_time, trip_count
-       FROM station_timings
-       WHERE station_id = ?
-       ORDER BY line_code ASC, day_type ASC, direction_headsign ASC, timing_id ASC;`,
-      stationId,
+    const key = this.cacheKey(handle);
+    const map = await this.cache.getOrLoad(key, 'timingsByStation', async () =>
+      indexByStation(await this.listAllStationTimings(), (t) => t.stationId),
     );
-    return rows.map(mapStationTimingRow);
+    return [...(map.get(stationId) ?? [])];
   }
 
   async getStationPlatforms(stationId: string): Promise<StationPlatformRecord[]> {

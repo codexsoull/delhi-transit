@@ -6,6 +6,7 @@ import { AppText } from '@/components/ui';
 import { getMetroLineToken } from '@/constants/metroLines';
 import { useTheme } from '@/hooks/useTheme';
 import type { RouteLineSegmentItem } from '@/types/transit';
+import { selectionTick } from '@/utils/haptics';
 
 export interface MetroLineSegmentProps {
   segment: RouteLineSegmentItem;
@@ -18,10 +19,14 @@ export function MetroLineSegment({
 }: MetroLineSegmentProps) {
   const { theme } = useTheme();
   const [expanded, setExpanded] = useState(false);
-  const lineToken = getMetroLineToken(segment.lineId);
+  const lineToken = getMetroLineToken(segment.lineId, theme.mode);
   const lineColor = lineToken.color;
   const intermediateStations = segment.intermediateStations ?? [];
   const hasIntermediate = intermediateStations.length > 0;
+
+  const stopsAndDuration = segment.durationLabel
+    ? `${segment.stopsLabel} · ${segment.durationLabel}`
+    : segment.stopsLabel;
 
   return (
     <View style={styles.row}>
@@ -77,42 +82,54 @@ export function MetroLineSegment({
             {segment.fromStation}
           </AppText>
 
-          {hasIntermediate ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                expanded
-                  ? 'Hide intermediate stops'
-                  : `Show ${intermediateStations.length} intermediate stops`
-              }
-              onPress={() => setExpanded((prev) => !prev)}
-              hitSlop={6}
-              style={({ pressed }) => [
-                styles.stopsToggle,
-                {
-                  backgroundColor: pressed
-                    ? theme.colors.surfaceContainerHigh
-                    : theme.colors.surfaceContainer,
-                  borderRadius: theme.radii.sm,
-                },
-              ]}
-            >
-              <AppText variant="caption" tone="accent" style={styles.tabular}>
-                {expanded
-                  ? `Hide ${intermediateStations.length} intermediate stops`
-                  : `${segment.stopsLabel} (${intermediateStations.length} intermediate)`}
+          <View style={styles.stopsMetaRow}>
+            {hasIntermediate ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  expanded
+                    ? 'Hide intermediate stops'
+                    : `Show ${intermediateStations.length} intermediate stops`
+                }
+                onPress={() => {
+                  selectionTick();
+                  setExpanded((prev) => !prev);
+                }}
+                hitSlop={6}
+                style={({ pressed }) => [
+                  styles.stopsToggle,
+                  {
+                    backgroundColor: pressed
+                      ? theme.colors.surfaceContainerHigh
+                      : theme.colors.surface,
+                    borderColor: theme.colors.hairline,
+                    borderRadius: theme.radii.sm,
+                  },
+                ]}
+              >
+                <AppText variant="caption" tone="primary" style={styles.tabular}>
+                  {expanded
+                    ? `Hide ${intermediateStations.length} stops`
+                    : stopsAndDuration}
+                </AppText>
+                <Ionicons
+                  name={expanded ? 'chevron-up' : 'chevron-down'}
+                  size={14}
+                  color={theme.colors.textSecondary}
+                />
+              </Pressable>
+            ) : (
+              <AppText variant="caption" tone="secondary" style={styles.tabular}>
+                {stopsAndDuration}
               </AppText>
-              <Ionicons
-                name={expanded ? 'chevron-up' : 'chevron-down'}
-                size={14}
-                color={theme.colors.accent}
-              />
-            </Pressable>
-          ) : (
-            <AppText variant="caption" tone="tertiary" style={styles.tabular}>
-              {segment.stopsLabel}
-            </AppText>
-          )}
+            )}
+
+            {segment.frequencyLabel ? (
+              <AppText variant="caption" tone="secondary" tabular>
+                {segment.frequencyLabel}
+              </AppText>
+            ) : null}
+          </View>
 
           {expanded && hasIntermediate ? (
             <View
@@ -145,29 +162,29 @@ export function MetroLineSegment({
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    gap: 16,
+    gap: 14,
   },
   rail: {
     width: 20,
     alignItems: 'center',
   },
   dot: {
-    width: 11,
-    height: 11,
+    width: 12,
+    height: 12,
     borderRadius: 6,
-    marginTop: 6,
+    marginTop: 5,
     flexShrink: 0,
   },
   line: {
-    width: 3,
+    width: 3.5,
     flex: 1,
     minHeight: 32,
     marginVertical: 4,
-    borderRadius: 1.5,
+    borderRadius: 1.75,
   },
   endRing: {
-    width: 11,
-    height: 11,
+    width: 12,
+    height: 12,
     borderRadius: 6,
     borderWidth: 2.5,
     marginBottom: 4,
@@ -184,12 +201,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   lineBadge: {
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 3,
   },
   lineBadgeText: {
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 15,
     fontWeight: '700',
   },
   direction: {
@@ -198,13 +215,19 @@ const styles = StyleSheet.create({
   stationEndpointBlock: {
     gap: 6,
   },
+  stopsMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 10,
+  },
   stopsToggle: {
-    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   intermediateList: {
     borderLeftWidth: 2,

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  LayoutAnimation,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  UIManager,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,10 +21,16 @@ import {
   Badge,
   Button,
   Divider,
+  LineAmbientGlow,
   PlaceholderBanner,
   StationLineBadges,
 } from '@/components/ui';
+import {
+  getMetroLineColor,
+  resolveMetroLineTokenId,
+} from '@/constants/metroLines';
 import { useTheme } from '@/hooks/useTheme';
+import { impactLight, selectionTick } from '@/utils/haptics';
 import { parseStructuredFacilities } from '@/services/stations/facilityParser';
 import { recommendExitGates } from '@/services/stations/gateRecommender';
 import {
@@ -60,9 +69,12 @@ import {
   subscribeToUserDataChanges,
 } from '@/services/storage/userDataRepository';
 
-const VIOLET_ACCENT = '#7052E7';
-const VIOLET_SOFT_DARK = 'rgba(112, 82, 231, 0.18)';
-const VIOLET_SOFT_LIGHT = 'rgba(112, 82, 231, 0.12)';
+if (
+  Platform.OS === 'android' &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 interface StationTransferSummary {
   readonly fromLineCode: string;
@@ -386,9 +398,19 @@ export function StationDetailsView() {
     Linking.openURL(url).catch(() => undefined);
   };
 
-  const cardSurface = isDark ? '#1C1C1F' : theme.colors.surface;
-  const pageBackground = isDark ? '#121213' : theme.colors.background;
-  const violetSoft = isDark ? VIOLET_SOFT_DARK : VIOLET_SOFT_LIGHT;
+  const cardSurface = theme.colors.surface;
+  const pageBackground = theme.colors.background;
+  const primaryGlowColor =
+    details?.boardingNodes[0]
+      ? getMetroLineColor(
+          resolveMetroLineTokenId(
+            details.boardingNodes[0].lineCode,
+            details.boardingNodes[0].lineId,
+          ),
+          theme.mode,
+        )
+      : theme.colors.brandAccent;
+  const violetSoft = theme.colors.brandAccentSoft;
 
   // Pair facility items into rows of 2 so the inline drawer expands directly beneath the tapped row
   const facilityRows = useMemo(() => {
@@ -410,6 +432,7 @@ export function StationDetailsView() {
       edges={['top', 'left', 'right']}
       style={[styles.safeArea, { backgroundColor: pageBackground }]}
     >
+      <LineAmbientGlow color={primaryGlowColor} />
       <View
         style={[
           styles.frame,
@@ -556,13 +579,16 @@ export function StationDetailsView() {
                       key={tab.id}
                       accessibilityRole="tab"
                       accessibilityState={{ selected }}
-                      onPress={() => setActiveTab(tab.id)}
+                      onPress={() => {
+                        selectionTick();
+                        setActiveTab(tab.id);
+                      }}
                       style={[
                         styles.segmentBtn,
                         selected
                           ? {
                               backgroundColor: isDark
-                                ? '#2A2A2F'
+                                ? theme.colors.surfaceElevated
                                 : theme.colors.background,
                               borderColor: theme.colors.hairline,
                               borderWidth: StyleSheet.hairlineWidth,
@@ -612,13 +638,16 @@ export function StationDetailsView() {
                           key={dayOpt.id}
                           accessibilityRole="radio"
                           accessibilityState={{ selected: active }}
-                          onPress={() => setSelectedTimingDay(dayOpt.id)}
+                          onPress={() => {
+                            selectionTick();
+                            setSelectedTimingDay(dayOpt.id);
+                          }}
                           style={[
                             styles.daySegmentBtn,
                             {
                               backgroundColor: active
                                 ? isDark
-                                  ? '#2A2A2F'
+                                  ? theme.colors.surfaceElevated
                                   : theme.colors.surface
                                 : 'transparent',
                               borderColor: active
@@ -776,20 +805,29 @@ export function StationDetailsView() {
                                       key={item.facilityId}
                                       accessibilityRole="button"
                                       accessibilityState={{ expanded: isSelected }}
-                                      onPress={() =>
+                                      onPress={() => {
+                                        impactLight();
+                                        LayoutAnimation.configureNext(
+                                          LayoutAnimation.Presets.easeInEaseOut,
+                                        );
                                         setExpandedFacilityId((prev) =>
                                           prev === item.facilityId
                                             ? null
                                             : item.facilityId,
-                                        )
-                                      }
+                                        );
+                                      }}
                                       style={({ pressed }) => [
                                         styles.facilityTile,
                                         {
                                           backgroundColor: cardSurface,
                                           borderColor: isSelected
-                                            ? VIOLET_ACCENT
+                                            ? theme.colors.brandAccent
                                             : theme.colors.hairline,
+                                          borderTopColor: isSelected
+                                            ? theme.colors.brandAccent
+                                            : isDark
+                                              ? 'rgba(255, 255, 255, 0.14)'
+                                              : 'rgba(17, 17, 20, 0.12)',
                                           opacity: pressed ? 0.85 : 1,
                                         },
                                       ]}
@@ -800,7 +838,7 @@ export function StationDetailsView() {
                                           size={18}
                                           color={
                                             isSelected
-                                              ? VIOLET_ACCENT
+                                              ? theme.colors.brandAccent
                                               : theme.colors.textPrimary
                                           }
                                         />
@@ -839,10 +877,8 @@ export function StationDetailsView() {
                                   style={[
                                     styles.drawerCard,
                                     {
-                                      backgroundColor: isDark
-                                        ? '#18181C'
-                                        : theme.colors.surfaceElevated,
-                                      borderColor: 'rgba(112, 82, 231, 0.35)',
+                                      backgroundColor: theme.colors.surfaceElevated,
+                                      borderColor: theme.colors.brandAccent,
                                     },
                                   ]}
                                 >
@@ -961,7 +997,7 @@ export function StationDetailsView() {
                                             venue.venueType === 'FOOD_COURT'
                                               ? isDark
                                                 ? '#C4B5FD'
-                                                : VIOLET_ACCENT
+                                                : theme.colors.brandAccent
                                               : theme.colors.textSecondary,
                                         },
                                       ]}
@@ -1070,7 +1106,7 @@ export function StationDetailsView() {
                                 {
                                   backgroundColor: cardSurface,
                                   borderColor: badge.isHighlighted
-                                    ? 'rgba(112, 82, 231, 0.42)'
+                                    ? 'rgba(124, 92, 255, 0.42)'
                                     : theme.colors.hairline,
                                 },
                               ]}
@@ -1082,7 +1118,7 @@ export function StationDetailsView() {
                                     size={17}
                                     color={
                                       badge.isHighlighted
-                                        ? VIOLET_ACCENT
+                                        ? theme.colors.brandAccent
                                         : theme.colors.textSecondary
                                     }
                                   />
@@ -1099,7 +1135,7 @@ export function StationDetailsView() {
                                     styles.linkPill,
                                     {
                                       backgroundColor: badge.isHighlighted
-                                        ? VIOLET_ACCENT
+                                        ? theme.colors.brandAccent
                                         : isDark
                                           ? 'rgba(255,255,255,0.08)'
                                           : 'rgba(17,17,19,0.06)',

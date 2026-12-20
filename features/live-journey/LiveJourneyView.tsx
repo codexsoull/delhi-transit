@@ -20,10 +20,19 @@ import {
   PlaceholderBanner,
   StationLineBadges,
 } from '@/components/ui';
-import { getMetroLineToken, resolveMetroLineTokenId } from '@/constants/metroLines';
+import {
+  getMetroLineColor,
+  getMetroLineToken,
+  resolveMetroLineTokenId,
+} from '@/constants/metroLines';
 import { toSmartSortMode } from '@/features/route-results/routeMapper';
 import { useTheme } from '@/hooks/useTheme';
 import { resolveDefaultDayType } from '@/services/fares/engine';
+import {
+  clearActiveTrip,
+  setActiveTrip,
+} from '@/services/journey/activeTripStore';
+import { selectionTick } from '@/utils/haptics';
 import {
   buildLiveJourneyPlan,
   deriveLiveGpsStatusPill,
@@ -327,7 +336,51 @@ export function LiveJourneyView() {
     }
   }, [alertLeadStops, currentIndex, plan, vibrationEnabled]);
 
+  // Publish active trip state for the floating glass pill when minimized
+  useEffect(() => {
+    if (!plan || !originStationId || !destinationStationId) {
+      return;
+    }
+    const remaining = Math.max(0, plan.checkpoints.length - 1 - currentIndex);
+    if (remaining === 0) {
+      clearActiveTrip();
+      return;
+    }
+    const cp = plan.checkpoints[currentIndex];
+    const next = plan.checkpoints[currentIndex + 1];
+    if (!cp || !next) return;
+    setActiveTrip({
+      originStationId,
+      destinationStationId,
+      preference: params.preference ?? 'SMART',
+      routeId: params.routeId,
+      nextStopName: next.stationName,
+      remainingStops: remaining,
+      lineColor: getMetroLineColor(
+        resolveMetroLineTokenId(cp.lineCode, cp.lineId),
+        theme.mode,
+      ),
+    });
+  }, [
+    currentIndex,
+    destinationStationId,
+    originStationId,
+    params.preference,
+    params.routeId,
+    plan,
+    theme.mode,
+  ]);
+
+  const handleMinimizeJourney = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  }, []);
+
   const handleEndJourney = useCallback(() => {
+    clearActiveTrip();
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -338,6 +391,7 @@ export function LiveJourneyView() {
   const handleStep = useCallback(
     (delta: -1 | 1) => {
       if (!plan) return;
+      selectionTick();
       setCurrentIndex((prev) => {
         const nextIdx = Math.max(
           0,
@@ -439,8 +493,8 @@ export function LiveJourneyView() {
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Back to route results"
-            onPress={handleEndJourney}
+            accessibilityLabel="Minimize live guidance"
+            onPress={handleMinimizeJourney}
             hitSlop={6}
             style={({ pressed }) => [
               styles.iconButton,

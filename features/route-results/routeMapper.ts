@@ -10,11 +10,17 @@ import {
   type SmartSortMode,
 } from '@/services/routing/recommendation';
 import type { RoutePreference, RouteResult } from '@/services/routing/types';
+import {
+  formatActionFirstTransfer,
+  formatLegDurationMinutes,
+} from '@/services/routing/routePresentation';
 import { resolveBoardingPlatform } from '@/services/stations/platformResolver';
 import { formatMetroLineName } from '@/services/stations/textFormatters';
+import { formatStationScheduledFrequency } from '@/services/stations/timeFormatter';
 import type {
   OfflineTransitGraph,
   StationPlatformRecord,
+  StationTimingRecord,
 } from '@/services/storage/types';
 import type {
   RouteOptionViewModel,
@@ -117,6 +123,8 @@ export interface RouteMapperMeta {
   readonly highlightTags?: readonly string[];
   readonly stableKey?: string;
   readonly platforms?: readonly StationPlatformRecord[];
+  readonly timings?: readonly StationTimingRecord[];
+  readonly now?: Date;
 }
 
 export function mapRouteResultToViewModel(
@@ -132,6 +140,8 @@ export function mapRouteResultToViewModel(
   const destinationLabel =
     destinationStation?.stationName ?? route.destinationStationId;
   const platforms = meta?.platforms ?? [];
+  const timings = meta?.timings ?? [];
+  const now = meta?.now ?? new Date();
 
   const lineRibbonIds: MetroLineTokenId[] = [];
   const steps: RouteTimelineStep[] = route.legs.map((leg, idx) => {
@@ -154,6 +164,14 @@ export function mapRouteResultToViewModel(
         leg.lineId,
         directionLabel,
       );
+      const stationTimings = timings.filter(
+        (t) => t.stationId === leg.fromStationId,
+      );
+      const frequencyLabel = formatStationScheduledFrequency(stationTimings, now, {
+        lineId: leg.lineId,
+        includeNow: true,
+        outsidePrefix: 'First train',
+      });
 
       return {
         type: 'line',
@@ -165,6 +183,8 @@ export function mapRouteResultToViewModel(
         fromStation: leg.fromStationName,
         toStation: leg.toStationName,
         stopsLabel: formatStopsLabel(leg.stopCount),
+        durationLabel: formatLegDurationMinutes(leg.durationSec),
+        frequencyLabel,
         intermediateStations,
       };
     }
@@ -173,17 +193,18 @@ export function mapRouteResultToViewModel(
     const walkMeters = Math.round(leg.walkDistanceM);
     const requiresSeparateTicket =
       leg.requiresNewTicket === true || leg.isPaidArea === false;
-    const walkTypeNote =
-      leg.legType === 'WALK'
-        ? `${requiresSeparateTicket ? 'Exit & walk' : 'Walk'} to ${leg.toStationName} (~${walkMin} min, ${walkMeters} m)`
-        : `Interchange (~${walkMin} min walk, ${walkMeters} m)`;
-    const ticketSuffix = requiresSeparateTicket ? ' • Separate ticket' : '';
 
     const followingTrack = route.legs
       .slice(idx + 1)
       .find((candidate) => candidate.legType === 'TRACK');
+    let nextLineName: string | null = null;
+    let nextPlatformLabel: string | null = null;
     let transferDetail: string | null = null;
     if (followingTrack) {
+      nextLineName = formatMetroLineName(
+        followingTrack.lineCode,
+        followingTrack.lineId,
+      );
       const nextDirection = resolveLegTerminalDirection(graph, followingTrack);
       const nextPlatform = resolveBoardingPlatform(
         platforms,
@@ -192,13 +213,21 @@ export function mapRouteResultToViewModel(
         nextDirection,
       );
       if (nextPlatform && nextPlatform.verificationStatus === 'verified') {
-        const nextLineName = formatMetroLineName(
-          followingTrack.lineCode,
-          followingTrack.lineId,
-        );
-        transferDetail = `Change to ${nextLineName} · ${nextPlatform.platformLabel} · ${nextDirection}`;
+        nextPlatformLabel = nextPlatform.platformLabel;
+        transferDetail = `Switch to ${nextLineName} · ${nextPlatform.platformLabel} · ${nextDirection}`;
       }
     }
+
+    const actionFirst = formatActionFirstTransfer({
+      isWalkTransfer: leg.legType === 'WALK',
+      fromStationName: leg.fromStationName,
+      toStationName: leg.toStationName,
+      nextLineName,
+      nextPlatformLabel,
+      walkMinutes: walkMin,
+      walkMeters,
+      requiresSeparateTicket,
+    });
 
     return {
       type: 'interchange',
@@ -207,8 +236,10 @@ export function mapRouteResultToViewModel(
         leg.legType === 'WALK'
           ? `${leg.fromStationName} → ${leg.toStationName}`
           : leg.fromStationName,
-      walkNote: `${walkTypeNote}${ticketSuffix}`,
+      walkNote: actionFirst.secondaryDetail,
       transferDetail,
+      primaryAction: actionFirst.primaryAction,
+      secondaryDetail: actionFirst.secondaryDetail,
     };
   });
 
@@ -231,7 +262,7 @@ export function mapRouteResultToViewModel(
 
   const walkDistanceLabel =
     route.totalWalkDistanceM > 0
-      ? `${Math.round(route.totalWalkDistanceM)} m transfer walk`
+      ? `${Math.round(route.totalWalkDistanceM)} m walk`
       : null;
 
   const includesNmrc = route.legs.some(
@@ -270,6 +301,7 @@ export function mapEvaluatedOptionToViewModel(
   graph: OfflineTransitGraph,
   routeIndex: number,
   platforms: readonly StationPlatformRecord[] = [],
+  timings: readonly StationTimingRecord[] = [],
 ): RouteOptionViewModel {
   return mapRouteResultToViewModel(
     evaluated.route,
@@ -282,6 +314,7 @@ export function mapEvaluatedOptionToViewModel(
       highlightTags: evaluated.tags,
       stableKey: `corridor::${evaluated.corridorKey}`,
       platforms,
+      timings,
     },
   );
 }

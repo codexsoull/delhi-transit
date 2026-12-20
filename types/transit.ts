@@ -58,6 +58,8 @@ export interface RouteLineSegmentItem {
   fromStation: string;
   toStation: string;
   stopsLabel: string;
+  durationLabel?: string | null;
+  frequencyLabel?: string | null;
   intermediateStations?: readonly string[];
 }
 
@@ -67,6 +69,8 @@ export interface RouteInterchangeItem {
   stationName: string;
   walkNote: string;
   transferDetail?: string | null;
+  primaryAction?: string;
+  secondaryDetail?: string;
 }
 
 export type RouteTimelineStep = RouteLineSegmentItem | RouteInterchangeItem;

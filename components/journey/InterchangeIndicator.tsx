@@ -11,10 +11,19 @@ export interface InterchangeIndicatorProps {
 
 const DASH_INDICES = [0, 1, 2, 3, 4] as const;
 
+/**
+ * Action-first transfer card (zero `"Interchange"` jargon).
+ */
 export function InterchangeIndicator({
   interchange,
 }: InterchangeIndicatorProps) {
   const { theme } = useTheme();
+  const primaryAction =
+    interchange.primaryAction ??
+    interchange.transferDetail ??
+    `Switch at ${interchange.stationName}`;
+  const secondaryDetail =
+    interchange.secondaryDetail ?? interchange.walkNote;
 
   return (
     <View style={styles.row}>
@@ -47,20 +56,33 @@ export function InterchangeIndicator({
           { paddingBottom: theme.spacing.xxl },
         ]}
       >
-        <Ionicons
-          name="walk-outline"
-          size={16}
-          color={theme.colors.textSecondary}
-        />
-        <View style={styles.textCol}>
-          <AppText variant="caption" tone="secondary" tabular>
-            {`Change at ${interchange.stationName} · ${interchange.walkNote}`}
-          </AppText>
-          {interchange.transferDetail ? (
-            <AppText variant="caption" tone="primary" tabular style={{ fontWeight: '600' }}>
-              {interchange.transferDetail}
+        <View
+          style={[
+            styles.actionCard,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.hairline,
+            },
+          ]}
+        >
+          <Ionicons
+            name="walk-outline"
+            size={18}
+            color={theme.colors.textPrimary}
+            style={{ marginTop: 1 }}
+          />
+          <View style={styles.textCol}>
+            <AppText
+              variant="bodyMedium"
+              tone="primary"
+              style={{ fontWeight: '700' }}
+            >
+              {primaryAction}
             </AppText>
-          ) : null}
+            <AppText variant="caption" tone="secondary" tabular>
+              {secondaryDetail}
+            </AppText>
+          </View>
         </View>
       </View>
     </View>
@@ -70,18 +92,18 @@ export function InterchangeIndicator({
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    gap: 16,
+    gap: 14,
   },
   rail: {
     width: 20,
     alignItems: 'center',
   },
   ring: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 2,
-    marginTop: 4,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2.5,
+    marginTop: 12,
     flexShrink: 0,
   },
   dashedTrack: {
@@ -92,15 +114,21 @@ const styles = StyleSheet.create({
     marginVertical: 4,
   },
   dash: {
-    width: 1.5,
-    height: 3.5,
+    width: 2,
+    height: 4,
     borderRadius: 1,
   },
   content: {
     flex: 1,
+  },
+  actionCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 8,
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   textCol: {
     flex: 1,

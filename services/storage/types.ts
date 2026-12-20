@@ -356,6 +356,7 @@ export interface TransitRepository {
   getStationGates(stationId: string): Promise<StationGateRecord[]>;
   getStationFacility(stationId: string): Promise<StationFacilityRecord | null>;
   getStationTimings(stationId: string): Promise<StationTimingRecord[]>;
+  listAllStationTimings(): Promise<StationTimingRecord[]>;
   getStationPlatforms(stationId: string): Promise<StationPlatformRecord[]>;
   listAllStationPlatforms(): Promise<StationPlatformRecord[]>;
   getStationAmenities(stationId: string): Promise<StationAmenityRecord | null>;

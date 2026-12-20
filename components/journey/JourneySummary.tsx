@@ -26,7 +26,8 @@ export interface JourneySummaryProps {
 }
 
 /**
- * Borderless editorial hero row for Route Results.
+ * Uncluttered editorial hero row for Route Results: duration + fare pill on
+ * top row, full-width single-line summary metadata below so nothing orphans.
  */
 export function JourneySummary({
   durationLabel,
@@ -59,33 +60,16 @@ export function JourneySummary({
       ]}
     >
       <View style={styles.heroTopRow}>
-        {/* Left: big tabular duration + quiet subtext */}
-        <View style={styles.durationCol}>
-          <Text
-            style={[
-              styles.heroDuration,
-              TABULAR_NUMS_STYLE,
-              { color: theme.colors.textPrimary },
-            ]}
-          >
-            {durationLabel}
-          </Text>
-          <AppText variant="caption" tone="secondary" tabular>
-            {metaParts.join(' · ')}
-          </AppText>
-          {fareBreakdownLabel ? (
-            <AppText variant="caption" tone="tertiary" tabular style={{ marginTop: 2 }}>
-              {fareBreakdownLabel}
-            </AppText>
-          ) : null}
-          {isRecommended && recommendationReason ? (
-            <AppText variant="caption" tone="tertiary" style={{ marginTop: 2 }}>
-              {recommendationReason}
-            </AppText>
-          ) : null}
-        </View>
+        <Text
+          style={[
+            styles.heroDuration,
+            TABULAR_NUMS_STYLE,
+            { color: theme.colors.textPrimary },
+          ]}
+        >
+          {durationLabel}
+        </Text>
 
-        {/* Right: visibly tappable inline fare pill */}
         {onPressFare ? (
           <Pressable
             accessibilityRole="button"
@@ -97,7 +81,7 @@ export function JourneySummary({
               {
                 backgroundColor: pressed || farePanelOpen
                   ? theme.colors.surfacePressed
-                  : theme.colors.surfaceElevated,
+                  : theme.colors.surface,
                 borderColor: farePanelOpen
                   ? theme.colors.borderStrong
                   : theme.colors.hairline,
@@ -115,7 +99,7 @@ export function JourneySummary({
             </AppText>
             <Ionicons
               name={farePanelOpen ? 'chevron-up' : 'chevron-down'}
-              size={14}
+              size={15}
               color={theme.colors.textSecondary}
             />
           </Pressable>
@@ -124,7 +108,7 @@ export function JourneySummary({
             style={[
               styles.farePillButton,
               {
-                backgroundColor: theme.colors.surfaceElevated,
+                backgroundColor: theme.colors.surface,
                 borderColor: theme.colors.hairline,
                 borderRadius: theme.radii.pill,
               },
@@ -137,17 +121,34 @@ export function JourneySummary({
         )}
       </View>
 
+      {/* Full-width summary metadata row so nothing wraps awkwardly */}
+      <View style={styles.metaStack}>
+        <AppText variant="caption" tone="secondary" tabular>
+          {metaParts.join(' · ')}
+        </AppText>
+        {fareBreakdownLabel ? (
+          <AppText variant="caption" tone="secondary" tabular>
+            {fareBreakdownLabel}
+          </AppText>
+        ) : null}
+        {isRecommended && recommendationReason ? (
+          <AppText variant="caption" tone="secondary">
+            {recommendationReason}
+          </AppText>
+        ) : null}
+      </View>
+
       {lineRibbonIds && lineRibbonIds.length > 1 ? (
         <View style={styles.ribbonRow}>
           {lineRibbonIds.map((tokenId, idx) => {
-            const token = getMetroLineToken(tokenId);
+            const token = getMetroLineToken(tokenId, theme.mode);
             return (
               <View key={`${tokenId}-${idx}`} style={styles.ribbonItem}>
                 {idx > 0 ? (
                   <Ionicons
                     name="arrow-forward"
                     size={12}
-                    color={theme.colors.textTertiary}
+                    color={theme.colors.textSecondary}
                     style={styles.ribbonArrow}
                   />
                 ) : null}
@@ -175,34 +176,32 @@ export function JourneySummary({
 
 const styles = StyleSheet.create({
   heroWrap: {
-    paddingBottom: 16,
+    paddingBottom: 15,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 12,
+    gap: 10,
   },
   heroTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
   },
-  durationCol: {
-    flex: 1,
-    gap: 2,
-  },
   heroDuration: {
     fontSize: 32,
-    lineHeight: 36,
+    lineHeight: 38,
     fontWeight: '700',
     letterSpacing: -0.7,
+  },
+  metaStack: {
+    gap: 3,
   },
   farePillButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderWidth: StyleSheet.hairlineWidth,
-    marginTop: 2,
+    gap: 6,
+    paddingHorizontal: 13,
+    minHeight: 38,
+    borderWidth: 1,
   },
   ribbonRow: {
     flexDirection: 'row',
@@ -218,12 +217,12 @@ const styles = StyleSheet.create({
     marginRight: 5,
   },
   ribbonPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   ribbonText: {
-    fontSize: 11.5,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 15,
     fontWeight: '700',
   },
 });

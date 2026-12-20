@@ -1,7 +1,7 @@
-import type { ComponentProps } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import type { Tabs } from 'expo-router';
+import { router, type Tabs } from 'expo-router';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -9,8 +9,15 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { AppText } from '@/components/ui/AppText';
+import { GlassSurface } from '@/components/ui/GlassSurface';
 import { useTheme } from '@/hooks/useTheme';
+import {
+  clearActiveTrip,
+  subscribeToActiveTrip,
+  type ActiveTripSummary,
+} from '@/services/journey/activeTripStore';
 import type { PrimaryTabName } from '@/types/navigation';
+import { selectionTick } from '@/utils/haptics';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 type BottomTabBarProps = Parameters<
@@ -64,7 +71,7 @@ function TabItem({
   const pillAnimatedStyle = useAnimatedStyle(() => ({
     opacity: withTiming(isFocused ? 1 : 0, TIMING_CONFIG),
     transform: [
-      { scaleX: withTiming(isFocused ? 1 : 0.72, TIMING_CONFIG) },
+      { scaleX: withTiming(isFocused ? 1 : 0.78, TIMING_CONFIG) },
     ],
   }));
 
@@ -97,7 +104,7 @@ function TabItem({
         <Animated.View style={iconAnimatedStyle}>
           <Ionicons
             name={isFocused ? iconSet.active : iconSet.inactive}
-            size={22}
+            size={21}
             color={
               isFocused ? theme.colors.tabActive : theme.colors.tabInactive
             }
@@ -111,6 +118,7 @@ function TabItem({
           color: isFocused ? theme.colors.tabActive : theme.colors.tabInactive,
           fontWeight: isFocused ? '600' : '500',
           marginTop: 2,
+          fontSize: 12,
         }}
       >
         {label}
@@ -120,7 +128,7 @@ function TabItem({
 }
 
 /**
- * Reusable bottom tab navigation bar for primary commuter sections.
+ * Floating Glass Pill Bottom Navigation Bar with optional floating Active Trip pill.
  */
 export function BottomTabBar({
   state,
@@ -130,25 +138,93 @@ export function BottomTabBar({
   insets,
 }: BottomTabBarProps) {
   const { theme } = useTheme();
-  const bottomInset = Math.max(insets.bottom, theme.spacing.sm);
+  const [activeTrip, setActiveTrip] = useState<ActiveTripSummary | null>(null);
+  const bottomInset = Math.max(insets.bottom, 10);
+
+  useEffect(() => subscribeToActiveTrip(setActiveTrip), []);
+
+  const handleOpenActiveTrip = () => {
+    if (!activeTrip) return;
+    selectionTick();
+    router.push({
+      pathname: '/live-journey',
+      params: {
+        originStationId: activeTrip.originStationId,
+        destinationStationId: activeTrip.destinationStationId,
+        preference: activeTrip.preference,
+        ...(activeTrip.routeId ? { routeId: activeTrip.routeId } : {}),
+      },
+    });
+  };
 
   return (
     <View
+      pointerEvents="box-none"
       style={[
-        styles.wrapper,
-        {
-          backgroundColor: theme.colors.tabBarBackground,
-          borderTopColor: theme.colors.tabBarBorder,
-          paddingBottom: bottomInset,
-          paddingTop: theme.spacing.sm,
-        },
+        styles.dockAnchor,
+        { paddingBottom: bottomInset },
       ]}
     >
-      <View
+      {activeTrip ? (
+        <GlassSurface
+          borderRadius={999}
+          intensity={42}
+          style={[
+            styles.activeTripWrap,
+            { maxWidth: theme.layout.maxContentWidth - 32 },
+          ]}
+          contentStyle={styles.activeTripContent}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Return to live trip. Next stop ${activeTrip.nextStopName}`}
+            onPress={handleOpenActiveTrip}
+            style={styles.activeTripTap}
+          >
+            <View
+              style={[
+                styles.tripDot,
+                { backgroundColor: activeTrip.lineColor },
+              ]}
+            />
+            <AppText
+              variant="caption"
+              tone="primary"
+              numberOfLines={1}
+              style={styles.activeTripText}
+            >
+              {`Next: ${activeTrip.nextStopName} · ${activeTrip.remainingStops} stop${
+                activeTrip.remainingStops === 1 ? '' : 's'
+              } left`}
+            </AppText>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss active trip indicator"
+            onPress={() => {
+              selectionTick();
+              clearActiveTrip();
+            }}
+            hitSlop={10}
+            style={styles.tripCloseBtn}
+          >
+            <Ionicons
+              name="close"
+              size={16}
+              color={theme.colors.textSecondary}
+            />
+          </Pressable>
+        </GlassSurface>
+      ) : null}
+
+      <GlassSurface
+        borderRadius={28}
+        intensity={44}
         style={[
-          styles.inner,
-          { maxWidth: theme.layout.maxContentWidth },
+          styles.pillShell,
+          { maxWidth: theme.layout.maxContentWidth - 24 },
         ]}
+        contentStyle={styles.inner}
       >
         {state.routes.map((route, index) => {
           const descriptor = descriptors[route.key];
@@ -163,6 +239,7 @@ export function BottomTabBar({
           const isFocused = state.index === index;
 
           const handlePress = () => {
+            selectionTick();
             const event = emitter.emit({
               type: 'tabPress',
               target: route.key,
@@ -193,31 +270,74 @@ export function BottomTabBar({
             />
           );
         })}
-      </View>
+      </GlassSurface>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    borderTopWidth: StyleSheet.hairlineWidth,
+  dockAnchor: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
     alignItems: 'center',
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  activeTripWrap: {
+    width: '100%',
+  },
+  activeTripContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 14,
+    paddingRight: 8,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  activeTripTap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  tripDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    flexShrink: 0,
+  },
+  activeTripText: {
+    flex: 1,
+    fontWeight: '600',
+  },
+  tripCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillShell: {
+    width: '100%',
   },
   inner: {
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    paddingHorizontal: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
   },
   tabButton: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 48,
+    minHeight: 50,
   },
   iconWrapper: {
-    width: 56,
+    width: 54,
     height: 30,
     alignItems: 'center',
     justifyContent: 'center',

@@ -8,7 +8,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BlurTargetView } from 'expo-blur';
 import { AppText } from '@/components/ui/AppText';
+import { useBlurTarget } from '@/components/ui/BlurTargetContext';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useTheme } from '@/hooks/useTheme';
 
@@ -33,6 +35,7 @@ export function Screen({
 }: ScreenProps) {
   const { theme } = useTheme();
   const layout = useResponsiveLayout();
+  const blurTargetRef = useBlurTarget();
 
   const innerContent = (
     <View
@@ -41,7 +44,7 @@ export function Screen({
         {
           paddingHorizontal: layout.horizontalPadding,
           paddingTop: compactHeader ? theme.spacing.md : theme.spacing.lg,
-          paddingBottom: theme.spacing.xxxl,
+          paddingBottom: scrollable ? theme.layout.floatingDockOffset : theme.spacing.md,
           maxWidth: layout.maxContentWidth,
         },
         contentStyle,
@@ -80,23 +83,28 @@ export function Screen({
       edges={['top', 'left', 'right']}
       style={[styles.safeArea, { backgroundColor: theme.colors.background }]}
     >
-      {scrollable ? (
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {innerContent}
-        </ScrollView>
-      ) : (
-        <View style={[styles.nonScrollContainer]}>{innerContent}</View>
-      )}
+      <BlurTargetView ref={blurTargetRef ?? undefined} style={styles.blurTarget}>
+        {scrollable ? (
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {innerContent}
+          </ScrollView>
+        ) : (
+          <View style={[styles.nonScrollContainer]}>{innerContent}</View>
+        )}
+      </BlurTargetView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
+    flex: 1,
+  },
+  blurTarget: {
     flex: 1,
   },
   scrollContent: {

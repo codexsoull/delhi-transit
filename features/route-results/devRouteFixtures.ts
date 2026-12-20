@@ -16,7 +16,7 @@ import type {
 export const ROUTE_PREFERENCE_OPTIONS: readonly RoutePreferenceOption[] = [
   { id: 'smart', label: 'Best' },
   { id: 'fastest', label: 'Fastest' },
-  { id: 'fewest_changes', label: 'Fewest transfers' },
+  { id: 'fewest_changes', label: 'Min changes' },
   { id: 'least_walk', label: 'Least walk' },
 ] as const;
 

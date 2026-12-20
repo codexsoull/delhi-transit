@@ -228,9 +228,9 @@ registerTest('buildSchematicLayout de-clusters dense core (>=15 stations) and se
 
   // Label culling: two close points colliding -> only higher-priority interchange kept
   const closeStations: SchematicStationPoint[] = [
-    { stationId: 'SYNTH_REG', stationName: 'Synth Regular', x: 0.2, y: 0.2, lineIds: ['SYNTH_L1'], isInterchange: false },
-    { stationId: 'SYNTH_IC', stationName: 'Synth Hub', x: 0.205, y: 0.205, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true },
-    { stationId: 'SYNTH_FAR', stationName: 'Synth Far Hub', x: 0.32, y: 0.32, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true },
+    { stationId: 'SYNTH_REG', stationName: 'Synth Regular', x: 0.2, y: 0.2, lineIds: ['SYNTH_L1'], isInterchange: false, isTerminus: false, latitude: null, longitude: null },
+    { stationId: 'SYNTH_IC', stationName: 'Synth Hub', x: 0.205, y: 0.205, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true, isTerminus: false, latitude: null, longitude: null },
+    { stationId: 'SYNTH_FAR', stationName: 'Synth Far Hub', x: 0.32, y: 0.32, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true, isTerminus: false, latitude: null, longitude: null },
   ];
 
   const labels = selectVisibleStationLabels(closeStations, {
