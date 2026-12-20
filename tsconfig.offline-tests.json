@@ -16,6 +16,8 @@
   },
   "include": [
     "theme/**/*.ts",
+    "constants/metroLines.ts",
+    "services/map/metroGeoJson.ts",
     "services/storage/types.ts",
     "services/storage/snapshotManifest.ts",
     "services/storage/snapshotDownloader.ts",

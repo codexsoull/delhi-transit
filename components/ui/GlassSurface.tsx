@@ -20,6 +20,8 @@ export interface GlassSurfaceProps {
   borderRadius?: number;
   intensity?: number;
   blurTarget?: BlurTargetRef | null;
+  /** Disable Android BlurView when floating above GL SurfaceViews (e.g. MapLibre). */
+  disableAndroidBlur?: boolean;
   pointerEvents?: ViewProps['pointerEvents'];
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
@@ -37,6 +39,7 @@ export function GlassSurface({
   borderRadius = 20,
   intensity = 38,
   blurTarget: explicitTarget,
+  disableAndroidBlur = false,
   pointerEvents,
   style,
   contentStyle,
@@ -46,7 +49,14 @@ export function GlassSurface({
   const targetRef = explicitTarget ?? contextTarget ?? undefined;
   const isDark = theme.mode === 'dark';
 
-  const canUseNativeBlur = Platform.OS === 'ios' || targetRef !== undefined;
+  const canUseNativeBlur =
+    Platform.OS === 'ios' || (!disableAndroidBlur && targetRef !== undefined);
+  const effectiveFill =
+    disableAndroidBlur && Platform.OS === 'android'
+      ? isDark
+        ? 'rgba(20, 20, 26, 0.86)'
+        : 'rgba(255, 255, 255, 0.90)'
+      : theme.colors.glassFill;
 
   return (
     <View
@@ -86,7 +96,7 @@ export function GlassSurface({
           pointerEvents="none"
           style={[
             StyleSheet.absoluteFill,
-            { backgroundColor: theme.colors.glassFill },
+            { backgroundColor: effectiveFill },
           ]}
         />
         <View style={contentStyle}>{children}</View>

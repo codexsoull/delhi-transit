@@ -1,28 +1,26 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentRef,
-} from 'react';
-import {
-  Animated as RNAnimated,
-  Easing,
-  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
-  type GestureResponderEvent,
-  type LayoutChangeEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { BlurTargetView } from 'expo-blur';
+import {
+  Camera,
+  GeoJSONSource,
+  Layer,
+  Map as MapLibreMap,
+  type CameraRef,
+  type PressEventWithFeatures,
+  type StyleSpecification,
+  type ViewStateChangeEvent,
+} from '@maplibre/maplibre-react-native';
+import * as Network from 'expo-network';
 
 import { AppText, Button, Divider, GlassSurface } from '@/components/ui';
 import {
-  getMetroLineColor,
   getMetroLineToken,
   resolveMetroLineTokenId,
 } from '@/constants/metroLines';
@@ -30,81 +28,23 @@ import { useFeedback } from '@/hooks/useFeedback';
 import { useTheme } from '@/hooks/useTheme';
 import type { GeoCoordinates } from '@/services/location/nearbyStations';
 import {
-  computeMapVisualMetrics,
-  MAP_MAX_SCALE,
-  MAP_MIN_SCALE,
-  projectGpsToSchematicPoint,
-  selectVisibleStationLabels,
-  type SchematicLayout,
-  type SchematicStationPoint,
-} from '@/services/network/schematicLayout';
+  buildCorridorLinesGeoJson,
+  buildOfflineFallbackStyle,
+  buildStationsGeoJson,
+  buildUserLocationGeoJson,
+  DELHI_NCR_CENTER,
+  getBasemapStyleUrl,
+  MAP_DEFAULT_ZOOM,
+  MAP_MAX_ZOOM,
+  MAP_MIN_ZOOM,
+  MAP_RECENTER_GPS_ZOOM,
+} from '@/services/map/metroGeoJson';
 import { formatMetroLineShortLabel } from '@/services/stations/textFormatters';
+import type { OfflineTransitGraph } from '@/services/storage/types';
 import { impactLight, selectionTick } from '@/utils/haptics';
 
-const ZOOM_STEP = 1.5;
-const DOUBLE_TAP_ZOOM_FACTOR = 2.2;
-const CULL_MARGIN_PX = 56;
 const YOU_ARE_HERE_BLUE = '#3B82F6';
-
-interface ViewportTransform {
-  readonly scale: number;
-  readonly tx: number;
-  readonly ty: number;
-}
-
-function clampScale(value: number): number {
-  return Math.max(MAP_MIN_SCALE, Math.min(MAP_MAX_SCALE, value));
-}
-
-function clampTranslation(
-  tx: number,
-  ty: number,
-  scale: number,
-  worldWidth: number,
-  worldHeight: number,
-  viewportWidth: number,
-  viewportHeight: number,
-): { readonly tx: number; readonly ty: number } {
-  const scaledW = worldWidth * scale;
-  const scaledH = worldHeight * scale;
-  const centeredX = (viewportWidth - scaledW) / 2;
-  const centeredY = (viewportHeight - scaledH) / 2;
-
-  const minX =
-    scaledW <= viewportWidth ? centeredX : viewportWidth - scaledW - 20;
-  const maxX = scaledW <= viewportWidth ? centeredX : 20;
-  const minY =
-    scaledH <= viewportHeight ? centeredY : viewportHeight - scaledH - 20;
-  const maxY = scaledH <= viewportHeight ? centeredY : 20;
-
-  return {
-    tx: Math.max(minX, Math.min(maxX, tx)),
-    ty: Math.max(minY, Math.min(maxY, ty)),
-  };
-}
-
-function touchPairGeometry(
-  touches: readonly { readonly pageX: number; readonly pageY: number }[],
-): { readonly dist: number; readonly midX: number; readonly midY: number } {
-  const t0 = touches[0]!;
-  const t1 = touches[1]!;
-  const dist = Math.hypot(t1.pageX - t0.pageX, t1.pageY - t0.pageY);
-  return {
-    dist: Math.max(dist, 1),
-    midX: (t0.pageX + t1.pageX) / 2,
-    midY: (t0.pageY + t1.pageY) / 2,
-  };
-}
-
-export interface NetworkMapCanvasProps {
-  readonly layout: SchematicLayout;
-  readonly highlightLineId: string | null;
-  readonly userCoords?: GeoCoordinates | null;
-  readonly primaryFormerByStation?: ReadonlyMap<string, string>;
-  readonly onSelectStation: (stationId: string) => void;
-  readonly onSetOrigin?: (stationId: string) => void;
-  readonly onSetDestination?: (stationId: string) => void;
-}
+const ZOOM_BUTTON_STEP = 1.2;
 
 const ORDERED_LEGEND_IDS = [
   'red',
@@ -120,809 +60,563 @@ const ORDERED_LEGEND_IDS = [
   'rapid',
 ] as const;
 
+interface SelectedStationInfo {
+  readonly stationId: string;
+  readonly stationName: string;
+  readonly lineIds: readonly string[];
+  readonly longitude: number;
+  readonly latitude: number;
+}
+
+export interface NetworkMapCanvasProps {
+  readonly graph: OfflineTransitGraph;
+  readonly highlightLineId: string | null;
+  readonly userCoords?: GeoCoordinates | null;
+  readonly primaryFormerByStation?: ReadonlyMap<string, string>;
+  readonly topControlsOffset: number;
+  readonly bottomDockOffset: number;
+  readonly onSelectStation: (stationId: string) => void;
+  readonly onSetOrigin?: (stationId: string) => void;
+  readonly onSetDestination?: (stationId: string) => void;
+}
+
 /**
- * Interactive 2-finger pinch-to-zoom and 2D pan offline network map canvas
- * with Floating Glass overlays (Android BlurTargetView-backed), concentric
- * interchanges, dashed walk transfers, double-stroke Rapid Metro, and GPS dot.
+ * Full-bleed MapLibre Native geographic transit map with OpenFreeMap Dark/Light
+ * basemap, automatic offline Yamuna fallback style, GPU-rendered corridors,
+ * concentric double-ring interchanges, zoom-tiered SymbolLayer labels, and
+ * GL-safe frosted glass overlays.
  */
 export function NetworkMapCanvas({
-  layout,
+  graph,
   highlightLineId,
   userCoords = null,
   primaryFormerByStation,
+  topControlsOffset,
+  bottomDockOffset,
   onSelectStation,
   onSetOrigin,
   onSetDestination,
 }: NetworkMapCanvasProps) {
   const { theme } = useTheme();
   const { openFeedback } = useFeedback();
-  const containerRef = useRef<ComponentRef<typeof View>>(null);
-  const mapBlurRef = useRef<ComponentRef<typeof View>>(null);
-  const [viewport, setViewport] = useState({ width: 320, height: 420 });
-  const viewportPageOriginRef = useRef({ x: 0, y: 0 });
+  const isDark = theme.mode === 'dark';
+  const cameraRef = useRef<CameraRef>(null);
+
   const [legendOpen, setLegendOpen] = useState(false);
-
-  const fitWidth = useMemo(
-    () => Math.min(viewport.width, viewport.height * layout.aspectRatio),
-    [layout.aspectRatio, viewport.height, viewport.width],
-  );
-  const worldWidth = Math.max(120, fitWidth);
-  const worldHeight = Math.max(120, fitWidth / layout.aspectRatio);
-
-  const [transform, setTransform] = useState<ViewportTransform>(() => ({
-    scale: 1,
-    tx: 0,
-    ty: 0,
-  }));
-  const transformRef = useRef(transform);
-  transformRef.current = transform;
-
   const [selectedStation, setSelectedStation] =
-    useState<SchematicStationPoint | null>(null);
+    useState<SelectedStationInfo | null>(null);
+  const [currentZoom, setCurrentZoom] = useState(MAP_DEFAULT_ZOOM);
+  const [useOfflineFallback, setUseOfflineFallback] = useState(false);
 
-  const dimsRef = useRef({ worldWidth, worldHeight, viewport });
-  dimsRef.current = { worldWidth, worldHeight, viewport };
-
-  // Pulse animation for "You are here" dot
-  const pulseAnim = useRef(new RNAnimated.Value(0)).current;
+  // Detect connectivity on mount; fall back seamlessly when offline
   useEffect(() => {
-    if (!userCoords) return;
-    const loop = RNAnimated.loop(
-      RNAnimated.sequence([
-        RNAnimated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 1400,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        RNAnimated.timing(pulseAnim, {
-          toValue: 0,
-          duration: 0,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulseAnim, userCoords]);
+    let cancelled = false;
+    Network.getNetworkStateAsync()
+      .then((state) => {
+        if (cancelled) return;
+        const online =
+          Boolean(state.isConnected) && state.isInternetReachable !== false;
+        setUseOfflineFallback(!online);
+      })
+      .catch(() => {
+        if (!cancelled) setUseOfflineFallback(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const userPoint = useMemo(() => {
-    if (!userCoords) return null;
-    return projectGpsToSchematicPoint(layout.stations, userCoords);
-  }, [layout.stations, userCoords]);
+  // Also reset fallback flag when theme changes only if device is online
+  const mapStyle = useMemo<string | StyleSpecification>(() => {
+    if (useOfflineFallback) {
+      return buildOfflineFallbackStyle(
+        theme.mode,
+      ) as unknown as StyleSpecification;
+    }
+    return getBasemapStyleUrl(theme.mode);
+  }, [theme.mode, useOfflineFallback]);
 
-  // Re-center map when viewport or layout changes while unzoomed
-  useEffect(() => {
-    setTransform((prev) => {
-      const clamped = clampTranslation(
-        prev.scale === 1 ? (viewport.width - worldWidth) / 2 : prev.tx,
-        prev.scale === 1 ? (viewport.height - worldHeight) / 2 : prev.ty,
-        prev.scale,
-        worldWidth,
-        worldHeight,
-        viewport.width,
-        viewport.height,
-      );
-      return { scale: prev.scale, tx: clamped.tx, ty: clamped.ty };
-    });
-  }, [viewport.height, viewport.width, worldHeight, worldWidth]);
+  const lineCodeById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const node of graph.nodes.values()) {
+      if (!map.has(node.lineId)) {
+        map.set(node.lineId, node.lineCode);
+      }
+    }
+    return map;
+  }, [graph]);
 
-  const zoomAtPoint = useCallback(
-    (nextScaleRaw: number, focalX: number, focalY: number) => {
-      const cur = transformRef.current;
-      const nextScale = clampScale(nextScaleRaw);
-      const { worldWidth: ww, worldHeight: wh, viewport: vp } = dimsRef.current;
-      const worldX = (focalX - cur.tx) / cur.scale;
-      const worldY = (focalY - cur.ty) / cur.scale;
-      const clamped = clampTranslation(
-        focalX - worldX * nextScale,
-        focalY - worldY * nextScale,
-        nextScale,
-        ww,
-        wh,
-        vp.width,
-        vp.height,
-      );
-      setTransform({ scale: nextScale, tx: clamped.tx, ty: clamped.ty });
+  const corridorsGeoJson = useMemo(
+    () => buildCorridorLinesGeoJson(graph, theme.mode, highlightLineId),
+    [graph, highlightLineId, theme.mode],
+  );
+
+  const stationsGeoJson = useMemo(
+    () =>
+      buildStationsGeoJson(
+        graph,
+        theme.mode,
+        selectedStation?.stationId ?? null,
+        highlightLineId,
+      ),
+    [graph, highlightLineId, selectedStation?.stationId, theme.mode],
+  );
+
+  const userLocationGeoJson = useMemo(
+    () => buildUserLocationGeoJson(userCoords),
+    [userCoords],
+  );
+
+  const handleRegionDidChange = useCallback(
+    (event: NativeSyntheticEvent<ViewStateChangeEvent>) => {
+      const z = event.nativeEvent?.zoom;
+      if (typeof z === 'number' && Number.isFinite(z)) {
+        setCurrentZoom(z);
+      }
     },
     [],
   );
 
-  const handleZoomButton = useCallback(
-    (nextScaleRaw: number) => {
+  const handleZoomBy = useCallback(
+    (delta: number) => {
       selectionTick();
-      const { viewport: vp } = dimsRef.current;
-      zoomAtPoint(nextScaleRaw, vp.width / 2, vp.height / 2);
+      const targetZoom = Math.max(
+        MAP_MIN_ZOOM,
+        Math.min(MAP_MAX_ZOOM, currentZoom + delta),
+      );
+      setCurrentZoom(targetZoom);
+      cameraRef.current?.zoomTo(targetZoom, { duration: 240 });
     },
-    [zoomAtPoint],
+    [currentZoom],
   );
 
-  const handleResetView = useCallback(() => {
+  const handleRecenter = useCallback(() => {
     selectionTick();
-    const { worldWidth: ww, worldHeight: wh, viewport: vp } = dimsRef.current;
-    const clamped = clampTranslation(
-      (vp.width - ww) / 2,
-      (vp.height - wh) / 2,
-      1,
-      ww,
-      wh,
-      vp.width,
-      vp.height,
-    );
-    setTransform({ scale: 1, tx: clamped.tx, ty: clamped.ty });
-  }, []);
-
-  const handleRecenterOnUser = useCallback(() => {
-    if (!userPoint) {
-      handleResetView();
+    if (userCoords) {
+      cameraRef.current?.easeTo({
+        center: [userCoords.longitude, userCoords.latitude],
+        zoom: MAP_RECENTER_GPS_ZOOM,
+        duration: 420,
+      });
+      setCurrentZoom(MAP_RECENTER_GPS_ZOOM);
       return;
     }
-    selectionTick();
-    const { worldWidth: ww, worldHeight: wh, viewport: vp } = dimsRef.current;
-    const targetScale = 2.4;
-    const clamped = clampTranslation(
-      vp.width / 2 - userPoint.x * ww * targetScale,
-      vp.height / 2 - userPoint.y * wh * targetScale,
-      targetScale,
-      ww,
-      wh,
-      vp.width,
-      vp.height,
-    );
-    setTransform({ scale: targetScale, tx: clamped.tx, ty: clamped.ty });
-  }, [handleResetView, userPoint]);
-
-  // Gesture state refs
-  const gestureRef = useRef({
-    mode: 'none' as 'none' | 'pan' | 'pinch',
-    didMove: false,
-    hadMultiTouch: false,
-    startTx: 0,
-    startTy: 0,
-    startScale: 1,
-    panStartX: 0,
-    panStartY: 0,
-    pinchStartDist: 1,
-    pinchWorldX: 0,
-    pinchWorldY: 0,
-  });
-
-  const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
-  const latestDepsRef = useRef({ layout, highlightLineId });
-  latestDepsRef.current = { layout, highlightLineId };
-
-  const measureViewportOrigin = useCallback(() => {
-    containerRef.current?.measureInWindow((x, y) => {
-      viewportPageOriginRef.current = { x, y };
+    cameraRef.current?.easeTo({
+      center: [DELHI_NCR_CENTER[0], DELHI_NCR_CENTER[1]],
+      zoom: MAP_DEFAULT_ZOOM,
+      duration: 420,
     });
-  }, []);
+    setCurrentZoom(MAP_DEFAULT_ZOOM);
+  }, [userCoords]);
 
-  const handleContainerLayout = useCallback(
-    (e: LayoutChangeEvent) => {
-      const { width, height } = e.nativeEvent.layout;
-      if (width > 0 && height > 0) {
-        setViewport((prev) =>
-          Math.abs(prev.width - width) < 1 && Math.abs(prev.height - height) < 1
-            ? prev
-            : { width, height },
-        );
-        measureViewportOrigin();
-      }
-    },
-    [measureViewportOrigin],
-  );
+  const handleStationPress = useCallback(
+    (event: NativeSyntheticEvent<PressEventWithFeatures>) => {
+      const features = event.nativeEvent?.features;
+      if (!features || features.length === 0) return;
 
-  const handleTapAt = useCallback(
-    (tapX: number, tapY: number) => {
-      const now = Date.now();
-      const prevTap = lastTapRef.current;
-      const cur = transformRef.current;
-      const { worldWidth: ww, worldHeight: wh } = dimsRef.current;
-      const { layout: lyt, highlightLineId: hl } = latestDepsRef.current;
+      event.stopPropagation();
 
-      let bestStation: SchematicStationPoint | null = null;
-      let bestDistSq = 28 * 28;
-      for (const stn of lyt.stations) {
-        const sx = stn.x * ww * cur.scale + cur.tx;
-        const sy = stn.y * wh * cur.scale + cur.ty;
-        const dx = sx - tapX;
-        const dy = sy - tapY;
-        const dSq = dx * dx + dy * dy;
-        const onHighlighted = hl === null || stn.lineIds.includes(hl);
-        const effectiveDistSq = onHighlighted ? dSq : dSq * 2.2;
-        if (effectiveDistSq < bestDistSq) {
-          bestDistSq = effectiveDistSq;
-          bestStation = stn;
+      // Prefer selected/interchange if multiple dots overlap the 44px hitbox
+      let chosen = features[0]!;
+      for (const f of features) {
+        const props = f.properties as Record<string, unknown> | null;
+        if (props?.isInterchange === true) {
+          chosen = f;
+          break;
         }
       }
 
-      if (bestStation) {
-        lastTapRef.current = { time: 0, x: tapX, y: tapY };
-        impactLight();
-        setLegendOpen(false);
-        setSelectedStation(bestStation);
-        return;
+      const props = chosen.properties as Record<string, unknown> | null;
+      const stationId =
+        typeof props?.stationId === 'string' ? props.stationId : null;
+      if (!stationId) return;
+
+      const stationRec = graph.stations.get(stationId);
+      const geom = chosen.geometry;
+      const coords =
+        geom && geom.type === 'Point' ? geom.coordinates : undefined;
+      const lng =
+        stationRec?.longitude ?? (typeof coords?.[0] === 'number' ? coords[0] : null);
+      const lat =
+        stationRec?.latitude ?? (typeof coords?.[1] === 'number' ? coords[1] : null);
+      if (lng === null || lat === null) return;
+
+      const lineIdsSet = new Set<string>();
+      for (const nid of graph.stationNodes.get(stationId) ?? []) {
+        const node = graph.nodes.get(nid);
+        if (node) lineIdsSet.add(node.lineId);
       }
 
-      if (
-        now - prevTap.time < 280 &&
-        Math.hypot(tapX - prevTap.x, tapY - prevTap.y) < 32
-      ) {
-        lastTapRef.current = { time: 0, x: 0, y: 0 };
-        if (cur.scale >= MAP_MAX_SCALE - 0.5) {
-          handleResetView();
-        } else {
-          zoomAtPoint(cur.scale * DOUBLE_TAP_ZOOM_FACTOR, tapX, tapY);
-        }
-        return;
-      }
-
-      lastTapRef.current = { time: now, x: tapX, y: tapY };
-      setSelectedStation(null);
+      impactLight();
       setLegendOpen(false);
+      setSelectedStation({
+        stationId,
+        stationName:
+          stationRec?.stationName ??
+          (typeof props?.name === 'string' ? props.name : stationId),
+        lineIds: [...lineIdsSet].sort(),
+        longitude: lng,
+        latitude: lat,
+      });
+
+      // Gently nudge camera slightly south so the station stays visible above the sheet
+      const targetZoom = Math.max(currentZoom, 12.2);
+      cameraRef.current?.easeTo({
+        center: [lng, lat - 0.008 / Math.max(1, targetZoom - 10)],
+        zoom: targetZoom,
+        duration: 320,
+      });
     },
-    [handleResetView, zoomAtPoint],
+    [currentZoom, graph],
   );
 
-  const initGestureFromTouches = useCallback((evt: GestureResponderEvent) => {
-    const touches = evt.nativeEvent.touches;
-    const cur = transformRef.current;
-    const g = gestureRef.current;
-    const origin = viewportPageOriginRef.current;
-
-    if (touches.length >= 2) {
-      const geom = touchPairGeometry(touches);
-      const localMidX = geom.midX - origin.x;
-      const localMidY = geom.midY - origin.y;
-      g.mode = 'pinch';
-      g.hadMultiTouch = true;
-      g.didMove = true;
-      g.startScale = cur.scale;
-      g.pinchStartDist = geom.dist;
-      g.pinchWorldX = (localMidX - cur.tx) / cur.scale;
-      g.pinchWorldY = (localMidY - cur.ty) / cur.scale;
-    } else if (touches.length === 1) {
-      const t = touches[0]!;
-      g.mode = 'pan';
-      g.startTx = cur.tx;
-      g.startTy = cur.ty;
-      g.panStartX = t.pageX;
-      g.panStartY = t.pageY;
-    }
+  const handleEmptyMapPress = useCallback(() => {
+    setSelectedStation(null);
+    setLegendOpen(false);
   }, []);
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: (evt) => {
-          measureViewportOrigin();
-          const g = gestureRef.current;
-          g.didMove = false;
-          g.hadMultiTouch = evt.nativeEvent.touches.length >= 2;
-          initGestureFromTouches(evt);
-        },
-        onPanResponderMove: (evt) => {
-          const touches = evt.nativeEvent.touches;
-          const g = gestureRef.current;
-          const { worldWidth: ww, worldHeight: wh, viewport: vp } =
-            dimsRef.current;
-          const origin = viewportPageOriginRef.current;
+  const handleMapLoadFailed = useCallback(() => {
+    setUseOfflineFallback(true);
+  }, []);
 
-          if (touches.length >= 2) {
-            if (g.mode !== 'pinch') {
-              initGestureFromTouches(evt);
-              return;
-            }
-            const geom = touchPairGeometry(touches);
-            const localMidX = geom.midX - origin.x;
-            const localMidY = geom.midY - origin.y;
-            const nextScale = clampScale(
-              g.startScale * (geom.dist / g.pinchStartDist),
-            );
-            const clamped = clampTranslation(
-              localMidX - g.pinchWorldX * nextScale,
-              localMidY - g.pinchWorldY * nextScale,
-              nextScale,
-              ww,
-              wh,
-              vp.width,
-              vp.height,
-            );
-            setTransform({ scale: nextScale, tx: clamped.tx, ty: clamped.ty });
-            return;
-          }
-
-          if (touches.length === 1) {
-            if (g.mode !== 'pan') {
-              initGestureFromTouches(evt);
-              return;
-            }
-            const t = touches[0]!;
-            const dx = t.pageX - g.panStartX;
-            const dy = t.pageY - g.panStartY;
-            if (!g.didMove && Math.hypot(dx, dy) > 6) {
-              g.didMove = true;
-            }
-            if (!g.didMove) return;
-
-            const cur = transformRef.current;
-            const clamped = clampTranslation(
-              g.startTx + dx,
-              g.startTy + dy,
-              cur.scale,
-              ww,
-              wh,
-              vp.width,
-              vp.height,
-            );
-            setTransform({ scale: cur.scale, tx: clamped.tx, ty: clamped.ty });
-          }
-        },
-        onPanResponderRelease: (evt) => {
-          const g = gestureRef.current;
-          if (!g.didMove && !g.hadMultiTouch) {
-            const ct = evt.nativeEvent.changedTouches[0];
-            if (ct) {
-              const origin = viewportPageOriginRef.current;
-              handleTapAt(ct.pageX - origin.x, ct.pageY - origin.y);
-            }
-          }
-          g.mode = 'none';
-        },
-        onPanResponderTerminate: () => {
-          gestureRef.current.mode = 'none';
-        },
-      }),
-    [handleTapAt, initGestureFromTouches, measureViewportOrigin],
-  );
-
-  const lineInfoById = useMemo(() => {
-    const map = new Map<
-      string,
-      { color: string; code: string; tokenId: string }
-    >();
-    for (const line of layout.lines) {
-      const tokenId = resolveMetroLineTokenId(line.lineCode, line.lineId);
-      map.set(line.lineId, {
-        color: getMetroLineColor(tokenId, theme.mode),
-        code: line.lineCode,
-        tokenId,
-      });
-    }
-    return map;
-  }, [layout.lines, theme.mode]);
-
-  const { scale, tx, ty } = transform;
-  const visualMetrics = useMemo(() => computeMapVisualMetrics(scale), [scale]);
-  const trackThickness = visualMetrics.trackThickness;
-  const stationDiameterBase = visualMetrics.stationDiameter;
-  const interchangeOuterDiameter = visualMetrics.interchangeOuterDiameter;
-
-  const visibleSegments = useMemo(() => {
-    const out = [];
-    for (const seg of layout.segments) {
-      const x1 = seg.x1 * worldWidth * scale + tx;
-      const y1 = seg.y1 * worldHeight * scale + ty;
-      const x2 = seg.x2 * worldWidth * scale + tx;
-      const y2 = seg.y2 * worldHeight * scale + ty;
-
-      if (
-        (x1 < -CULL_MARGIN_PX && x2 < -CULL_MARGIN_PX) ||
-        (x1 > viewport.width + CULL_MARGIN_PX &&
-          x2 > viewport.width + CULL_MARGIN_PX) ||
-        (y1 < -CULL_MARGIN_PX && y2 < -CULL_MARGIN_PX) ||
-        (y1 > viewport.height + CULL_MARGIN_PX &&
-          y2 > viewport.height + CULL_MARGIN_PX)
-      ) {
-        continue;
-      }
-
-      const length = Math.hypot(x2 - x1, y2 - y1);
-      const angle = Math.atan2(y2 - y1, x2 - x1);
-
-      if (seg.isWalkConnector) {
-        const dashCount = Math.max(2, Math.floor(length / 5));
-        const dashStep = length / dashCount;
-        const dx = (x2 - x1) / dashCount;
-        const dy = (y2 - y1) / dashCount;
-        const dimmed = highlightLineId !== null;
-        for (let i = 0; i < dashCount; i += 1) {
-          if (i % 2 === 1) continue;
-          const sx = x1 + dx * i;
-          const sy = y1 + dy * i;
-          out.push(
-            <View
-              key={`${seg.segmentId}-d${i}`}
-              style={{
-                position: 'absolute',
-                left: sx + dx * 0.5 - dashStep * 0.42,
-                top: sy + dy * 0.5 - 1,
-                width: Math.max(2, dashStep * 0.84),
-                height: 2,
-                borderRadius: 1,
-                backgroundColor: theme.colors.textTertiary,
-                opacity: dimmed ? 0.25 : 0.85,
-                transform: [{ rotate: `${angle}rad` }],
-              }}
-            />,
-          );
-        }
-        continue;
-      }
-
-      const info = lineInfoById.get(seg.lineId);
-      const color = info?.color ?? theme.colors.textTertiary;
-      const isRapid = info?.tokenId === 'rapid';
-      const dimmed =
-        highlightLineId !== null && seg.lineId !== highlightLineId;
-
-      if (isRapid) {
-        // Double-stroke casing for Rapid Metro Gurugram loop
-        const outerH = trackThickness + 2.6;
-        out.push(
-          <View
-            key={`${seg.segmentId}-outer`}
-            style={{
-              position: 'absolute',
-              left: (x1 + x2) / 2 - length / 2,
-              top: (y1 + y2) / 2 - outerH / 2,
-              width: length,
-              height: outerH,
-              borderRadius: outerH / 2,
-              backgroundColor: color,
-              opacity: dimmed ? 0.14 : 1,
-              transform: [{ rotate: `${angle}rad` }],
-            }}
-          />,
-        );
-        const innerH = Math.max(1.2, trackThickness - 1);
-        out.push(
-          <View
-            key={`${seg.segmentId}-inner`}
-            style={{
-              position: 'absolute',
-              left: (x1 + x2) / 2 - length / 2,
-              top: (y1 + y2) / 2 - innerH / 2,
-              width: length,
-              height: innerH,
-              borderRadius: innerH / 2,
-              backgroundColor: theme.colors.surface,
-              opacity: dimmed ? 0.14 : 0.9,
-              transform: [{ rotate: `${angle}rad` }],
-            }}
-          />,
-        );
-      } else {
-        out.push(
-          <View
-            key={seg.segmentId}
-            style={{
-              position: 'absolute',
-              left: (x1 + x2) / 2 - length / 2,
-              top: (y1 + y2) / 2 - trackThickness / 2,
-              width: length,
-              height: trackThickness,
-              borderRadius: trackThickness / 2,
-              backgroundColor: color,
-              opacity: dimmed ? 0.14 : 1,
-              transform: [{ rotate: `${angle}rad` }],
-            }}
-          />,
-        );
-      }
-    }
-    return out;
-  }, [
-    highlightLineId,
-    layout.segments,
-    lineInfoById,
-    scale,
-    theme.colors.surface,
-    theme.colors.textTertiary,
-    trackThickness,
-    tx,
-    ty,
-    viewport.height,
-    viewport.width,
-    worldHeight,
-    worldWidth,
-  ]);
-
-  const visibleStations = useMemo(() => {
-    const out = [];
-    for (const stn of layout.stations) {
-      const cx = stn.x * worldWidth * scale + tx;
-      const cy = stn.y * worldHeight * scale + ty;
-
-      if (
-        cx < -CULL_MARGIN_PX ||
-        cx > viewport.width + CULL_MARGIN_PX ||
-        cy < -CULL_MARGIN_PX ||
-        cy > viewport.height + CULL_MARGIN_PX
-      ) {
-        continue;
-      }
-
-      const isSelected = selectedStation?.stationId === stn.stationId;
-      const onHighlighted =
-        highlightLineId === null || stn.lineIds.includes(highlightLineId);
-
-      if (stn.isInterchange || isSelected) {
-        const outer = isSelected
-          ? Math.max(interchangeOuterDiameter + 5, 16)
-          : interchangeOuterDiameter;
-        const inner = Math.max(4, outer - 5.5);
-        const outerRingColor = isSelected
-          ? theme.colors.brandAccent
-          : theme.colors.textPrimary;
-        out.push(
-          <View
-            key={stn.stationId}
-            style={{
-              position: 'absolute',
-              left: cx - outer / 2,
-              top: cy - outer / 2,
-              width: outer,
-              height: outer,
-              borderRadius: outer / 2,
-              borderWidth: isSelected ? 2.5 : 1.75,
-              borderColor: outerRingColor,
-              backgroundColor: theme.colors.surface,
-              alignItems: 'center',
-              justifyContent: 'center',
-              opacity: onHighlighted || isSelected ? 1 : 0.22,
-            }}
-          >
-            <View
-              style={{
-                width: inner,
-                height: inner,
-                borderRadius: inner / 2,
-                backgroundColor: isSelected
-                  ? theme.colors.brandAccent
-                  : theme.colors.textPrimary,
-              }}
-            />
-          </View>,
-        );
-      } else {
-        const size = stn.isTerminus
-          ? Math.max(stationDiameterBase + 2, 6.5)
-          : stationDiameterBase;
-        const fillColor =
-          lineInfoById.get(highlightLineId ?? stn.lineIds[0] ?? '')?.color ??
-          theme.colors.textSecondary;
-        out.push(
-          <View
-            key={stn.stationId}
-            style={{
-              position: 'absolute',
-              left: cx - size / 2,
-              top: cy - size / 2,
-              width: size,
-              height: size,
-              borderRadius: size / 2,
-              borderWidth: stn.isTerminus ? 1.5 : 1,
-              borderColor: theme.colors.surface,
-              backgroundColor: fillColor,
-              opacity: onHighlighted ? 1 : 0.2,
-            }}
-          />,
-        );
-      }
-    }
-    return out;
-  }, [
-    highlightLineId,
-    interchangeOuterDiameter,
-    layout.stations,
-    lineInfoById,
-    scale,
-    selectedStation?.stationId,
-    stationDiameterBase,
-    theme.colors.brandAccent,
-    theme.colors.surface,
-    theme.colors.textPrimary,
-    theme.colors.textSecondary,
-    tx,
-    ty,
-    viewport.height,
-    viewport.width,
-    worldHeight,
-    worldWidth,
-  ]);
-
-  const visibleLabels = useMemo(
-    () =>
-      selectVisibleStationLabels(layout.stations, {
-        worldWidth,
-        worldHeight,
-        scale,
-        translateX: tx,
-        translateY: ty,
-        viewportWidth: viewport.width,
-        viewportHeight: viewport.height,
-        highlightLineId,
-      }),
-    [
-      highlightLineId,
-      layout.stations,
-      scale,
-      tx,
-      ty,
-      viewport.height,
-      viewport.width,
-      worldHeight,
-      worldWidth,
-    ],
-  );
-
-  const userScreenPos = userPoint
-    ? {
-        x: userPoint.x * worldWidth * scale + tx,
-        y: userPoint.y * worldHeight * scale + ty,
-      }
-    : null;
-
-  const haloBg =
-    theme.mode === 'dark' ? 'rgba(14, 14, 17, 0.84)' : 'rgba(245, 246, 248, 0.88)';
   const selectedFormerName = selectedStation
     ? primaryFormerByStation?.get(selectedStation.stationId) ?? null
     : null;
 
-  return (
-    <View
-      ref={containerRef}
-      onLayout={handleContainerLayout}
-      style={[
-        styles.viewport,
-        {
-          borderColor: theme.colors.hairline,
-          borderRadius: theme.radii.lg,
-          backgroundColor: theme.colors.surface,
-        },
-      ]}
-    >
-      {/* BlurTargetView wraps the live map canvas so floating GlassSurface overlays blur it on Android */}
-      <BlurTargetView ref={mapBlurRef} style={StyleSheet.absoluteFill}>
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            { backgroundColor: theme.colors.surface },
-          ]}
-          {...panResponder.panHandlers}
-        >
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {visibleSegments}
-            {visibleStations}
-            {userScreenPos ? (
-              <View
-                style={[
-                  styles.userMarkerAnchor,
-                  {
-                    left: userScreenPos.x - 16,
-                    top: userScreenPos.y - 16,
-                  },
-                ]}
-              >
-                <RNAnimated.View
-                  style={[
-                    styles.userPulseRing,
-                    {
-                      backgroundColor: YOU_ARE_HERE_BLUE,
-                      opacity: pulseAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0.42, 0],
-                      }),
-                      transform: [
-                        {
-                          scale: pulseAnim.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0.7, 2.1],
-                          }),
-                        },
-                      ],
-                    },
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.userDot,
-                    {
-                      backgroundColor: YOU_ARE_HERE_BLUE,
-                      borderColor: '#FFFFFF',
-                    },
-                  ]}
-                />
-              </View>
-            ) : null}
-            {visibleLabels.map((lbl) => {
-              if (
-                lbl.leaderFromX === undefined ||
-                lbl.leaderFromY === undefined
-              ) {
-                return null;
-              }
-              const targetX = Math.max(
-                lbl.screenX,
-                Math.min(lbl.leaderFromX, lbl.screenX + lbl.width),
-              );
-              const targetY = Math.max(
-                lbl.screenY,
-                Math.min(
-                  lbl.leaderFromY,
-                  lbl.screenY + visualMetrics.labelBoxHeight,
-                ),
-              );
-              const lx = targetX - lbl.leaderFromX;
-              const ly = targetY - lbl.leaderFromY;
-              const len = Math.hypot(lx, ly);
-              if (len < 3) return null;
-              const angle = Math.atan2(ly, lx);
-              return (
-                <View
-                  key={`ldr-${lbl.stationId}`}
-                  style={{
-                    position: 'absolute',
-                    left: (lbl.leaderFromX + targetX) / 2 - len / 2,
-                    top: (lbl.leaderFromY + targetY) / 2 - 0.5,
-                    width: len,
-                    height: 1,
-                    backgroundColor: theme.colors.textTertiary,
-                    opacity: 0.55,
-                    transform: [{ rotate: `${angle}rad` }],
-                  }}
-                />
-              );
-            })}
-            {visibleLabels.map((lbl) => (
-              <View
-                key={lbl.stationId}
-                style={[
-                  styles.labelChip,
-                  {
-                    left: lbl.screenX,
-                    top: lbl.screenY,
-                    width: lbl.width,
-                    paddingHorizontal: visualMetrics.haloPaddingH,
-                    backgroundColor: haloBg,
-                  },
-                ]}
-              >
-                <AppText
-                  variant="caption"
-                  numberOfLines={1}
-                  ellipsizeMode="clip"
-                  style={{
-                    fontSize: lbl.fontSize,
-                    lineHeight: Math.round(lbl.fontSize + 3.5),
-                    color:
-                      lbl.isInterchange || lbl.isTerminus
-                        ? theme.colors.textPrimary
-                        : theme.colors.textSecondary,
-                    fontWeight:
-                      lbl.isInterchange
-                        ? '700'
-                        : lbl.isTerminus
-                          ? '600'
-                          : '500',
-                  }}
-                >
-                  {lbl.stationName}
-                </AppText>
-              </View>
-            ))}
-          </View>
-        </View>
-      </BlurTargetView>
+  const haloColor = isDark ? '#0E0E11' : '#FFFFFF';
+  const labelTextColor = isDark ? '#F4F4F5' : '#111114';
+  const labelMutedColor = isDark ? '#E4E4E7' : '#27272A';
+  const rapidCasingColor = isDark ? '#0E0E11' : '#FFFFFF';
+  const ringContrastColor = isDark ? '#F4F4F5' : '#111114';
+  const dotInnerFill = isDark ? '#18181D' : '#FFFFFF';
+  const accentColor = theme.colors.brandAccent;
 
-      {/* Top-left floating Legend toggle + Zoom readout */}
-      <View style={styles.topLeftRow} pointerEvents="box-none">
+  const controlsBottom = selectedStation
+    ? bottomDockOffset + 196
+    : bottomDockOffset + 8;
+
+  return (
+    <View style={styles.container}>
+      <MapLibreMap
+        style={styles.map}
+        mapStyle={mapStyle}
+        androidView="surface"
+        dragPan
+        touchZoom
+        doubleTapZoom
+        doubleTapHoldZoom
+        touchRotate={false}
+        touchPitch={false}
+        attribution={false}
+        logo={false}
+        compass={false}
+        scaleBar={false}
+        onPress={handleEmptyMapPress}
+        onRegionDidChange={handleRegionDidChange}
+        onDidFailLoadingMap={handleMapLoadFailed}
+      >
+        <Camera
+          ref={cameraRef}
+          initialViewState={{
+            center: [DELHI_NCR_CENTER[0], DELHI_NCR_CENTER[1]],
+            zoom: MAP_DEFAULT_ZOOM,
+            pitch: 0,
+            bearing: 0,
+          }}
+          minZoom={MAP_MIN_ZOOM}
+          maxZoom={MAP_MAX_ZOOM}
+        />
+
+        {/* Corridors + Walk Connectors */}
+        <GeoJSONSource id="metro-corridors" data={corridorsGeoJson}>
+          {/* 1. Walk Connectors (dashed grey) */}
+          <Layer
+            id="metro-walk-connectors"
+            type="line"
+            filter={['==', ['get', 'isWalkConnector'], true]}
+            layout={{
+              'line-cap': 'round',
+              'line-join': 'round',
+            }}
+            paint={{
+              'line-color': '#94A3B8',
+              'line-width': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                10,
+                1.8,
+                15,
+                3.2,
+              ],
+              'line-dasharray': [2, 2],
+              'line-opacity': ['case', ['get', 'isDimmed'], 0.25, 0.9],
+            }}
+          />
+
+          {/* 2. Rapid Metro outer casing for unmistakable separation from Blue/Aqua */}
+          <Layer
+            id="metro-rapid-casing"
+            type="line"
+            filter={['==', ['get', 'isRapidMetro'], true]}
+            layout={{
+              'line-cap': 'round',
+              'line-join': 'round',
+            }}
+            paint={{
+              'line-color': rapidCasingColor,
+              'line-width': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                10,
+                5.0,
+                15,
+                9.0,
+              ],
+              'line-opacity': ['case', ['get', 'isDimmed'], 0.16, 0.95],
+            }}
+          />
+
+          {/* 3. Solid Metro Tracks */}
+          <Layer
+            id="metro-tracks"
+            type="line"
+            filter={['!=', ['get', 'isWalkConnector'], true]}
+            layout={{
+              'line-cap': 'round',
+              'line-join': 'round',
+            }}
+            paint={{
+              'line-color': ['get', 'color'],
+              'line-width': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                10,
+                2.5,
+                15,
+                5.5,
+              ],
+              'line-opacity': ['case', ['get', 'isDimmed'], 0.22, 1.0],
+            }}
+          />
+        </GeoJSONSource>
+
+        {/* Stations + Labels */}
+        <GeoJSONSource
+          id="metro-stations"
+          data={stationsGeoJson}
+          onPress={handleStationPress}
+        >
+          {/* 4. Regular Station Dots */}
+          <Layer
+            id="metro-stations-regular"
+            type="circle"
+            filter={['!', ['get', 'isInterchange']]}
+            paint={{
+              'circle-radius': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                10,
+                2.6,
+                13,
+                4.2,
+                15,
+                5.5,
+              ],
+              'circle-color': dotInnerFill,
+              'circle-stroke-color': ['get', 'primaryColor'],
+              'circle-stroke-width': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                10,
+                1.5,
+                15,
+                2.4,
+              ],
+              'circle-opacity': ['case', ['get', 'isDimmed'], 0.22, 1.0],
+              'circle-stroke-opacity': ['case', ['get', 'isDimmed'], 0.22, 1.0],
+            }}
+          />
+
+          {/* 5a. Concentric Double-Ring Interchange Outer Halo */}
+          <Layer
+            id="metro-interchanges-outer"
+            type="circle"
+            filter={['==', ['get', 'isInterchange'], true]}
+            paint={{
+              'circle-radius': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                10,
+                5.5,
+                13,
+                7.5,
+                15,
+                9.5,
+              ],
+              'circle-color': ringContrastColor,
+              'circle-stroke-color': haloColor,
+              'circle-stroke-width': 1.6,
+              'circle-opacity': ['case', ['get', 'isDimmed'], 0.25, 1.0],
+              'circle-stroke-opacity': ['case', ['get', 'isDimmed'], 0.25, 1.0],
+            }}
+          />
+
+          {/* 5b. Concentric Double-Ring Interchange Inner Core */}
+          <Layer
+            id="metro-interchanges-inner"
+            type="circle"
+            filter={['==', ['get', 'isInterchange'], true]}
+            paint={{
+              'circle-radius': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                10,
+                2.6,
+                13,
+                3.8,
+                15,
+                4.8,
+              ],
+              'circle-color': dotInnerFill,
+              'circle-stroke-color': ringContrastColor,
+              'circle-stroke-width': 1.0,
+              'circle-opacity': ['case', ['get', 'isDimmed'], 0.25, 1.0],
+            }}
+          />
+
+          {/* 6. Selected Station Highlight Glow */}
+          <Layer
+            id="metro-station-selected-ring"
+            type="circle"
+            filter={['==', ['get', 'isSelected'], true]}
+            paint={{
+              'circle-radius': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                10,
+                12,
+                14,
+                16,
+              ],
+              'circle-color': accentColor,
+              'circle-opacity': 0.28,
+              'circle-stroke-color': accentColor,
+              'circle-stroke-width': 2.2,
+            }}
+          />
+
+          {/* 7a. Native Labels — Major Interchanges & Termini (all zoom levels) */}
+          <Layer
+            id="metro-labels-major"
+            type="symbol"
+            filter={['==', ['get', 'priorityRank'], 1]}
+            layout={{
+              'text-field': ['get', 'name'],
+              'text-size': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                10,
+                10.5,
+                13,
+                12,
+                15,
+                13.5,
+              ],
+              'text-max-width': 10,
+              'text-offset': [0, 0.95],
+              'text-anchor': 'top',
+              'text-allow-overlap': false,
+              'symbol-sort-key': [
+                'case',
+                ['get', 'isSelected'],
+                0,
+                ['get', 'isInterchange'],
+                1,
+                2,
+              ],
+            }}
+            paint={{
+              'text-color': labelTextColor,
+              'text-halo-color': haloColor,
+              'text-halo-width': 1.8,
+              'text-opacity': ['case', ['get', 'isDimmed'], 0.25, 1.0],
+            }}
+          />
+
+          {/* 7b. Native Labels — Regular Stations (z >= 11.4, GPU collision free) */}
+          <Layer
+            id="metro-labels-regular"
+            type="symbol"
+            minzoom={11.4}
+            filter={['==', ['get', 'priorityRank'], 2]}
+            layout={{
+              'text-field': ['get', 'name'],
+              'text-size': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                11.4,
+                10,
+                13.8,
+                11.5,
+                15.5,
+                12.5,
+              ],
+              'text-max-width': 10,
+              'text-offset': [0, 0.85],
+              'text-anchor': 'top',
+              'text-allow-overlap': false,
+              'symbol-sort-key': ['case', ['get', 'isSelected'], 0, 10],
+            }}
+            paint={{
+              'text-color': labelMutedColor,
+              'text-halo-color': haloColor,
+              'text-halo-width': 1.8,
+              'text-opacity': ['case', ['get', 'isDimmed'], 0.2, 1.0],
+            }}
+          />
+        </GeoJSONSource>
+
+        {/* 8. "You Are Here" Passive GPS Marker */}
+        <GeoJSONSource id="user-location-source" data={userLocationGeoJson}>
+          <Layer
+            id="user-location-halo"
+            type="circle"
+            paint={{
+              'circle-radius': 16,
+              'circle-color': YOU_ARE_HERE_BLUE,
+              'circle-opacity': 0.24,
+            }}
+          />
+          <Layer
+            id="user-location-core"
+            type="circle"
+            paint={{
+              'circle-radius': 6.5,
+              'circle-color': YOU_ARE_HERE_BLUE,
+              'circle-stroke-color': '#FFFFFF',
+              'circle-stroke-width': 2.2,
+            }}
+          />
+        </GeoJSONSource>
+      </MapLibreMap>
+
+      {/* Top-left floating Legend Pill */}
+      <View
+        style={[styles.topLeftAnchor, { top: topControlsOffset }]}
+        pointerEvents="box-none"
+      >
         <GlassSurface
-          blurTarget={mapBlurRef}
+          disableAndroidBlur
           borderRadius={999}
           intensity={38}
           contentStyle={styles.legendToggleContent}
@@ -947,26 +641,28 @@ export function NetworkMapCanvas({
           </Pressable>
         </GlassSurface>
 
-        <GlassSurface
-          blurTarget={mapBlurRef}
-          borderRadius={999}
-          intensity={34}
-          pointerEvents="none"
-          contentStyle={styles.zoomPillContent}
-        >
-          <AppText variant="label" tone="secondary" tabular style={{ fontWeight: '600' }}>
-            {`${scale.toFixed(1)}×`}
-          </AppText>
-        </GlassSurface>
+        {useOfflineFallback ? (
+          <GlassSurface
+            disableAndroidBlur
+            borderRadius={999}
+            intensity={32}
+            pointerEvents="none"
+            contentStyle={styles.offlineChipContent}
+          >
+            <AppText variant="label" tone="secondary">
+              Offline base
+            </AppText>
+          </GlassSurface>
+        ) : null}
       </View>
 
-      {/* Expandable Glass Legend Panel */}
+      {/* Expandable Legend Card */}
       {legendOpen ? (
         <GlassSurface
-          blurTarget={mapBlurRef}
+          disableAndroidBlur
           borderRadius={16}
           intensity={46}
-          style={styles.legendPanel}
+          style={[styles.legendPanel, { top: topControlsOffset + 52 }]}
           contentStyle={styles.legendPanelContent}
         >
           <ScrollView
@@ -976,7 +672,6 @@ export function NetworkMapCanvas({
           >
             {ORDERED_LEGEND_IDS.map((id) => {
               const token = getMetroLineToken(id, theme.mode);
-              const color = token.color;
               return (
                 <View key={id} style={styles.legendItem}>
                   {id === 'rapid' ? (
@@ -984,14 +679,17 @@ export function NetworkMapCanvas({
                       style={[
                         styles.legendRapidSwatch,
                         {
-                          borderColor: color,
+                          borderColor: token.color,
                           backgroundColor: theme.colors.surface,
                         },
                       ]}
                     />
                   ) : (
                     <View
-                      style={[styles.legendSwatch, { backgroundColor: color }]}
+                      style={[
+                        styles.legendSwatch,
+                        { backgroundColor: token.color },
+                      ]}
                     />
                   )}
                   <AppText variant="caption" tone="primary" numberOfLines={1}>
@@ -1041,6 +739,7 @@ export function NetworkMapCanvas({
               </AppText>
             </View>
           </ScrollView>
+
           <Divider style={{ marginTop: 8, marginBottom: 4 }} />
           <Pressable
             accessibilityRole="button"
@@ -1053,14 +752,10 @@ export function NetworkMapCanvas({
                 contextLabel: 'Screen: Map',
               });
             }}
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-              minHeight: 36,
-              opacity: pressed ? 0.65 : 1,
-            })}
+            style={({ pressed }) => [
+              styles.reportMapBtn,
+              { opacity: pressed ? 0.65 : 1 },
+            ]}
           >
             <Ionicons
               name="flag-outline"
@@ -1075,90 +770,87 @@ export function NetworkMapCanvas({
               Report a map issue
             </AppText>
           </Pressable>
+          <AppText
+            variant="label"
+            tone="secondary"
+            style={styles.attributionFooter}
+          >
+            Map data © OpenFreeMap · OpenMapTiles · OpenStreetMap
+          </AppText>
         </GlassSurface>
       ) : null}
 
-      {/* Right-side Floating 44x44 Zoom & Recenter Controls */}
+      {/* Right-edge stacked 44x44 Zoom & Recenter controls */}
       <View
-        style={[
-          styles.zoomControls,
-          selectedStation ? { bottom: 162 } : { bottom: 12 },
-        ]}
+        style={[styles.zoomControls, { bottom: controlsBottom }]}
+        pointerEvents="box-none"
       >
-        <GlassSurface blurTarget={mapBlurRef} borderRadius={22} intensity={40}>
+        <GlassSurface disableAndroidBlur borderRadius={22} intensity={40}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Zoom in"
-            disabled={scale >= MAP_MAX_SCALE - 0.05}
-            onPress={() => handleZoomButton(scale * ZOOM_STEP)}
+            disabled={currentZoom >= MAP_MAX_ZOOM - 0.1}
+            onPress={() => handleZoomBy(ZOOM_BUTTON_STEP)}
             style={({ pressed }) => [
               styles.zoomBtn,
-              { opacity: scale >= MAP_MAX_SCALE - 0.05 ? 0.4 : pressed ? 0.7 : 1 },
+              {
+                opacity:
+                  currentZoom >= MAP_MAX_ZOOM - 0.1 ? 0.4 : pressed ? 0.7 : 1,
+              },
             ]}
           >
             <Ionicons name="add" size={20} color={theme.colors.textPrimary} />
           </Pressable>
         </GlassSurface>
 
-        <GlassSurface blurTarget={mapBlurRef} borderRadius={22} intensity={40}>
+        <GlassSurface disableAndroidBlur borderRadius={22} intensity={40}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Zoom out"
-            disabled={scale <= MAP_MIN_SCALE + 0.05}
-            onPress={() => handleZoomButton(scale / ZOOM_STEP)}
+            disabled={currentZoom <= MAP_MIN_ZOOM + 0.1}
+            onPress={() => handleZoomBy(-ZOOM_BUTTON_STEP)}
             style={({ pressed }) => [
               styles.zoomBtn,
-              { opacity: scale <= MAP_MIN_SCALE + 0.05 ? 0.4 : pressed ? 0.7 : 1 },
+              {
+                opacity:
+                  currentZoom <= MAP_MIN_ZOOM + 0.1 ? 0.4 : pressed ? 0.7 : 1,
+              },
             ]}
           >
             <Ionicons name="remove" size={20} color={theme.colors.textPrimary} />
           </Pressable>
         </GlassSurface>
 
-        <GlassSurface blurTarget={mapBlurRef} borderRadius={22} intensity={40}>
+        <GlassSurface disableAndroidBlur borderRadius={22} intensity={40}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
-              userPoint ? 'Recenter map on your location' : 'Fit entire network'
+              userCoords
+                ? 'Recenter map on your location'
+                : 'Reset map to Delhi NCR'
             }
-            onPress={handleRecenterOnUser}
+            onPress={handleRecenter}
             style={({ pressed }) => [
               styles.zoomBtn,
               { opacity: pressed ? 0.7 : 1 },
             ]}
           >
             <Ionicons
-              name={userPoint ? 'locate' : 'scan-outline'}
+              name={userCoords ? 'locate' : 'scan-outline'}
               size={19}
-              color={userPoint ? YOU_ARE_HERE_BLUE : theme.colors.textPrimary}
+              color={userCoords ? YOU_ARE_HERE_BLUE : theme.colors.textPrimary}
             />
           </Pressable>
         </GlassSurface>
       </View>
 
-      {/* Bottom-left Floating Gesture Hint Pill */}
-      {!selectedStation ? (
-        <GlassSurface
-          blurTarget={mapBlurRef}
-          borderRadius={999}
-          intensity={32}
-          pointerEvents="none"
-          style={styles.hintPill}
-          contentStyle={styles.hintPillContent}
-        >
-          <AppText variant="label" tone="secondary" numberOfLines={1}>
-            Pinch to zoom, drag to move, tap a station
-          </AppText>
-        </GlassSurface>
-      ) : null}
-
-      {/* In-Tree Floating Glass Station Bottom Sheet (never RN Modal) */}
+      {/* In-Tree Floating Glass Station Bottom Sheet */}
       {selectedStation ? (
         <GlassSurface
-          blurTarget={mapBlurRef}
+          disableAndroidBlur
           borderRadius={20}
           intensity={50}
-          style={styles.stationSheet}
+          style={[styles.stationSheet, { bottom: bottomDockOffset }]}
           contentStyle={styles.stationSheetContent}
         >
           <View style={styles.stationCardHeader}>
@@ -1173,9 +865,9 @@ export function NetworkMapCanvas({
               ) : null}
               <View style={styles.stationLineBadges}>
                 {selectedStation.lineIds.map((lid) => {
-                  const info = lineInfoById.get(lid);
+                  const code = lineCodeById.get(lid);
                   const token = getMetroLineToken(
-                    resolveMetroLineTokenId(info?.code, lid),
+                    resolveMetroLineTokenId(code, lid),
                     theme.mode,
                   );
                   return (
@@ -1193,7 +885,7 @@ export function NetworkMapCanvas({
                           color: token.textOnColor,
                         }}
                       >
-                        {formatMetroLineShortLabel(info?.code, lid)}
+                        {formatMetroLineShortLabel(code, lid)}
                       </AppText>
                     </View>
                   );
@@ -1248,7 +940,11 @@ export function NetworkMapCanvas({
               { opacity: pressed ? 0.65 : 1 },
             ]}
           >
-            <AppText variant="caption" tone="primary" style={{ fontWeight: '600' }}>
+            <AppText
+              variant="caption"
+              tone="primary"
+              style={{ fontWeight: '600' }}
+            >
               Station Details
             </AppText>
             <Ionicons
@@ -1264,42 +960,17 @@ export function NetworkMapCanvas({
 }
 
 const styles = StyleSheet.create({
-  viewport: {
+  container: {
     flex: 1,
-    minHeight: 360,
     width: '100%',
-    overflow: 'hidden',
-    borderWidth: 1,
+    height: '100%',
   },
-  labelChip: {
+  map: {
+    flex: 1,
+  },
+  topLeftAnchor: {
     position: 'absolute',
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 4,
-  },
-  userMarkerAnchor: {
-    position: 'absolute',
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  userPulseRing: {
-    position: 'absolute',
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-  },
-  userDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 2,
-  },
-  topLeftRow: {
-    position: 'absolute',
-    left: 10,
-    top: 10,
+    left: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -1315,15 +986,14 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 14,
   },
-  zoomPillContent: {
+  offlineChipContent: {
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
   legendPanel: {
     position: 'absolute',
-    left: 10,
-    top: 62,
-    width: 204,
+    left: 14,
+    width: 220,
   },
   legendPanelContent: {
     padding: 12,
@@ -1372,9 +1042,23 @@ const styles = StyleSheet.create({
     height: 5,
     borderRadius: 2.5,
   },
+  reportMapBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 36,
+  },
+  attributionFooter: {
+    marginTop: 4,
+    fontSize: 10,
+    lineHeight: 13,
+    textAlign: 'center',
+    opacity: 0.8,
+  },
   zoomControls: {
     position: 'absolute',
-    right: 10,
+    right: 14,
     gap: 8,
   },
   zoomBtn: {
@@ -1383,22 +1067,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  hintPill: {
-    position: 'absolute',
-    left: 10,
-    right: 64,
-    bottom: 12,
-    alignSelf: 'flex-start',
-  },
-  hintPillContent: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
   stationSheet: {
     position: 'absolute',
-    left: 10,
-    right: 10,
-    bottom: 10,
+    left: 14,
+    right: 14,
   },
   stationSheetContent: {
     padding: 14,

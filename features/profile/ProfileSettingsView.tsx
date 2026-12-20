@@ -512,6 +512,18 @@ export function ProfileSettingsView() {
                           © OpenStreetMap contributors (ODbL)
                         </AppText>
                       </View>
+                      <View style={styles.metaRow}>
+                        <AppText variant="caption" tone="tertiary">
+                          Basemap
+                        </AppText>
+                        <AppText
+                          variant="caption"
+                          tone="secondary"
+                          style={styles.metaValueRight}
+                        >
+                          OpenFreeMap · OpenMapTiles · © OpenStreetMap
+                        </AppText>
+                      </View>
                       {getLastBundledBootstrapDiagnostics().lastError ? (
                         <View style={styles.metaRow}>
                           <AppText variant="caption" tone="tertiary">
