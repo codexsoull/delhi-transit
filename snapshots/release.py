@@ -27,6 +27,7 @@ from etl.overlays.phase4_patcher import (
     apply_phase4_and_renames_to_graph,
     load_structured_aliases,
     merge_phase4_timings,
+    normalize_renamed_headsigns,
 )
 from etl.overlays.station_hub_merger import merge_station_hub_records
 from etl.supplementary.reconciler import normalize_station_name
@@ -202,6 +203,8 @@ def build_release_bundle(
         timings = _load_timings_json(Path(timings_json_path), known_stations)
     if phase4_patch_path is not None:
         timings = merge_phase4_timings(timings, phase4_patch_path, known_stations)
+    if renames_patch_path is not None:
+        timings = normalize_renamed_headsigns(timings, renames_patch_path)
 
     platforms: tuple[SnapshotPlatformRecord, ...] = ()
     if platform_overlay_path is not None:
@@ -232,6 +235,8 @@ def build_release_bundle(
                 )
             )
         platforms = tuple(platform_records)
+        if renames_patch_path is not None:
+            platforms = normalize_renamed_headsigns(platforms, renames_patch_path)
 
     amenities: tuple[SnapshotAmenityRecord, ...] = ()
     if amenities_overlay_path is not None:

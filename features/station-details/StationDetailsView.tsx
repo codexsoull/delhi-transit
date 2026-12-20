@@ -31,10 +31,11 @@ import {
 import { resolveBoardingPlatform } from '@/services/stations/platformResolver';
 import {
   buildLandmarkMapsUrl,
+  formatCollapsedFacilitySubtitle,
   formatLinkBadgeLabel,
   formatVenueTypeLabel,
   formatZonePillLabel,
-  getStationHighlights,
+  shouldShowFacilityZoneInDrawer,
 } from '@/services/stations/stationHub';
 import {
   formatGateLandmark,
@@ -293,11 +294,6 @@ export function StationDetailsView() {
     if (!expandedFacilityId) return null;
     return availableFacilities.find((f) => f.facilityId === expandedFacilityId) ?? null;
   }, [availableFacilities, expandedFacilityId]);
-
-  const highlights = useMemo(() => {
-    if (!hubData) return [];
-    return getStationHighlights(hubData);
-  }, [hubData]);
 
   const recommendedGates = useMemo(() => {
     if (!details) return [];
@@ -594,49 +590,6 @@ export function StationDetailsView() {
               {/* TAB 1: Timings (default) */}
               {activeTab === 'timings' ? (
                 <View style={styles.tabBody}>
-                  {highlights.length > 0 ? (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.highlightsRow}
-                    >
-                      {highlights.map((chip) => (
-                        <Pressable
-                          key={chip.id}
-                          accessibilityRole="button"
-                          onPress={() => setActiveTab(chip.targetTab)}
-                          style={({ pressed }) => [
-                            styles.highlightChip,
-                            {
-                              backgroundColor: chip.accent
-                                ? violetSoft
-                                : cardSurface,
-                              borderColor: chip.accent
-                                ? 'rgba(112, 82, 231, 0.4)'
-                                : theme.colors.hairline,
-                              opacity: pressed ? 0.78 : 1,
-                            },
-                          ]}
-                        >
-                          <AppText
-                            variant="caption"
-                            style={{
-                              color: chip.accent
-                                ? isDark
-                                  ? '#C4B5FD'
-                                  : VIOLET_ACCENT
-                                : theme.colors.textPrimary,
-                              fontWeight: '600',
-                            }}
-                            numberOfLines={1}
-                          >
-                            {chip.label}
-                          </AppText>
-                        </Pressable>
-                      ))}
-                    </ScrollView>
-                  ) : null}
-
                   <View
                     style={[
                       styles.daySegmentTrack,
@@ -816,7 +769,6 @@ export function StationDetailsView() {
                                 {row.map((item) => {
                                   const isSelected =
                                     expandedFacilityId === item.facilityId;
-                                  const zoneLabel = formatZonePillLabel(item.zone);
                                   const iconName =
                                     FACILITY_ICONS[item.category] ?? 'ellipse-outline';
                                   return (
@@ -870,35 +822,9 @@ export function StationDetailsView() {
                                         {item.title}
                                       </AppText>
                                       <View style={styles.tileMetaRow}>
-                                        {zoneLabel ? (
-                                          <View
-                                            style={[
-                                              styles.zonePill,
-                                              {
-                                                backgroundColor: isDark
-                                                  ? 'rgba(255,255,255,0.08)'
-                                                  : 'rgba(17,17,19,0.06)',
-                                              },
-                                            ]}
-                                          >
-                                            <Text
-                                              style={[
-                                                styles.zonePillText,
-                                                { color: theme.colors.textSecondary },
-                                              ]}
-                                            >
-                                              {zoneLabel}
-                                            </Text>
-                                          </View>
-                                        ) : item.level ? (
-                                          <AppText variant="caption" tone="tertiary">
-                                            {formatLevelLabel(item.level) ?? ''}
-                                          </AppText>
-                                        ) : (
-                                          <AppText variant="caption" tone="tertiary">
-                                            Available
-                                          </AppText>
-                                        )}
+                                        <AppText variant="caption" tone="tertiary" numberOfLines={1}>
+                                          {formatCollapsedFacilitySubtitle(item)}
+                                        </AppText>
                                       </View>
                                     </Pressable>
                                   );
@@ -943,7 +869,7 @@ export function StationDetailsView() {
                                     </AppText>
                                   ) : null}
 
-                                  {formatZonePillLabel(expandedFacility.zone) ? (
+                                  {shouldShowFacilityZoneInDrawer(expandedFacility) ? (
                                     <AppText variant="caption" tone="secondary">
                                       {`Access zone: ${formatZonePillLabel(
                                         expandedFacility.zone,
@@ -1539,16 +1465,6 @@ const styles = StyleSheet.create({
   },
   sectionBlock: {
     gap: 8,
-  },
-  highlightsRow: {
-    gap: 8,
-    paddingVertical: 2,
-  },
-  highlightChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   daySegmentTrack: {
     flexDirection: 'row',

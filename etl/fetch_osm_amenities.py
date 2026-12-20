@@ -30,6 +30,7 @@ BBOX = (28.40, 76.84, 28.88, 77.55)  # (south, west, north, east)
 OVERPASS_ENDPOINTS: tuple[str, ...] = (
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 )
 OSM_USER_AGENT = "DelhiTransitApp/1.2.0 (https://github.com/codexsoull/delhi-transit; ODbL)"
 
@@ -115,6 +116,7 @@ out center tags;
   node["amenity"="cafe"]({bbox_str});
   node["amenity"="fast_food"]({bbox_str});
   node["amenity"="pharmacy"]({bbox_str});
+  node["shop"="convenience"]["name"]({bbox_str});
 );
 out center tags;
 """.strip()
@@ -135,7 +137,7 @@ out center tags;
     return [("facilities", q_facilities), ("food", q_food), ("landmarks", q_landmarks)]
 
 
-def _post_overpass(query: str, *, max_retries: int = 2, timeout_sec: int = 65) -> dict[str, Any]:
+def _post_overpass(query: str, *, max_retries: int = 1, timeout_sec: int = 25) -> dict[str, Any]:
     body = urllib.parse.urlencode({"data": query}).encode("utf-8")
     last_err: Exception | None = None
     for attempt in range(max_retries + 1):
@@ -254,7 +256,7 @@ def match_osm_elements_to_stations(
             "cafe": "CAFE",
             "fast_food": "QUICK_BITES",
             "pharmacy": "PHARMACY",
-        }.get(amenity)
+        }.get(amenity) or ("CONVENIENCE" if tags.get("shop") == "convenience" else None)
         if not vtype:
             continue
 
@@ -272,7 +274,7 @@ def match_osm_elements_to_stations(
                         "zone": "UNKNOWN",
                         "level": None,
                         "nearest_gate_code": None,
-                        "summary": f"Nearby {vtype.replace('_', ' ').lower()} (~{int(round(dist))} m, © OpenStreetMap)",
+                        "summary": f"Nearby {vtype.replace('_', ' ').lower()} (~{int(round(dist))} m)",
                         "opening_hours": str(tags.get("opening_hours")).strip() if tags.get("opening_hours") else None,
                         "verification_level": "OSM_DERIVED",
                         "updated_at": today,
@@ -324,7 +326,7 @@ def match_osm_elements_to_stations(
                     "recommended_gate_code": None,
                     "walk_distance_m": walk_m,
                     "walk_time_min": max(1, int(round(walk_m / 75.0))),
-                    "wayfinding_note": f"Nearby {cat.lower()} (~{walk_m} m walk, © OpenStreetMap)",
+                    "wayfinding_note": f"Nearby {cat.lower()} (~{walk_m} m walk)",
                     "is_primary_station": rank == 0,
                     "display_order": 200,
                 }

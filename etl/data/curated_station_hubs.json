@@ -674,10 +674,10 @@
         { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" }
       ],
       "food_retail": [
-        { "venue_id": "FR_105_PACIFIC", "name": "Pacific Mall Food Court & Retail", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Adjacent Mall", "nearest_gate_code": "Gate No. 3", "summary": "Full mall food court and dining directly outside station" }
+        { "venue_id": "FR_105_PACIFIC", "name": "Pacific Mall Food Court & Retail", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Adjacent Mall", "nearest_gate_code": "Gate No. 2", "summary": "Full mall food court and dining directly outside station" }
       ],
       "landmark_links": [
-        { "landmark_id": "LM_PACIFIC_TAGORE", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 3", "walk_distance_m": 250, "walk_time_min": 4, "wayfinding_note": "Exit Gate 3 and walk along Najafgarh Road towards Pacific Mall", "is_primary_station": true, "display_order": 1 }
+        { "landmark_id": "LM_PACIFIC_TAGORE", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 250, "walk_time_min": 4, "wayfinding_note": "Exit Gate 2 and walk along Najafgarh Road towards Pacific Mall", "is_primary_station": true, "display_order": 1 }
       ]
     },
     {
@@ -928,6 +928,7 @@
       ],
       "food_retail": [
         { "venue_id": "FR_50_FOOD_COURT", "name": "Concourse Food Court", "venue_type": "FOOD_COURT", "zone": "BOTH", "level": "Concourse", "summary": "Major interchange food court with QSR outlets, cafes and bakery counters" },
+        { "venue_id": "FR_50_WHSMITH", "name": "WHSmith Book & Travel Store", "venue_type": "CONVENIENCE", "zone": "UNPAID", "level": "Concourse", "summary": "Books, travel essentials, packaged snacks and beverages" },
         { "venue_id": "FR_50_PHARMACY", "name": "Concourse Pharmacy & Convenience", "venue_type": "PHARMACY", "zone": "UNPAID", "level": "Concourse", "summary": "Essential medicines and convenience items near customer care" }
       ],
       "landmark_links": [
@@ -947,6 +948,7 @@
       ],
       "food_retail": [
         { "venue_id": "FR_8_FOOD_COURT", "name": "Kashmere Gate Concourse Food Court", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Concourse", "nearest_gate_code": "Gate No. 7", "summary": "Large concourse food court serving Yellow, Red & Violet interchange commuters" },
+        { "venue_id": "FR_8_CAFE", "name": "Concourse Coffee & Bakery Kiosks", "venue_type": "CAFE", "zone": "UNPAID", "level": "Concourse", "summary": "Coffee, sandwiches and baked snacks near interchange corridors" },
         { "venue_id": "FR_8_CONVENIENCE", "name": "Travel Convenience & Snack Stalls", "venue_type": "CONVENIENCE", "zone": "UNPAID", "level": "Concourse", "nearest_gate_code": "Gate No. 7", "summary": "Water, packaged snacks and travel essentials near ISBT exit" }
       ],
       "landmark_links": [
@@ -965,7 +967,8 @@
         { "category": "WHEELCHAIR", "title": "Wheelchair & Baggage Trolleys", "availability_status": "AVAILABLE", "zone": "BOTH", "level": "CONCOURSE", "is_accessible": true }
       ],
       "food_retail": [
-        { "venue_id": "FR_49_FOOD", "name": "Airport Express Concourse Cafes", "venue_type": "CAFE", "zone": "UNPAID", "level": "Airport Express Concourse", "summary": "Cafes and quick bites near flight check-in desks and locker area" }
+        { "venue_id": "FR_49_FOOD", "name": "Airport Express Concourse Cafes", "venue_type": "CAFE", "zone": "UNPAID", "level": "Airport Express Concourse", "summary": "Cafes and quick bites near flight check-in desks and locker area" },
+        { "venue_id": "FR_49_WHSMITH", "name": "WHSmith Travel Store", "venue_type": "CONVENIENCE", "zone": "UNPAID", "level": "Airport Express Concourse", "summary": "Travel accessories, books, beverages and ready-to-eat snacks" }
       ],
       "landmark_links": [
         { "landmark_id": "LM_NDLS_RAILWAY", "link_type": "SKYWALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 150, "walk_time_min": 2, "wayfinding_note": "Take the covered skywalk directly to Ajmeri Gate side of New Delhi Railway Station", "is_primary_station": true, "display_order": 1 }
@@ -1038,7 +1041,9 @@
         { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" }
       ],
       "food_retail": [
-        { "venue_id": "FR_59_CONCOURSE", "name": "Hauz Khas Concourse Quick Bites", "venue_type": "QUICK_BITES", "zone": "UNPAID", "level": "Concourse", "summary": "Snack kiosks and coffee counters at the Yellow-Magenta interchange" }
+        { "venue_id": "FR_59_CONCOURSE", "name": "Hauz Khas Concourse Quick Bites", "venue_type": "QUICK_BITES", "zone": "UNPAID", "level": "Concourse", "summary": "Snack kiosks and quick-service counters at the Yellow-Magenta interchange" },
+        { "venue_id": "FR_59_CAFE", "name": "Concourse Bakery & Coffee Counter", "venue_type": "CAFE", "zone": "UNPAID", "level": "Concourse", "summary": "Fresh coffee, tea and bakery snacks along the concourse" },
+        { "venue_id": "FR_59_CONVENIENCE", "name": "Book & Convenience Kiosk", "venue_type": "CONVENIENCE", "zone": "UNPAID", "level": "Concourse", "summary": "Packaged snacks, bottled water and daily essentials" }
       ],
       "landmark_links": [
         { "landmark_id": "LM_IIT_DELHI", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 4", "walk_distance_m": 1300, "walk_time_min": 16, "wayfinding_note": "Exit Gate 4 along Outer Ring Road for IIT Delhi Main Gate", "is_primary_station": false, "display_order": 1 },
@@ -1052,7 +1057,10 @@
         { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
         { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
       ],
-      "food_retail": [],
+      "food_retail": [
+        { "venue_id": "FR_131_KIOSKS", "name": "Interchange Snack & Beverage Kiosks", "venue_type": "QUICK_BITES", "zone": "UNPAID", "level": "Concourse", "summary": "Quick snacks and beverages near Violet-Magenta transfer corridor" },
+        { "venue_id": "FR_131_CONVENIENCE", "name": "Convenience Kiosk", "venue_type": "CONVENIENCE", "zone": "UNPAID", "level": "Concourse", "summary": "Packaged food, water and everyday travel items" }
+      ],
       "landmark_links": [
         { "landmark_id": "LM_KALKAJI_MANDIR", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 160, "walk_time_min": 2, "wayfinding_note": "Exit Gate 2 directly facing the Kalkaji Mandir entrance road", "is_primary_station": true, "display_order": 1 },
         { "landmark_id": "LM_LOTUS_TEMPLE", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 4", "walk_distance_m": 450, "walk_time_min": 6, "wayfinding_note": "Walk north from Gate 4 toward Lotus Temple visitor gate", "is_primary_station": true, "display_order": 2 }
@@ -1066,7 +1074,9 @@
         { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
         { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
       ],
-      "food_retail": [],
+      "food_retail": [
+        { "venue_id": "FR_127_KIOSKS", "name": "Concourse Snack & Tea Kiosks", "venue_type": "QUICK_BITES", "zone": "UNPAID", "level": "Concourse", "summary": "Tea, snacks and quick bites serving Violet-Pink interchange commuters" }
+      ],
       "landmark_links": [
         { "landmark_id": "LM_LAJPAT_CENTRAL_MKT", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 5", "walk_distance_m": 400, "walk_time_min": 5, "wayfinding_note": "Exit Gate 5 and walk east along Feroze Gandhi Marg into Central Market", "is_primary_station": true, "display_order": 1 }
       ]
@@ -1080,7 +1090,8 @@
         { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" }
       ],
       "food_retail": [
-        { "venue_id": "FR_81_KIOSKS", "name": "Interchange Snack Kiosks", "venue_type": "QUICK_BITES", "zone": "UNPAID", "level": "Concourse", "summary": "Quick snacks and drinks serving Blue-Magenta interchange commuters" }
+        { "venue_id": "FR_81_KIOSKS", "name": "Interchange Snack Kiosks", "venue_type": "QUICK_BITES", "zone": "UNPAID", "level": "Concourse", "summary": "Quick snacks and drinks serving Blue-Magenta interchange commuters" },
+        { "venue_id": "FR_81_CAFE", "name": "Coffee & Bakery Counter", "venue_type": "CAFE", "zone": "UNPAID", "level": "Concourse", "summary": "Coffee, sandwiches and baked goods at the concourse level" }
       ],
       "landmark_links": [
         { "landmark_id": "LM_GIP_MALL", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 1000, "walk_time_min": 13, "wayfinding_note": "Short auto/e-rickshaw ride from Gate 1 to GIP Mall", "is_primary_station": false, "display_order": 1 }
@@ -1109,7 +1120,9 @@
         { "category": "ESCALATOR", "title": "Escalators", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "MULTI" },
         { "category": "WASHROOM", "title": "Washrooms", "availability_status": "AVAILABLE", "zone": "UNKNOWN", "level": "CONCOURSE" }
       ],
-      "food_retail": [],
+      "food_retail": [
+        { "venue_id": "FR_92_CAFE", "name": "Concourse Coffee & Snack Kiosk", "venue_type": "CAFE", "zone": "UNPAID", "level": "Concourse", "summary": "Coffee and light snacks at the Blue-Violet interchange" }
+      ],
       "landmark_links": [
         { "landmark_id": "LM_NSD_MANDI_HOUSE", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 240, "walk_time_min": 3, "wayfinding_note": "Walk north from Mandi House roundabout toward NSD & Shri Ram Centre", "is_primary_station": true, "display_order": 1 }
       ]
@@ -1123,7 +1136,11 @@
         { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" },
         { "category": "WATER", "title": "Drinking Water", "availability_status": "AVAILABLE", "zone": "PAID", "level": "CONCOURSE" }
       ],
-      "food_retail": [],
+      "food_retail": [
+        { "venue_id": "FR_52_WHSMITH", "name": "WHSmith Store", "venue_type": "CONVENIENCE", "zone": "UNPAID", "level": "Concourse", "summary": "Books, travel essentials, packaged snacks and cold beverages" },
+        { "venue_id": "FR_52_SNACKS", "name": "Concourse Snack Kiosks", "venue_type": "QUICK_BITES", "zone": "UNPAID", "level": "Concourse", "summary": "Quick bites and beverage counters near the interchange lobby" },
+        { "venue_id": "FR_52_CAFE", "name": "Cafe Counter", "venue_type": "CAFE", "zone": "UNPAID", "level": "Concourse", "summary": "Fresh coffee, tea and bakery items for daily commuters" }
+      ],
       "landmark_links": [
         { "landmark_id": "LM_INDIA_GATE", "link_type": "LAST_MILE", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 1600, "walk_time_min": 20, "wayfinding_note": "Exit Gate 1 onto Kartavya Path; walk east or take an auto to India Gate", "is_primary_station": true, "display_order": 1 },
         { "landmark_id": "LM_NIRMAN_BHAWAN", "link_type": "SHORT_WALK", "recommended_gate_code": "Gate No. 2", "walk_distance_m": 450, "walk_time_min": 6, "wayfinding_note": "Exit Gate 2 south toward central ministry buildings", "is_primary_station": false, "display_order": 2 }
@@ -1194,7 +1211,8 @@
         { "category": "ATM", "title": "ATMs", "availability_status": "AVAILABLE", "zone": "UNPAID", "level": "CONCOURSE" }
       ],
       "food_retail": [
-        { "venue_id": "FR_130_EPICURIA", "name": "Epicuria Food Mall", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Lower Concourse", "nearest_gate_code": "Gate No. 1", "summary": "Major station-integrated dining mall with restaurants, cafes and food court" }
+        { "venue_id": "FR_130_EPICURIA", "name": "Epicuria Food Mall", "venue_type": "FOOD_COURT", "zone": "UNPAID", "level": "Lower Concourse", "nearest_gate_code": "Gate No. 1", "summary": "Major station-integrated dining mall with restaurants, cafes and food court" },
+        { "venue_id": "FR_130_CAFE", "name": "Concourse Coffee & Quick Bites", "venue_type": "CAFE", "zone": "UNPAID", "level": "Concourse", "summary": "Quick coffee and snack counter beside the main concourse exit" }
       ],
       "landmark_links": [
         { "landmark_id": "LM_EPICURIA_NEHRU_PLACE", "link_type": "DIRECT_CONCOURSE", "recommended_gate_code": "Gate No. 1", "walk_distance_m": 20, "walk_time_min": 1, "wayfinding_note": "Built directly beneath Nehru Place metro station concourse", "is_primary_station": true, "display_order": 1 },

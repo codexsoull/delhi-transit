@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 from pathlib import Path
@@ -318,3 +319,50 @@ def merge_phase4_timings(
             existing_triples.add((sid, lid, headsign, day_type))
 
     return tuple(by_id[k] for k in sorted(by_id.keys()))
+
+
+def build_former_to_new_name_map(renames_path: Path | str | None) -> dict[str, str]:
+    """Builds a normalized map from every FORMER_NAME alias to its official new station name."""
+    if renames_path is None:
+        return {}
+    doc = json.loads(Path(renames_path).read_text(encoding="utf-8"))
+    new_name_by_id: dict[str, str] = {}
+    for entry in doc.get("renames", []):
+        sid = str(entry.get("station_id", "")).strip()
+        new_name = str(entry.get("new_name", "")).strip()
+        if sid and new_name:
+            new_name_by_id[sid] = new_name
+
+    former_map: dict[str, str] = {}
+    for entry in doc.get("aliases", []):
+        alias_type = str(entry.get("alias_type", "")).strip().upper()
+        if alias_type != "FORMER_NAME":
+            continue
+        sid = str(entry.get("station_id", "")).strip()
+        old_name = str(entry.get("alias_name", "")).strip()
+        new_name = new_name_by_id.get(sid)
+        if old_name and new_name:
+            norm = normalize_station_name(old_name)
+            if norm:
+                former_map[norm] = new_name
+    return former_map
+
+
+def normalize_renamed_headsigns(
+    records: tuple[Any, ...],
+    renames_path: Path | str | None,
+) -> tuple[Any, ...]:
+    """Replaces lingering former station names in `direction_headsign` with official new names."""
+    former_map = build_former_to_new_name_map(renames_path)
+    if not former_map:
+        return records
+
+    updated = []
+    for rec in records:
+        headsign = str(rec.direction_headsign).strip()
+        replacement = former_map.get(normalize_station_name(headsign))
+        if replacement and replacement != headsign:
+            updated.append(dataclasses.replace(rec, direction_headsign=replacement))
+        else:
+            updated.append(rec)
+    return tuple(updated)

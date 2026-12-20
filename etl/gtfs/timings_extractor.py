@@ -182,6 +182,7 @@ def extract_station_timings(
     # Summarize (first_sec, last_sec, trip_count) per (station_id, line_id, line_code, headsign, day_type)
     stats: dict[tuple[str, str, str, str, str], tuple[int, int, int]] = {}
     weekday_stats: dict[tuple[str, str, str, str], tuple[int, int, int]] = {}
+    saturday_only: dict[tuple[str, str, str, str], tuple[int, int, int]] = {}
     for key in filtered_keys:
         secs = departures_acc[key]
         summary = (min(secs), max(secs), len(secs))
@@ -189,21 +190,59 @@ def extract_station_timings(
         station_id, line_id, line_code, headsign, day_type = key
         if day_type == "WEEKDAY":
             weekday_stats[(station_id, line_id, line_code, headsign)] = summary
+        elif day_type == "SATURDAY":
+            saturday_only[(station_id, line_id, line_code, headsign)] = summary
+
+    # Promote SATURDAY-only fragments (e.g. Red Line Shaheed Sthal -> Rithala tagged svc=saturday)
+    # when no WEEKDAY record exists for that (station_id, line_id, line_code, headsign).
+    for base_key, sat_summary in saturday_only.items():
+        if base_key not in weekday_stats:
+            weekday_stats[base_key] = sat_summary
+
+    # Compute full-day morning baselines (< 12:00) per (station_id, line_id) and per line_id
+    # so evening-only GTFS fragments (e.g. Yellow Line route=2 starting 18:26 / 19:17)
+    # are backfilled to the true full operating day.
+    noon_sec = 12 * 3600
+    station_line_baseline: dict[tuple[str, str], tuple[int, int]] = {}
+    line_baseline: dict[str, tuple[int, int]] = {}
+    for (station_id, line_id, _, _), (wk_first, wk_last, wk_count) in weekday_stats.items():
+        if wk_first >= noon_sec:
+            continue
+        sl_key = (station_id, line_id)
+        prev_sl = station_line_baseline.get(sl_key)
+        if prev_sl is None or wk_first < prev_sl[0]:
+            station_line_baseline[sl_key] = (wk_first, wk_count)
+        prev_l = line_baseline.get(line_id)
+        if prev_l is None or wk_first < prev_l[0]:
+            line_baseline[line_id] = (wk_first, wk_count)
+
+    for base_key, (wk_first, wk_last, wk_count) in list(weekday_stats.items()):
+        station_id, line_id, line_code, headsign = base_key
+        if wk_first >= noon_sec and wk_count >= 5:
+            baseline = station_line_baseline.get((station_id, line_id)) or line_baseline.get(line_id)
+            if baseline is not None and baseline[1] >= 5:
+                base_first, base_count = baseline
+                backfilled = (base_first, wk_last, max(wk_count, base_count))
+                weekday_stats[base_key] = backfilled
+                stats[(station_id, line_id, line_code, headsign, "WEEKDAY")] = backfilled
+        elif (station_id, line_id, line_code, headsign, "WEEKDAY") not in stats:
+            stats[(station_id, line_id, line_code, headsign, "WEEKDAY")] = (wk_first, wk_last, wk_count)
 
     # Derive full SATURDAY and SUNDAY schedules cleanly where GTFS lacks them
-    # (or only contains a partial afternoon fragment like Red Line Saturday 16:21).
+    # (or only contains a partial afternoon/evening fragment starting >= 12:00).
     for base_key, (wk_first, wk_last, wk_count) in weekday_stats.items():
         station_id, line_id, line_code, headsign = base_key
 
         sat_key = (station_id, line_id, line_code, headsign, "SATURDAY")
         existing_sat = stats.get(sat_key)
-        if existing_sat is None or (
+        if existing_sat is None or (existing_sat[0] >= noon_sec and wk_first < noon_sec) or (
             existing_sat[0] - wk_first > 14_400 and existing_sat[2] < wk_count * 0.5
         ):
             stats[sat_key] = (wk_first, wk_last, wk_count)
 
         sun_key = (station_id, line_id, line_code, headsign, "SUNDAY")
-        if sun_key not in stats:
+        existing_sun = stats.get(sun_key)
+        if existing_sun is None or (existing_sun[0] >= noon_sec and wk_first < noon_sec):
             if line_id == "DMRC_AIRPORT":
                 sun_first = wk_first
                 sun_last = wk_last

@@ -528,7 +528,28 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
         self.assertFalse(bad_report.is_valid)
         self.assertTrue(any(e.code == "INVALID_OSM_ZONE" for e in bad_report.errors))
 
-        # If local v1.2.0 release snapshot exists, verify FTS5 landmarks and 275 stations
+        # Verifier must reject OSM/ODbL attribution strings leaked into user copy columns
+        leak_db = self.tmp_dir / "v1_5_leak.sqlite"
+        compile_sqlite_snapshot(
+            graph,
+            leak_db,
+            station_food_retail=(
+                SnapshotFoodRetailRecord(
+                    venue_id="FR_LEAK",
+                    station_id=stn_a,
+                    name="Leak Cafe",
+                    venue_type="CAFE",
+                    zone="UNKNOWN",
+                    summary="OpenStreetMap contributors (ODbL)",
+                    verification_level="OSM_DERIVED",
+                ),
+            ),
+        )
+        leak_report = verify_sqlite_snapshot(leak_db)
+        self.assertFalse(leak_report.is_valid)
+        self.assertTrue(any(e.code == "ATTRIBUTION_LEAK_IN_COPY" for e in leak_report.errors))
+
+        # If local v1.2.0 release snapshot exists, verify FTS5 landmarks, 275 stations & polish invariants
         local_v12 = Path("etl/reports/releases/v1.2.0/delhi_transit_v1.2.0.sqlite")
         if local_v12.is_file():
             lrep = verify_sqlite_snapshot(local_v12)
@@ -543,6 +564,39 @@ class TestSQLiteSnapshotCompiler(unittest.TestCase):
                         (match_q,),
                     ).fetchall()
                     self.assertGreater(len(res), 0, f"Expected FTS5 match for {q}")
+
+                # Regression: Central Secretariat Yellow Line Samaypur Badli Sunday first train < 09:00
+                cs_sun = lconn.execute(
+                    """
+                    SELECT first_train_time FROM station_timings
+                    WHERE station_id = '52' AND line_id = 'DMRC_YELLOW'
+                      AND direction_headsign = 'Samaypur Badli' AND day_type = 'SUNDAY';
+                    """
+                ).fetchall()
+                self.assertEqual(len(cs_sun), 1)
+                self.assertLess(cs_sun[0][0], "09:00")
+
+                # Regression: zero timings rows with evening-only first_train_time >= 12:00
+                late_first = lconn.execute(
+                    "SELECT COUNT(*) FROM station_timings WHERE first_train_time >= '12:00';"
+                ).fetchone()[0]
+                self.assertEqual(late_first, 0)
+
+                # Regression: no lingering old terminus names in timings or platforms
+                for tbl in ("station_timings", "station_platforms"):
+                    old_cnt = lconn.execute(
+                        f"SELECT COUNT(*) FROM {tbl} WHERE LOWER(direction_headsign) IN ('huda city centre', 'dwarka', 'udyog bhawan');"
+                    ).fetchone()[0]
+                    self.assertEqual(old_cnt, 0, f"Found old terminus headsign in {tbl}")
+
+                # Regression: Subhash Nagar (105) -> Pacific Mall Tagore Garden uses Gate No. 2
+                sub_gate = lconn.execute(
+                    """
+                    SELECT recommended_gate_code FROM station_landmark_links
+                    WHERE station_id = '105' AND landmark_id = 'LM_PACIFIC_TAGORE';
+                    """
+                ).fetchone()
+                self.assertEqual(sub_gate, ("Gate No. 2",))
             finally:
                 lconn.close()
 

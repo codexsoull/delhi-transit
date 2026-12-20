@@ -325,6 +325,7 @@ def merge_station_hub_records(
                 _register_landmark_link(lm, lk, overwrite=True)
 
     # 3. Map legacy OSM-derived `station_amenities` rows (strictly `zone='UNKNOWN'`, never overrides curated/DMRC).
+    # Never copy OSM/ODbL attribution strings into user-facing `details`, `summary`, or `wayfinding_note` columns.
     for am in sorted(legacy_amenities, key=lambda a: a.station_id):
         sid = am.station_id
         if sid not in known_stations:
@@ -343,39 +344,44 @@ def merge_station_hub_records(
                     availability_status="AVAILABLE",
                     zone="UNKNOWN",
                     is_accessible=True if cat == "LIFT" else None,
-                    details=am.source_attribution,
+                    details=None,
                     verification_level="OSM_DERIVED",
                 )
-        if am.has_food_court is True and (sid, "FOOD_COURT") not in food_station_types:
-            vid = f"AM_FR__{sid}__FOOD_COURT"
-            food_by_id[vid] = SnapshotFoodRetailRecord(
-                venue_id=vid,
-                station_id=sid,
-                name=am.retail_hub_name or "Nearby Food Court",
-                venue_type="FOOD_COURT",
-                zone="UNKNOWN",
-                summary=am.source_attribution,
-                verification_level="OSM_DERIVED",
-                updated_at=am.last_verified_date,
-            )
-            food_station_types.add((sid, "FOOD_COURT"))
-        elif am.has_snack_shops is True and (sid, "QUICK_BITES") not in food_station_types and (sid, "FOOD_COURT") not in food_station_types:
-            vid = f"AM_FR__{sid}__SNACKS"
-            food_by_id[vid] = SnapshotFoodRetailRecord(
-                venue_id=vid,
-                station_id=sid,
-                name=am.retail_hub_name or "Nearby Snack Shops & Cafes",
-                venue_type="QUICK_BITES",
-                zone="UNKNOWN",
-                summary=am.source_attribution,
-                verification_level="OSM_DERIVED",
-                updated_at=am.last_verified_date,
-            )
-            food_station_types.add((sid, "QUICK_BITES"))
-
+        # Only emit a retail row when a real named hub exists — never synthesize generic fallback cards.
         if am.retail_hub_name:
             hub_name = am.retail_hub_name.strip()
             norm = " ".join(hub_name.lower().split())
+            if am.has_food_court is True and (sid, "FOOD_COURT") not in food_station_types:
+                vid = f"AM_FR__{sid}__FOOD_COURT"
+                food_by_id[vid] = SnapshotFoodRetailRecord(
+                    venue_id=vid,
+                    station_id=sid,
+                    name=hub_name,
+                    venue_type="FOOD_COURT",
+                    zone="UNKNOWN",
+                    summary=None,
+                    verification_level="OSM_DERIVED",
+                    updated_at=am.last_verified_date,
+                )
+                food_station_types.add((sid, "FOOD_COURT"))
+            elif (
+                am.has_snack_shops is True
+                and (sid, "QUICK_BITES") not in food_station_types
+                and (sid, "FOOD_COURT") not in food_station_types
+            ):
+                vid = f"AM_FR__{sid}__RETAIL"
+                food_by_id[vid] = SnapshotFoodRetailRecord(
+                    venue_id=vid,
+                    station_id=sid,
+                    name=hub_name,
+                    venue_type="RETAIL",
+                    zone="UNKNOWN",
+                    summary=None,
+                    verification_level="OSM_DERIVED",
+                    updated_at=am.last_verified_date,
+                )
+                food_station_types.add((sid, "RETAIL"))
+
             if norm in ("concourse food court", "food court", "metro food court"):
                 continue
             lm_id = f"AM_LM__{sid}"
@@ -398,7 +404,7 @@ def merge_station_hub_records(
                     station_id=sid,
                     landmark_id=lm_id,
                     link_type="SHORT_WALK",
-                    wayfinding_note=f"Nearby retail hub ({am.source_attribution})",
+                    wayfinding_note="Nearby retail & shopping hub",
                     is_primary_station=True,
                     display_order=150,
                 )

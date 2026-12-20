@@ -120,13 +120,19 @@ class TestStationHubs(unittest.TestCase):
             self.assertTrue(p1[0].has_parking)
             self.assertIn('"elevated": "1"', p1[0].raw_attributes_json or "")
 
-            # Every OSM_DERIVED row strictly has zone == UNKNOWN
+            # Every OSM_DERIVED row strictly has zone == UNKNOWN and zero ODbL/OSM attribution strings in copy
             for f in fac_items:
                 if f.verification_level == "OSM_DERIVED":
                     self.assertEqual(f.zone, "UNKNOWN")
+                    self.assertNotIn("openstreetmap", (f.details or "").lower())
+                    self.assertNotIn("odbl", (f.details or "").lower())
             for v in food_items:
                 if v.verification_level == "OSM_DERIVED":
                     self.assertEqual(v.zone, "UNKNOWN")
+                    self.assertNotIn("openstreetmap", (v.summary or "").lower())
+                    self.assertNotIn("odbl", (v.summary or "").lower())
+            # STN_2 has no retail_hub_name -> must NOT emit a generic fallback snack shop card
+            self.assertEqual([v for v in food_items if v.station_id == "STN_2"], [])
 
             # Curated FOOD_COURT kept on STN_1
             fr1 = [v for v in food_items if v.station_id == "STN_1"]

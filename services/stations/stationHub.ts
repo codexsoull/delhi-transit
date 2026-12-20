@@ -196,6 +196,43 @@ export function formatZonePillLabel(
   return null;
 }
 
+/**
+ * Returns a concise muted subtitle for a collapsed 2×2 facility card
+ * (never renders Paid/Unpaid pills on collapsed tiles).
+ */
+export function formatCollapsedFacilitySubtitle(item: StationFacilityItem): string {
+  if (item.category === 'LIFT' || item.category === 'ESCALATOR') {
+    if (item.level === 'MULTI') return 'Street ↔ Platform';
+    if (item.level === 'CONCOURSE') return 'Concourse level';
+    if (item.level === 'PLATFORM') return 'Platform level';
+    if (item.level === 'STREET') return 'Street level';
+    return 'Available';
+  }
+  if (item.category === 'PARKING') {
+    return item.nearestGateCode ? 'Near Gates' : 'Street level';
+  }
+  if (item.category === 'SKYWALK_TRAVELATOR') {
+    return 'Covered walkway';
+  }
+  if (item.level === 'CONCOURSE') return 'Concourse level';
+  if (item.level === 'STREET') return 'Street level';
+  if (item.level === 'PLATFORM') return 'Platform level';
+  if (item.level === 'MULTI') return 'All levels';
+  if (item.nearestGateCode) return item.nearestGateCode;
+  return 'Available';
+}
+
+/**
+ * Only show Paid / Unpaid access zone inside the expanded facility detail drawer
+ * for verified non-vertical-transport categories (never on Lifts/Escalators).
+ */
+export function shouldShowFacilityZoneInDrawer(item: StationFacilityItem): boolean {
+  if (item.category === 'LIFT' || item.category === 'ESCALATOR') {
+    return false;
+  }
+  return formatZonePillLabel(item.zone) !== null;
+}
+
 export function formatVenueTypeLabel(venueType: FoodRetailVenueType): string {
   switch (venueType) {
     case 'FOOD_COURT':

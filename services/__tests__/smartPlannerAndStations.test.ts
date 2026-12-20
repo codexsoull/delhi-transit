@@ -22,9 +22,11 @@ import {
 import { recommendExitGates } from '../stations/gateRecommender';
 import {
   buildStationHubData,
+  formatCollapsedFacilitySubtitle,
   formatLinkBadgeLabel,
   formatZonePillLabel,
   getStationHighlights,
+  shouldShowFacilityZoneInDrawer,
 } from '../stations/stationHub';
 import {
   SNAPSHOT_SCHEMA_VERSION,
@@ -687,6 +689,32 @@ registerTest('buildStationHubData sorts direct links & food courts first and omi
 
   const emptyHub = buildStationHubData('SYNTH_EMPTY', [], [], []);
   assertEqual(getStationHighlights(emptyHub).length, 0, 'minimal station has zero highlights');
+
+  // Collapsed subtitles never leak Paid/Unpaid pills; zone drawer hides Lifts/Escalators
+  assertEqual(
+    formatCollapsedFacilitySubtitle(hub.facilities[0]!),
+    'Street ↔ Platform',
+    'MULTI lift shows Street ↔ Platform',
+  );
+  assertEqual(
+    formatCollapsedFacilitySubtitle(hub.facilities[1]!),
+    'Street level',
+    'parking without gate shows Street level',
+  );
+  assertEqual(
+    shouldShowFacilityZoneInDrawer(hub.facilities[0]!),
+    false,
+    'LIFT never shows Paid/Unpaid zone even in drawer',
+  );
+  assertEqual(
+    shouldShowFacilityZoneInDrawer({
+      ...hub.facilities[0]!,
+      category: 'ATM',
+      zone: 'UNPAID',
+    }),
+    true,
+    'ATM with UNPAID shows zone in drawer',
+  );
 });
 
 let passed = 0;

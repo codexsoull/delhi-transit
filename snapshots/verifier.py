@@ -279,6 +279,30 @@ def verify_sqlite_snapshot(
                             f"Found {bad_osm_food} OSM_DERIVED station_food_retail row(s) with guessed PAID/UNPAID zone.",
                         )
                     )
+
+            # Never leak OSM/ODbL attribution strings into user-facing copy columns.
+            leak_checks = (
+                ("station_facilities", "details"),
+                ("station_food_retail", "summary"),
+                ("station_landmark_links", "wayfinding_note"),
+            )
+            for tbl, col in leak_checks:
+                if tbl in existing_tables:
+                    leaks = conn.execute(
+                        f"""
+                        SELECT COUNT(*) FROM {tbl}
+                        WHERE LOWER(COALESCE({col}, '')) LIKE '%openstreetmap%'
+                           OR LOWER(COALESCE({col}, '')) LIKE '%odbl%';
+                        """
+                    ).fetchone()[0]
+                    if leaks > 0:
+                        issues.append(
+                            SnapshotVerificationIssue(
+                                "error",
+                                "ATTRIBUTION_LEAK_IN_COPY",
+                                f"Found {leaks} row(s) in {tbl}.{col} containing OpenStreetMap/ODbL text.",
+                            )
+                        )
     except (sqlite3.DatabaseError, UnicodeDecodeError) as exc:
         integrity_ok = False
         fk_ok = False
