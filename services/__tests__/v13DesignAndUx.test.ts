@@ -21,6 +21,9 @@ import {
   swapRideStations,
 } from '../journey/rideSelectionStore';
 import {
+  computeMapVisualMetrics,
+  MAP_HIGH_ZOOM_SCALE,
+  MAP_MAX_SCALE,
   projectGpsToSchematicPoint,
   selectVisibleStationLabels,
   type SchematicStationPoint,
@@ -255,6 +258,63 @@ registerTest('rideSelectionStore handles Map -> Ride handoff and single-shot aut
   setRideDestination(b, { autoRoute: true });
   assertEqual(consumePendingAutoRoute(), null, 'same-station auto-route rejected');
   resetRideSelectionForTests();
+});
+
+registerTest('Map deep zoom: MAX_SCALE >= 7, inverse scaling shrinks monotonically, and >= 3.2x guarantees 100% Central Delhi labels', () => {
+  assert(MAP_MAX_SCALE >= 7, `MAP_MAX_SCALE (${MAP_MAX_SCALE}) should be >= 7`);
+  assertEqual(MAP_MAX_SCALE, 8.0, 'MAP_MAX_SCALE set to 8.0');
+
+  const scales = [1.0, 2.0, 4.0, 8.0];
+  const mapFontSizes = scales.map((s) => computeMapVisualMetrics(s).mapSpaceFontSize);
+  for (let i = 1; i < mapFontSizes.length; i += 1) {
+    assert(
+      mapFontSizes[i]! < mapFontSizes[i - 1]!,
+      `mapSpaceFontSize must decrease monotonically (${mapFontSizes[i - 1]} -> ${mapFontSizes[i]})`,
+    );
+  }
+
+  // Tightly packed Central Delhi hub cluster inside visible viewport
+  const denseCluster: SchematicStationPoint[] = [
+    { stationId: 'RC', stationName: 'Rajiv Chowk', x: 0.50, y: 0.50, lineIds: ['BLUE', 'YELLOW'], isInterchange: true, isTerminus: false, latitude: 28.6328, longitude: 77.2197 },
+    { stationId: 'BK', stationName: 'Barakhamba Road', x: 0.515, y: 0.503, lineIds: ['BLUE'], isInterchange: false, isTerminus: false, latitude: 28.6301, longitude: 77.2249 },
+    { stationId: 'JP', stationName: 'Janpath', x: 0.505, y: 0.515, lineIds: ['VIOLET'], isInterchange: false, isTerminus: false, latitude: 28.6248, longitude: 77.2197 },
+    { stationId: 'PC', stationName: 'Patel Chowk', x: 0.495, y: 0.518, lineIds: ['YELLOW'], isInterchange: false, isTerminus: false, latitude: 28.6229, longitude: 77.2139 },
+    { stationId: 'CS', stationName: 'Central Secretariat', x: 0.50, y: 0.530, lineIds: ['YELLOW', 'VIOLET'], isInterchange: true, isTerminus: false, latitude: 28.6149, longitude: 77.2119 },
+  ];
+
+  const worldWidth = 400;
+  const worldHeight = 400;
+  const scale = Math.max(3.5, MAP_HIGH_ZOOM_SCALE);
+  const viewportWidth = 360;
+  const viewportHeight = 420;
+  const tx = viewportWidth / 2 - 0.50 * worldWidth * scale;
+  const ty = viewportHeight / 2 - 0.515 * worldHeight * scale;
+
+  const visible = selectVisibleStationLabels(denseCluster, {
+    worldWidth,
+    worldHeight,
+    scale,
+    translateX: tx,
+    translateY: ty,
+    viewportWidth,
+    viewportHeight,
+    highlightLineId: null,
+  });
+
+  assertEqual(visible.length, denseCluster.length, '100% of dense Central Delhi stations labeled at high zoom');
+  for (const stn of denseCluster) {
+    const match = visible.find((l) => l.stationId === stn.stationId);
+    assert(match !== undefined, `missing label for ${stn.stationName}`);
+    assertEqual(match!.stationName, stn.stationName, 'full non-truncated station name preserved');
+    assert(!match!.stationName.includes('...'), 'zero ellipsis truncation');
+    assert(
+      match!.anchor === 'right' ||
+        match!.anchor === 'left' ||
+        match!.anchor === 'top' ||
+        match!.anchor === 'bottom',
+      'valid 4-way anchor assigned',
+    );
+  }
 });
 
 let passed = 0;

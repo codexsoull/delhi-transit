@@ -491,6 +491,71 @@ export function buildSchematicLayout(graph: OfflineTransitGraph): SchematicLayou
   return { stations, segments, lines, aspectRatio, unplacedStationCount };
 }
 
+export const MAP_MIN_SCALE = 1.0;
+export const MAP_MAX_SCALE = 8.0;
+export const MAP_MEDIUM_ZOOM_SCALE = 1.55;
+export const MAP_HIGH_ZOOM_SCALE = 3.2;
+
+export type LabelAnchor = 'right' | 'left' | 'top' | 'bottom';
+
+export interface MapVisualMetrics {
+  readonly invScale: number;
+  readonly screenFontSize: number;
+  readonly mapSpaceFontSize: number;
+  readonly haloPaddingH: number;
+  readonly haloStrokeWidth: number;
+  readonly trackThickness: number;
+  readonly stationDiameter: number;
+  readonly interchangeOuterDiameter: number;
+  readonly labelBoxHeight: number;
+}
+
+/**
+ * Gentle inverse-scale factor so labels, halos, tracks, and markers breathe
+ * smoothly as the commuter zooms in up to `MAP_MAX_SCALE` (8.0x).
+ */
+export function computeMapInverseScale(scale: number): number {
+  const safeScale = Math.max(scale, 1);
+  return Math.max(0.22, Math.min(1, 1 / Math.pow(safeScale, 0.72)));
+}
+
+/**
+ * Computes screen-space visual metrics alongside map-space font size (which
+ * shrinks monotonically as zoom climbs, opening whitespace between dense hubs).
+ */
+export function computeMapVisualMetrics(scale: number): MapVisualMetrics {
+  const safeScale = Math.max(scale, 1);
+  const invScale = computeMapInverseScale(safeScale);
+  const screenFontSize = Math.max(
+    9.5,
+    Math.min(
+      11.5,
+      10.5 * (0.9 + 0.1 * invScale) + (safeScale >= MAP_HIGH_ZOOM_SCALE ? 0.4 : 0),
+    ),
+  );
+  const mapSpaceFontSize = screenFontSize / safeScale;
+  const haloPaddingH = Math.max(3, Math.round(4 * (0.75 + 0.25 * invScale)));
+  const haloStrokeWidth = Math.max(1.0, 2.2 * invScale);
+  const trackThickness = Math.max(2.4, Math.min(4.0, 2.8 * Math.pow(safeScale, 0.18)));
+  const stationDiameter = Math.max(4.2, Math.min(8.0, 4.4 * Math.pow(safeScale, 0.28)));
+  const interchangeOuterDiameter = Math.max(
+    10,
+    Math.min(15, 10 * Math.pow(safeScale, 0.2)),
+  );
+  const labelBoxHeight = Math.max(15, Math.round(screenFontSize + 5.5));
+  return {
+    invScale,
+    screenFontSize,
+    mapSpaceFontSize,
+    haloPaddingH,
+    haloStrokeWidth,
+    trackThickness,
+    stationDiameter,
+    interchangeOuterDiameter,
+    labelBoxHeight,
+  };
+}
+
 export interface VisibleLabelOptions {
   readonly worldWidth: number;
   readonly worldHeight: number;
@@ -510,12 +575,77 @@ export interface VisibleStationLabel {
   readonly isInterchange: boolean;
   readonly isTerminus: boolean;
   readonly width: number;
+  readonly anchor: LabelAnchor;
+  readonly fontSize: number;
+  readonly leaderFromX?: number;
+  readonly leaderFromY?: number;
 }
 
-const LABEL_BOX_HEIGHT = 18;
-const LABEL_OFFSET_X = 9;
-const LABEL_OFFSET_Y = -9;
+interface LabelBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
 const MAX_GPS_PROJECTION_DISTANCE_M = 3500;
+const CULL_PADDING_PX = 120;
+
+function boxesOverlap(a: LabelBox, b: LabelBox): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+function overlapArea(a: LabelBox, b: LabelBox): number {
+  const ox = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+  const oy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  return ox * oy;
+}
+
+function buildAnchorBox(
+  anchor: LabelAnchor,
+  sx: number,
+  sy: number,
+  offset: number,
+  width: number,
+  height: number,
+): LabelBox {
+  switch (anchor) {
+    case 'right': {
+      const left = sx + offset;
+      const top = sy - height / 2;
+      return { left, top, right: left + width, bottom: top + height };
+    }
+    case 'left': {
+      const left = sx - offset - width;
+      const top = sy - height / 2;
+      return { left, top, right: left + width, bottom: top + height };
+    }
+    case 'top': {
+      const left = sx - width / 2;
+      const top = sy - offset - height;
+      return { left, top, right: left + width, bottom: top + height };
+    }
+    case 'bottom': {
+      const left = sx - width / 2;
+      const top = sy + offset;
+      return { left, top, right: left + width, bottom: top + height };
+    }
+  }
+}
+
+function clampBoxToViewport(
+  box: LabelBox,
+  viewportWidth: number,
+  viewportHeight: number,
+): LabelBox {
+  const w = box.right - box.left;
+  const h = box.bottom - box.top;
+  const maxLeft = Math.max(2, viewportWidth - w - 2);
+  const maxTop = Math.max(2, viewportHeight - h - 2);
+  const left = Math.max(2, Math.min(maxLeft, box.left));
+  const top = Math.max(2, Math.min(maxTop, box.top));
+  return { left, top, right: left + w, bottom: top + h };
+}
 
 /**
  * Projects a real WGS-84 GPS coordinate onto the schematic 0..1 map canvas
@@ -566,10 +696,17 @@ export function projectGpsToSchematicPoint(
   return { x: xSum / weightSum, y: ySum / weightSum };
 }
 
+const ANCHOR_ORDER: readonly LabelAnchor[] = ['right', 'left', 'top', 'bottom'];
+
 /**
- * Selects a non-overlapping subset of station labels inside the active
- * viewport, showing ONLY interchanges & termini at low zoom and revealing
- * intermediate stations as the user zooms in or filters to a corridor.
+ * Selects station labels inside the active viewport using 3 zoom tiers and
+ * 4-way anchor placement:
+ * - Low zoom (`< 1.55`): interchanges & termini only.
+ * - Medium zoom (`1.55 <= scale < 3.2`): reveals intermediates, testing 4
+ *   anchor slots before hiding an overlapping label.
+ * - High zoom (`>= 3.2`): disables collision-based hiding completely so 100%
+ *   of visible stations display their full, non-truncated name (using least-
+ *   overlapping primary or extended leader slot).
  */
 export function selectVisibleStationLabels(
   stations: readonly SchematicStationPoint[],
@@ -586,8 +723,13 @@ export function selectVisibleStationLabels(
     highlightLineId,
   } = options;
 
+  const metrics = computeMapVisualMetrics(scale);
+  const boxH = metrics.labelBoxHeight;
+  const isHighZoom = scale >= MAP_HIGH_ZOOM_SCALE;
   const showRegular =
-    scale >= 1.55 || (highlightLineId !== null && scale >= 1.15);
+    isHighZoom ||
+    scale >= MAP_MEDIUM_ZOOM_SCALE ||
+    (highlightLineId !== null && scale >= 1.15);
 
   interface Candidate {
     readonly station: SchematicStationPoint;
@@ -595,6 +737,8 @@ export function selectVisibleStationLabels(
     readonly sy: number;
     readonly priority: number;
     readonly width: number;
+    readonly dotOffset: number;
+    readonly strictlyInside: boolean;
   }
 
   const candidates: Candidate[] = [];
@@ -608,11 +752,17 @@ export function selectVisibleStationLabels(
     const sy = stn.y * worldHeight * scale + translateY;
 
     if (
-      sx < -20 ||
-      sx > viewportWidth + 20 ||
-      sy < -10 ||
-      sy > viewportHeight + 10
+      sx < -CULL_PADDING_PX ||
+      sx > viewportWidth + CULL_PADDING_PX ||
+      sy < -CULL_PADDING_PX ||
+      sy > viewportHeight + CULL_PADDING_PX
     ) {
+      continue;
+    }
+
+    const strictlyInside =
+      sx >= 0 && sx <= viewportWidth && sy >= 0 && sy <= viewportHeight;
+    if (isHighZoom && !strictlyInside) {
       continue;
     }
 
@@ -621,8 +771,27 @@ export function selectVisibleStationLabels(
       (stn.isTerminus ? 6 : 0) +
       (highlightLineId !== null && onHighlight ? 5 : 0) +
       stn.lineIds.length;
-    const width = Math.max(56, Math.round(stn.stationName.length * 6.5 + 14));
-    candidates.push({ station: stn, sx, sy, priority, width });
+    const width = Math.max(
+      48,
+      Math.ceil(
+        stn.stationName.length * (metrics.screenFontSize * 0.58) +
+          metrics.haloPaddingH * 2 +
+          6,
+      ),
+    );
+    const dotDiameter = stn.isInterchange
+      ? metrics.interchangeOuterDiameter
+      : metrics.stationDiameter;
+    const dotOffset = Math.ceil(dotDiameter / 2) + 4;
+    candidates.push({
+      station: stn,
+      sx,
+      sy,
+      priority,
+      width,
+      dotOffset,
+      strictlyInside,
+    });
   }
 
   candidates.sort((a, b) => {
@@ -634,50 +803,123 @@ export function selectVisibleStationLabels(
         : 0;
   });
 
-  const placedBoxes: {
-    readonly left: number;
-    readonly top: number;
-    readonly right: number;
-    readonly bottom: number;
-  }[] = [];
+  const placedBoxes: LabelBox[] = [];
   const visible: VisibleStationLabel[] = [];
 
   for (const cand of candidates) {
-    let left = cand.sx + LABEL_OFFSET_X;
-    const top = cand.sy + LABEL_OFFSET_Y;
-    if (left + cand.width > viewportWidth - 4 && cand.sx - LABEL_OFFSET_X - cand.width >= 4) {
-      left = cand.sx - LABEL_OFFSET_X - cand.width;
-    }
-    const right = left + cand.width;
-    const bottom = top + LABEL_BOX_HEIGHT;
+    if (isHighZoom) {
+      // Never hide a visible station at high zoom: evaluate 4 primary slots
+      // plus 4 extended leader slots and pick the least-overlapping position.
+      let bestBox: LabelBox | null = null;
+      let bestAnchor: LabelAnchor = 'right';
+      let bestArea = Infinity;
+      let bestIsExtended = false;
 
-    if (left < 2 || right > viewportWidth - 2 || top < 2 || bottom > viewportHeight - 2) {
+      const extendedOffset = cand.dotOffset + 14;
+      const attempts: { anchor: LabelAnchor; offset: number; extended: boolean }[] = [];
+      for (const anchor of ANCHOR_ORDER) {
+        attempts.push({ anchor, offset: cand.dotOffset, extended: false });
+      }
+      for (const anchor of ANCHOR_ORDER) {
+        attempts.push({ anchor, offset: extendedOffset, extended: true });
+      }
+
+      for (const attempt of attempts) {
+        const raw = buildAnchorBox(
+          attempt.anchor,
+          cand.sx,
+          cand.sy,
+          attempt.offset,
+          cand.width,
+          boxH,
+        );
+        const clamped = clampBoxToViewport(raw, viewportWidth, viewportHeight);
+        let area = 0;
+        for (const placed of placedBoxes) {
+          area += overlapArea(clamped, placed);
+        }
+        // Slight preference for primary slots on exact ties (especially 0 overlap)
+        const better =
+          area < bestArea ||
+          (area === bestArea && bestIsExtended && !attempt.extended);
+        if (better) {
+          bestArea = area;
+          bestBox = clamped;
+          bestAnchor = attempt.anchor;
+          bestIsExtended = attempt.extended;
+          if (area === 0 && !attempt.extended) break;
+        }
+      }
+
+      const chosen = bestBox!;
+      placedBoxes.push(chosen);
+      const nearestX = Math.max(chosen.left, Math.min(cand.sx, chosen.right));
+      const nearestY = Math.max(chosen.top, Math.min(cand.sy, chosen.bottom));
+      const distFromDot = Math.hypot(nearestX - cand.sx, nearestY - cand.sy);
+      const showLeader = bestIsExtended && distFromDot > cand.dotOffset + 4;
+
+      visible.push({
+        stationId: cand.station.stationId,
+        stationName: cand.station.stationName,
+        screenX: chosen.left,
+        screenY: chosen.top,
+        isInterchange: cand.station.isInterchange,
+        isTerminus: cand.station.isTerminus,
+        width: cand.width,
+        anchor: bestAnchor,
+        fontSize: metrics.screenFontSize,
+        ...(showLeader
+          ? { leaderFromX: cand.sx, leaderFromY: cand.sy }
+          : {}),
+      });
       continue;
     }
 
-    let collides = false;
-    for (const box of placedBoxes) {
+    // Low / Medium zoom: test 4 anchor slots around the dot before hiding.
+    let placedSlot: { box: LabelBox; anchor: LabelAnchor } | null = null;
+    for (const anchor of ANCHOR_ORDER) {
+      const box = buildAnchorBox(
+        anchor,
+        cand.sx,
+        cand.sy,
+        cand.dotOffset,
+        cand.width,
+        boxH,
+      );
       if (
-        left < box.right &&
-        right > box.left &&
-        top < box.bottom &&
-        bottom > box.top
+        box.left < 2 ||
+        box.right > viewportWidth - 2 ||
+        box.top < 2 ||
+        box.bottom > viewportHeight - 2
       ) {
-        collides = true;
+        continue;
+      }
+      let collides = false;
+      for (const existing of placedBoxes) {
+        if (boxesOverlap(box, existing)) {
+          collides = true;
+          break;
+        }
+      }
+      if (!collides) {
+        placedSlot = { box, anchor };
         break;
       }
     }
-    if (collides) continue;
 
-    placedBoxes.push({ left, top, right, bottom });
+    if (!placedSlot) continue;
+
+    placedBoxes.push(placedSlot.box);
     visible.push({
       stationId: cand.station.stationId,
       stationName: cand.station.stationName,
-      screenX: left,
-      screenY: top,
+      screenX: placedSlot.box.left,
+      screenY: placedSlot.box.top,
       isInterchange: cand.station.isInterchange,
       isTerminus: cand.station.isTerminus,
       width: cand.width,
+      anchor: placedSlot.anchor,
+      fontSize: metrics.screenFontSize,
     });
   }
 

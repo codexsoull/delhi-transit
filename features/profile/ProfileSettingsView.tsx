@@ -21,6 +21,7 @@ import {
   Divider,
 } from '@/components/ui';
 import type { ThemePreference } from '@/constants/theme';
+import { useFeedback } from '@/hooks/useFeedback';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useTheme } from '@/hooks/useTheme';
 import {
@@ -73,8 +74,30 @@ function truncateHash(hash: string): string {
 
 export function ProfileSettingsView() {
   const { theme, preference, setPreference } = useTheme();
+  const { openFeedback, pendingCount, retryPendingFeedback } = useFeedback();
   const layout = useResponsiveLayout();
-  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+  const appVersion = Constants.expoConfig?.version ?? '1.3.0';
+  const [feedbackFlushMsg, setFeedbackFlushMsg] = useState<string | null>(null);
+  const [retryingFeedback, setRetryingFeedback] = useState(false);
+
+  const handleRetryFeedback = async () => {
+    if (retryingFeedback) return;
+    setRetryingFeedback(true);
+    setFeedbackFlushMsg(null);
+    const res = await retryPendingFeedback();
+    setRetryingFeedback(false);
+    if (res.sentCount > 0 && res.remainingCount === 0) {
+      setFeedbackFlushMsg(
+        `Sent ${res.sentCount} queued feedback item${res.sentCount === 1 ? '' : 's'}.`,
+      );
+    } else if (res.sentCount > 0) {
+      setFeedbackFlushMsg(
+        `Sent ${res.sentCount}, ${res.remainingCount} still pending.`,
+      );
+    } else if (res.remainingCount > 0) {
+      setFeedbackFlushMsg('Still offline — will retry automatically.');
+    }
+  };
 
   const [snapshotState, setSnapshotState] = useState<SnapshotState | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -594,6 +617,66 @@ export function ProfileSettingsView() {
               </View>
               <Divider />
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Send feedback or report an issue"
+                onPress={() =>
+                  openFeedback({
+                    defaultCategory: 'App Bug',
+                    contextLabel: 'Screen: Settings',
+                  })
+                }
+                style={({ pressed }) => [
+                  styles.infoRow,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <AppText variant="bodyMedium">Send Feedback / Report Issue</AppText>
+                <Ionicons
+                  name="chatbox-ellipses-outline"
+                  size={16}
+                  color={theme.colors.textSecondary}
+                />
+              </Pressable>
+              {pendingCount > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Retry sending ${pendingCount} pending feedback item${pendingCount === 1 ? '' : 's'}`}
+                  disabled={retryingFeedback}
+                  onPress={handleRetryFeedback}
+                  style={({ pressed }) => [
+                    styles.pendingFeedbackRow,
+                    { opacity: pressed || retryingFeedback ? 0.65 : 1 },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.pendingPill,
+                      {
+                        backgroundColor: theme.colors.warningSoft,
+                        borderRadius: theme.radii.pill,
+                      },
+                    ]}
+                  >
+                    <AppText
+                      variant="label"
+                      style={{ color: theme.colors.warningText }}
+                    >
+                      {retryingFeedback
+                        ? 'Sending...'
+                        : `${pendingCount} pending · Tap to retry`}
+                    </AppText>
+                  </View>
+                </Pressable>
+              ) : null}
+              {feedbackFlushMsg ? (
+                <View style={styles.pendingFeedbackRow}>
+                  <AppText variant="caption" tone="secondary">
+                    {feedbackFlushMsg}
+                  </AppText>
+                </View>
+              ) : null}
+              <Divider />
+              <Pressable
                 accessibilityRole="link"
                 accessibilityLabel="Open Privacy Policy"
                 onPress={() => {
@@ -716,5 +799,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 14,
+  },
+  pendingFeedbackRow: {
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    alignItems: 'flex-start',
+  },
+  pendingPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
 });

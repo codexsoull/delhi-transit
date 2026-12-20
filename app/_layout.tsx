@@ -1,15 +1,18 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, type ComponentRef } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { BlurTargetView } from 'expo-blur';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppText, Button } from '@/components/ui';
+import { FeedbackProvider } from '@/hooks/useFeedback';
 import { ThemeProvider, useTheme } from '@/hooks/useTheme';
 import { ensureBundledSnapshotInstalled } from '@/services/storage/bundledSnapshotBootstrap';
 
 function RootNavigator() {
   const { theme } = useTheme();
+  const rootBlurRef = useRef<ComponentRef<typeof View>>(null);
 
   useEffect(() => {
     ensureBundledSnapshotInstalled().catch((err) => {
@@ -21,21 +24,23 @@ function RootNavigator() {
   }, []);
 
   return (
-    <>
+    <FeedbackProvider blurTarget={rootBlurRef}>
       <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: theme.colors.background },
-        }}
-      >
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="route-results" />
-        <Stack.Screen name="station-details" />
-        <Stack.Screen name="live-journey" />
-        <Stack.Screen name="settings" />
-      </Stack>
-    </>
+      <BlurTargetView ref={rootBlurRef} style={styles.blurRoot}>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: theme.colors.background },
+          }}
+        >
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="route-results" />
+          <Stack.Screen name="station-details" />
+          <Stack.Screen name="live-journey" />
+          <Stack.Screen name="settings" />
+        </Stack>
+      </BlurTargetView>
+    </FeedbackProvider>
   );
 }
 
@@ -93,6 +98,9 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
+  blurRoot: {
+    flex: 1,
+  },
   errorContainer: {
     flex: 1,
     alignItems: 'center',

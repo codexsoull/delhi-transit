@@ -8,6 +8,7 @@
 
 import {
   buildSchematicLayout,
+  computeMapVisualMetrics,
   selectVisibleStationLabels,
   type SchematicStationPoint,
 } from '../network/schematicLayout';
@@ -226,12 +227,29 @@ registerTest('buildSchematicLayout de-clusters dense core (>=15 stations) and se
   }
   assert(minPairDist >= 0.015, `core cluster spaced apart cleanly (minDist=${minPairDist.toFixed(4)})`);
 
-  // Label culling: two close points colliding -> only higher-priority interchange kept
+  // Label culling: at medium zoom (2.5x), 4-way anchor placement fits two
+  // close stations side-by-side on distinct anchors with zero overlap.
   const closeStations: SchematicStationPoint[] = [
     { stationId: 'SYNTH_REG', stationName: 'Synth Regular', x: 0.2, y: 0.2, lineIds: ['SYNTH_L1'], isInterchange: false, isTerminus: false, latitude: null, longitude: null },
     { stationId: 'SYNTH_IC', stationName: 'Synth Hub', x: 0.205, y: 0.205, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true, isTerminus: false, latitude: null, longitude: null },
     { stationId: 'SYNTH_FAR', stationName: 'Synth Far Hub', x: 0.32, y: 0.32, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true, isTerminus: false, latitude: null, longitude: null },
   ];
+
+  const boxH = computeMapVisualMetrics(2.5).labelBoxHeight;
+  const assertNoOverlap = (list: ReturnType<typeof selectVisibleStationLabels>, msg: string) => {
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        const a = list[i]!;
+        const b = list[j]!;
+        const overlap =
+          a.screenX < b.screenX + b.width &&
+          a.screenX + a.width > b.screenX &&
+          a.screenY < b.screenY + boxH &&
+          a.screenY + boxH > b.screenY;
+        assert(!overlap, `${msg}: ${a.stationId} overlaps ${b.stationId}`);
+      }
+    }
+  };
 
   const labels = selectVisibleStationLabels(closeStations, {
     worldWidth: 360,
@@ -243,9 +261,38 @@ registerTest('buildSchematicLayout de-clusters dense core (>=15 stations) and se
     viewportHeight: 420,
     highlightLineId: null,
   });
-  assertEqual(labels.length, 2, 'colliding regular label suppressed while far hub kept');
-  assert(labels.some((l) => l.stationId === 'SYNTH_IC'), 'interchange hub prioritized over regular stop');
-  assert(!labels.some((l) => l.stationId === 'SYNTH_REG'), 'overlapping regular label culled');
+  assertEqual(labels.length, 3, '4-way anchors fit close pair and far hub cleanly');
+  const icLabel = labels.find((l) => l.stationId === 'SYNTH_IC')!;
+  const regLabel = labels.find((l) => l.stationId === 'SYNTH_REG')!;
+  assert(icLabel !== undefined && regLabel !== undefined, 'both close labels placed');
+  assert(icLabel.anchor !== regLabel.anchor, 'close pair assigned distinct 4-way anchors');
+  assertNoOverlap(labels, 'medium-zoom close pair');
+
+  // Surrounded regular station at medium zoom (2.5x) is culled when all 4
+  // anchor slots collide with higher-priority interchange hubs.
+  const crowded: SchematicStationPoint[] = [
+    { stationId: 'SYNTH_CROWDED_REG', stationName: 'Synth Regular Stop', x: 0.50, y: 0.50, lineIds: ['SYNTH_L1'], isInterchange: false, isTerminus: false, latitude: null, longitude: null },
+    { stationId: 'SYNTH_HUB_C', stationName: 'Hub Center Name', x: 0.50, y: 0.50, lineIds: ['SYNTH_L1', 'SYNTH_L2', 'SYNTH_L3'], isInterchange: true, isTerminus: false, latitude: null, longitude: null },
+    { stationId: 'SYNTH_HUB_R', stationName: 'Hub Right Side', x: 0.525, y: 0.50, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true, isTerminus: false, latitude: null, longitude: null },
+    { stationId: 'SYNTH_HUB_L', stationName: 'Hub Left Side', x: 0.475, y: 0.50, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true, isTerminus: false, latitude: null, longitude: null },
+    { stationId: 'SYNTH_HUB_T', stationName: 'Hub Top Side', x: 0.50, y: 0.482, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true, isTerminus: false, latitude: null, longitude: null },
+    { stationId: 'SYNTH_HUB_B', stationName: 'Hub Bottom Side', x: 0.50, y: 0.518, lineIds: ['SYNTH_L1', 'SYNTH_L2'], isInterchange: true, isTerminus: false, latitude: null, longitude: null },
+  ];
+  const crowdedLabels = selectVisibleStationLabels(crowded, {
+    worldWidth: 360,
+    worldHeight: 400,
+    scale: 2.5,
+    translateX: -260,
+    translateY: -290,
+    viewportWidth: 420,
+    viewportHeight: 420,
+    highlightLineId: null,
+  });
+  assert(
+    !crowdedLabels.some((l) => l.stationId === 'SYNTH_CROWDED_REG'),
+    'surrounded regular station culled at medium zoom when all 4 anchors collide',
+  );
+  assertNoOverlap(crowdedLabels, 'crowded medium-zoom hubs');
 });
 
 registerTest('buildSchematicLayout separates identical-coordinate corridor stations without shooting across canvas', () => {

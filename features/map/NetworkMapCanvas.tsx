@@ -20,15 +20,19 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { BlurTargetView } from 'expo-blur';
 
-import { AppText, Button, GlassSurface } from '@/components/ui';
+import { AppText, Button, Divider, GlassSurface } from '@/components/ui';
 import {
   getMetroLineColor,
   getMetroLineToken,
   resolveMetroLineTokenId,
 } from '@/constants/metroLines';
+import { useFeedback } from '@/hooks/useFeedback';
 import { useTheme } from '@/hooks/useTheme';
 import type { GeoCoordinates } from '@/services/location/nearbyStations';
 import {
+  computeMapVisualMetrics,
+  MAP_MAX_SCALE,
+  MAP_MIN_SCALE,
   projectGpsToSchematicPoint,
   selectVisibleStationLabels,
   type SchematicLayout,
@@ -37,9 +41,8 @@ import {
 import { formatMetroLineShortLabel } from '@/services/stations/textFormatters';
 import { impactLight, selectionTick } from '@/utils/haptics';
 
-const MIN_SCALE = 1;
-const MAX_SCALE = 6;
-const ZOOM_STEP = 1.45;
+const ZOOM_STEP = 1.5;
+const DOUBLE_TAP_ZOOM_FACTOR = 2.2;
 const CULL_MARGIN_PX = 56;
 const YOU_ARE_HERE_BLUE = '#3B82F6';
 
@@ -50,7 +53,7 @@ interface ViewportTransform {
 }
 
 function clampScale(value: number): number {
-  return Math.max(MIN_SCALE, Math.min(MAX_SCALE, value));
+  return Math.max(MAP_MIN_SCALE, Math.min(MAP_MAX_SCALE, value));
 }
 
 function clampTranslation(
@@ -132,6 +135,7 @@ export function NetworkMapCanvas({
   onSetDestination,
 }: NetworkMapCanvasProps) {
   const { theme } = useTheme();
+  const { openFeedback } = useFeedback();
   const containerRef = useRef<ComponentRef<typeof View>>(null);
   const mapBlurRef = useRef<ComponentRef<typeof View>>(null);
   const [viewport, setViewport] = useState({ width: 320, height: 420 });
@@ -345,10 +349,10 @@ export function NetworkMapCanvas({
         Math.hypot(tapX - prevTap.x, tapY - prevTap.y) < 32
       ) {
         lastTapRef.current = { time: 0, x: 0, y: 0 };
-        if (cur.scale >= MAX_SCALE - 0.8) {
+        if (cur.scale >= MAP_MAX_SCALE - 0.5) {
           handleResetView();
         } else {
-          zoomAtPoint(cur.scale * 1.85, tapX, tapY);
+          zoomAtPoint(cur.scale * DOUBLE_TAP_ZOOM_FACTOR, tapX, tapY);
         }
         return;
       }
@@ -492,9 +496,10 @@ export function NetworkMapCanvas({
   }, [layout.lines, theme.mode]);
 
   const { scale, tx, ty } = transform;
-  const trackThickness = scale >= 2.2 ? 3.8 : 2.8;
-  const stationDiameterBase = scale >= 3.5 ? 7.5 : scale >= 1.8 ? 5.5 : 4.2;
-  const interchangeOuterDiameter = scale >= 3.5 ? 14 : scale >= 1.8 ? 12 : 10;
+  const visualMetrics = useMemo(() => computeMapVisualMetrics(scale), [scale]);
+  const trackThickness = visualMetrics.trackThickness;
+  const stationDiameterBase = visualMetrics.stationDiameter;
+  const interchangeOuterDiameter = visualMetrics.interchangeOuterDiameter;
 
   const visibleSegments = useMemo(() => {
     const out = [];
@@ -834,6 +839,45 @@ export function NetworkMapCanvas({
                 />
               </View>
             ) : null}
+            {visibleLabels.map((lbl) => {
+              if (
+                lbl.leaderFromX === undefined ||
+                lbl.leaderFromY === undefined
+              ) {
+                return null;
+              }
+              const targetX = Math.max(
+                lbl.screenX,
+                Math.min(lbl.leaderFromX, lbl.screenX + lbl.width),
+              );
+              const targetY = Math.max(
+                lbl.screenY,
+                Math.min(
+                  lbl.leaderFromY,
+                  lbl.screenY + visualMetrics.labelBoxHeight,
+                ),
+              );
+              const lx = targetX - lbl.leaderFromX;
+              const ly = targetY - lbl.leaderFromY;
+              const len = Math.hypot(lx, ly);
+              if (len < 3) return null;
+              const angle = Math.atan2(ly, lx);
+              return (
+                <View
+                  key={`ldr-${lbl.stationId}`}
+                  style={{
+                    position: 'absolute',
+                    left: (lbl.leaderFromX + targetX) / 2 - len / 2,
+                    top: (lbl.leaderFromY + targetY) / 2 - 0.5,
+                    width: len,
+                    height: 1,
+                    backgroundColor: theme.colors.textTertiary,
+                    opacity: 0.55,
+                    transform: [{ rotate: `${angle}rad` }],
+                  }}
+                />
+              );
+            })}
             {visibleLabels.map((lbl) => (
               <View
                 key={lbl.stationId}
@@ -843,6 +887,7 @@ export function NetworkMapCanvas({
                     left: lbl.screenX,
                     top: lbl.screenY,
                     width: lbl.width,
+                    paddingHorizontal: visualMetrics.haloPaddingH,
                     backgroundColor: haloBg,
                   },
                 ]}
@@ -850,9 +895,10 @@ export function NetworkMapCanvas({
                 <AppText
                   variant="caption"
                   numberOfLines={1}
+                  ellipsizeMode="clip"
                   style={{
-                    fontSize: 10.5,
-                    lineHeight: 14,
+                    fontSize: lbl.fontSize,
+                    lineHeight: Math.round(lbl.fontSize + 3.5),
                     color:
                       lbl.isInterchange || lbl.isTerminus
                         ? theme.colors.textPrimary
@@ -995,6 +1041,40 @@ export function NetworkMapCanvas({
               </AppText>
             </View>
           </ScrollView>
+          <Divider style={{ marginTop: 8, marginBottom: 4 }} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Report a map issue"
+            onPress={() => {
+              selectionTick();
+              setLegendOpen(false);
+              openFeedback({
+                defaultCategory: 'Map Issue',
+                contextLabel: 'Screen: Map',
+              });
+            }}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              minHeight: 36,
+              opacity: pressed ? 0.65 : 1,
+            })}
+          >
+            <Ionicons
+              name="flag-outline"
+              size={14}
+              color={theme.colors.textSecondary}
+            />
+            <AppText
+              variant="label"
+              tone="secondary"
+              style={{ fontWeight: '600' }}
+            >
+              Report a map issue
+            </AppText>
+          </Pressable>
         </GlassSurface>
       ) : null}
 
@@ -1009,11 +1089,11 @@ export function NetworkMapCanvas({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Zoom in"
-            disabled={scale >= MAX_SCALE - 0.05}
+            disabled={scale >= MAP_MAX_SCALE - 0.05}
             onPress={() => handleZoomButton(scale * ZOOM_STEP)}
             style={({ pressed }) => [
               styles.zoomBtn,
-              { opacity: scale >= MAX_SCALE - 0.05 ? 0.4 : pressed ? 0.7 : 1 },
+              { opacity: scale >= MAP_MAX_SCALE - 0.05 ? 0.4 : pressed ? 0.7 : 1 },
             ]}
           >
             <Ionicons name="add" size={20} color={theme.colors.textPrimary} />
@@ -1024,11 +1104,11 @@ export function NetworkMapCanvas({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Zoom out"
-            disabled={scale <= MIN_SCALE + 0.05}
+            disabled={scale <= MAP_MIN_SCALE + 0.05}
             onPress={() => handleZoomButton(scale / ZOOM_STEP)}
             style={({ pressed }) => [
               styles.zoomBtn,
-              { opacity: scale <= MIN_SCALE + 0.05 ? 0.4 : pressed ? 0.7 : 1 },
+              { opacity: scale <= MAP_MIN_SCALE + 0.05 ? 0.4 : pressed ? 0.7 : 1 },
             ]}
           >
             <Ionicons name="remove" size={20} color={theme.colors.textPrimary} />

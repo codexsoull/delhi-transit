@@ -29,6 +29,7 @@ import {
   getMetroLineColor,
   resolveMetroLineTokenId,
 } from '@/constants/metroLines';
+import { useFeedback } from '@/hooks/useFeedback';
 import { useTheme } from '@/hooks/useTheme';
 import { impactLight, selectionTick } from '@/utils/haptics';
 import { parseStructuredFacilities } from '@/services/stations/facilityParser';
@@ -134,6 +135,7 @@ function formatLevelLabel(level: StationFacilityItem['level']): string | null {
 
 export function StationDetailsView() {
   const { theme } = useTheme();
+  const { openFeedback } = useFeedback();
   const isDark = theme.mode === 'dark';
   const params = useLocalSearchParams<{
     stationId?: string;
@@ -1421,6 +1423,25 @@ export function StationDetailsView() {
                   </View>
                 </View>
               ) : null}
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Report a wrong gate, timing, or shop at this station"
+                onPress={() =>
+                  openFeedback({
+                    defaultCategory: 'Wrong Gate / Timing',
+                    contextLabel: `Station: ${details.station.stationName} (${details.station.stationId})`,
+                  })
+                }
+                style={({ pressed }) => [
+                  styles.reportFooterLink,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <AppText variant="caption" tone="secondary">
+                  Spot a wrong gate, timing, or shop? Report it
+                </AppText>
+              </Pressable>
             </>
           )}
         </ScrollView>
@@ -1463,6 +1484,10 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 32,
     gap: 16,
+  },
+  reportFooterLink: {
+    paddingVertical: 10,
+    alignItems: 'center',
   },
   stationHero: {
     gap: 8,

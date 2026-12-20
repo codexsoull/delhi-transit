@@ -25,6 +25,7 @@ import {
   toEnginePreference,
   toSmartSortMode,
 } from '@/features/route-results/routeMapper';
+import { useFeedback } from '@/hooks/useFeedback';
 import { useTheme } from '@/hooks/useTheme';
 import { resolveDefaultDayType } from '@/services/fares/engine';
 import {
@@ -101,6 +102,7 @@ function getTodayIsoAndDayType(): {
 
 export function RouteResultsView() {
   const { theme } = useTheme();
+  const { openFeedback } = useFeedback();
   const params = useLocalSearchParams<{
     originStationId?: string;
     destinationStationId?: string;
@@ -802,6 +804,29 @@ export function RouteResultsView() {
                   Preview transfer estimates — subject to station verification.
                 </AppText>
               ) : null}
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Report a route or fare issue"
+                onPress={() => {
+                  const prefLabel =
+                    ROUTE_PREFERENCE_OPTIONS.find(
+                      (o) => o.id === selectedPreference,
+                    )?.label ?? selectedPreference;
+                  openFeedback({
+                    defaultCategory: 'Fare / Route',
+                    contextLabel: `Route: ${activeRoute.originLabel} → ${activeRoute.destinationLabel} | ${activeRoute.fareLabel} | ${prefLabel}`,
+                  });
+                }}
+                style={({ pressed }) => [
+                  styles.reportFooterLink,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <AppText variant="caption" tone="secondary">
+                  Spot a route or fare issue? Report it
+                </AppText>
+              </Pressable>
             </View>
           )}
         </ScrollView>
@@ -920,5 +945,9 @@ const styles = StyleSheet.create({
   },
   provenanceFootnote: {
     paddingTop: 4,
+  },
+  reportFooterLink: {
+    paddingVertical: 10,
+    alignItems: 'center',
   },
 });
