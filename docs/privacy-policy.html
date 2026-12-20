@@ -62,7 +62,7 @@
       color: var(--muted);
       font-size: 0.96rem;
     }
-    ul { padding-left: 20px; }
+    ul, ol { padding-left: 20px; }
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
     .disclaimer {
@@ -78,31 +78,92 @@
   <main>
     <article class="card">
       <h1>Privacy Policy — Delhi Transit</h1>
-      <p class="meta">Effective Date: December 2026 &middot; Offline Metro Companion for Delhi NCR</p>
+      <p class="meta">Last Updated: December 21, 2026 &middot; Applies to Delhi Transit v1.3.0 and later &middot; Offline Metro Companion for Delhi NCR</p>
 
       <p>
-        <strong>Delhi Transit</strong> is built to work 100% offline. We do not require user accounts,
-        we do not collect personal information, and we do not include any third-party analytics,
-        crash-tracking telemetry, or advertising SDKs.
+        <strong>Delhi Transit</strong> is built offline-first so core route planning, fares, timings,
+        exits, and station guidance work without an internet connection. We do not require user accounts,
+        we do not include any third-party analytics, crash-tracking telemetry, or advertising SDKs, and
+        optional online features are disclosed below.
       </p>
 
       <h2>1. Data Stored Locally on Your Device</h2>
       <p>
         All route searches, pinned journeys, favorite stations, theme preferences, and your installed
-        SQLite metro snapshot remain strictly inside the app's private storage on your device and are
-        never uploaded to any server.
+        SQLite metro snapshot remain strictly inside the app's private storage on your device. If you
+        submit feedback while offline, the pending report is temporarily saved in a local queue
+        (<code>delhi_transit_user.sqlite</code>, capped at 20 items) and deleted immediately once
+        delivered. You can clear all local app data at any time through Android Settings.
       </p>
 
-      <h2>2. Optional Foreground Location Access</h2>
+      <h2>2. On-Device Location (GPS)</h2>
       <p>
-        If you grant foreground location permission (<code>ACCESS_FINE_LOCATION</code> /
-        <code>ACCESS_COARSE_LOCATION</code>), your GPS coordinates are processed strictly in memory
-        on your device to highlight nearby metro stations and estimate progress during Live Guidance.
-        Background location access is explicitly blocked, and location coordinates are never logged
-        or transmitted remotely.
+        Foreground location permission (<code>ACCESS_FINE_LOCATION</code> /
+        <code>ACCESS_COARSE_LOCATION</code>) is completely optional and is <strong>never prompted
+        automatically on app launch</strong>. Background location access is explicitly blocked.
+      </p>
+      <p>
+        If granted, GPS coordinates are processed strictly on your device to prefill the nearest
+        station, track stops during Live Guidance, and display the local blue
+        <strong>&ldquo;You are here&rdquo;</strong> marker on the Map. GPS coordinates are
+        <strong>never logged or transmitted</strong> to us, OpenFreeMap, or Google Forms.
       </p>
 
-      <h2>3. Optional User-Triggered Network Actions</h2>
+      <h2>3. Interactive Map Tiles (OpenFreeMap)</h2>
+      <p>
+        When your device is online, the Map tab loads vector street tiles and font glyphs directly from
+        <strong>OpenFreeMap</strong> (<code>https://tiles.openfreemap.org</code>, operated by Hyperknot
+        Software Kft., using OpenStreetMap / OpenMapTiles data).
+      </p>
+      <p>
+        Standard HTTP tile requests reveal only the map area currently being viewed&mdash;not your GPS
+        location. OpenFreeMap states that it uses no user accounts, cookies, or tracking, does not store
+        IP addresses in routine access logs, and deletes routine access and error logs after 7 days
+        (up to 30 days for security incidents). Review their policy at
+        <a href="https://openfreemap.org/privacy/" rel="noopener noreferrer">openfreemap.org/privacy</a>.
+      </p>
+      <p>
+        When offline or underground, the Map automatically switches to a built-in offline fallback
+        canvas with zero network requests.
+      </p>
+
+      <h2>4. Voluntary In-App Feedback (Google Forms) &amp; Offline Queue</h2>
+      <p>
+        Submitting feedback from <strong>Settings</strong>, <strong>Station Details</strong>,
+        <strong>Route Results</strong>, or the <strong>Map Legend</strong> is completely voluntary.
+        When you submit a report, the app sends only the following 5 fields via HTTPS to
+        <strong>Google Forms</strong> (<code>docs.google.com</code>):
+      </p>
+      <ol>
+        <li>Selected category (e.g., Wrong Gate / Timing, Fare / Route, Map Issue, App Bug, Idea)</li>
+        <li>Your written feedback message</li>
+        <li>Optional contact info (email or handle, only if entered by you)</li>
+        <li>Auto-attached screen, station, or route context</li>
+        <li>App version, active offline dataset snapshot ID/schema, and OS version</li>
+      </ol>
+      <p>
+        Submitted reports are processed by Google under
+        <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google&rsquo;s Privacy Policy</a>
+        and are used solely to fix transit data errors and improve the app.
+      </p>
+      <p>
+        <strong>Offline Queue:</strong> If you submit feedback without internet access, the report is
+        stored locally on your device in <code>delhi_transit_user.sqlite</code> (capped at 20 items),
+        automatically sent when connectivity returns, and immediately deleted from the device queue
+        upon successful delivery. You can also erase queued reports anytime by clearing app data in
+        Android Settings.
+      </p>
+      <p>
+        <strong>Deleting a Submitted Report:</strong> To request deletion of a feedback report you
+        previously submitted (especially if you included an email address or handle), open a request via
+        <a href="https://github.com/codexsoull/delhi-transit/issues" rel="noopener noreferrer">
+          github.com/codexsoull/delhi-transit/issues
+        </a>
+        referencing the approximate submission date and screen/station context&mdash;please do not post
+        private contact details publicly.
+      </p>
+
+      <h2>5. Other Optional User-Triggered Network Actions</h2>
       <ul>
         <li>
           <strong>Check for Updates (Settings):</strong> Connects only when you tap update checks to
@@ -122,7 +183,7 @@
         </li>
       </ul>
 
-      <h2>4. Open Data Attributions</h2>
+      <h2>6. Open Data Attributions</h2>
       <ul>
         <li>
           Public Delhi NCR transit schedules &amp; station data sourced via
@@ -132,11 +193,17 @@
           Station food courts, snack shops, washrooms, ATMs, and lift metadata sourced via
           <a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer">&copy; OpenStreetMap contributors (ODbL)</a>.
         </li>
+        <li>
+          Vector map tiles and glyphs provided by
+          <a href="https://openfreemap.org/" rel="noopener noreferrer">OpenFreeMap</a> &middot;
+          OpenMapTiles &middot; OpenStreetMap.
+        </li>
       </ul>
 
-      <h2>5. Contact &amp; Support</h2>
+      <h2>7. Contact, Support &amp; Data Deletion</h2>
       <p>
-        For privacy questions, corrections, or feedback, please open an issue on the project repository:
+        For privacy questions, corrections, feedback, or requests to delete a previously submitted
+        feedback report, please open an issue on the project repository:
         <a href="https://github.com/codexsoull/delhi-transit/issues" rel="noopener noreferrer">
           github.com/codexsoull/delhi-transit/issues
         </a>.
