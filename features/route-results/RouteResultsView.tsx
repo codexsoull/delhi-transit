@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,7 +13,7 @@ import {
   RouteTimeline,
   StartJourneyButton,
 } from '@/components/journey';
-import { AppText, Button, Divider, LineAmbientGlow, PlaceholderBanner } from '@/components/ui';
+import { AmbientBackdrop, AppText, Button, Divider, PlaceholderBanner } from '@/components/ui';
 import { getMetroLineColor } from '@/constants/metroLines';
 import {
   DEV_PREFERENCE_DEFAULT_ROUTE_ID,
@@ -445,27 +445,38 @@ export function RouteResultsView() {
     setJourneyStarted((prev) => !prev);
   };
 
-  const primaryGlowColor = getMetroLineColor(
-    activeRoute?.lineRibbonIds?.[0] ?? 'violet',
-    theme.mode,
-  );
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const routeCorridorColors = useMemo(() => {
+    const ribbon = activeRoute?.lineRibbonIds ?? [];
+    if (ribbon.length === 0) {
+      return [getMetroLineColor('violet', theme.mode)];
+    }
+    const first = getMetroLineColor(ribbon[0]!, theme.mode);
+    const last = getMetroLineColor(ribbon[ribbon.length - 1]!, theme.mode);
+    return first === last ? [first] : [first, last];
+  }, [activeRoute?.lineRibbonIds, theme.mode]);
 
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}
       style={[styles.safeArea, { backgroundColor: theme.colors.background }]}
     >
-      <LineAmbientGlow color={primaryGlowColor} />
+      <AmbientBackdrop colors={routeCorridorColors} scrollY={scrollY} />
       <View
         style={[
           styles.frame,
           { maxWidth: theme.layout.routeResultsMaxWidth },
         ]}
       >
-        <ScrollView
+        <Animated.ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+            { useNativeDriver: true },
+          )}
         >
           <View style={styles.headerBlock}>
             <RouteHeader
@@ -567,6 +578,7 @@ export function RouteResultsView() {
                   recommendationReason={activeRoute.recommendationReason}
                   highlightTags={activeRoute.highlightTags}
                   farePanelOpen={farePanelOpen}
+                  accentColors={routeCorridorColors}
                   onPressFare={
                     !isDevPreviewMode && snapshotData !== null
                       ? () => setFarePanelOpen((prev) => !prev)
@@ -829,7 +841,7 @@ export function RouteResultsView() {
               </Pressable>
             </View>
           )}
-        </ScrollView>
+        </Animated.ScrollView>
 
         {activeRoute ? (
           <StartJourneyButton

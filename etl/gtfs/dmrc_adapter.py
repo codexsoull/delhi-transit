@@ -279,6 +279,7 @@ def adapt_gtfs_to_graph(
     *,
     include_operators: tuple[str, ...] = ("DMRC",),
     corridor_map: Mapping[str, CorridorSpec] | None = None,
+    coordinate_overrides: Mapping[str, tuple[float, float]] | None = None,
     generated_at_utc: str = "",
 ) -> tuple[TransitGraph, AdapterDiagnostics, GraphValidationReport]:
     """Collapses directional GTFS routes into canonical corridors and builds TransitGraph."""
@@ -307,15 +308,19 @@ def adapt_gtfs_to_graph(
         if spec.operator_id in allowed_operators:
             route_to_corridor[rid] = spec
 
-    # 2. Index stop metadata & coordinates
+    # 2. Index stop metadata & coordinates (applying verified coordinate overrides before distance checks)
+    active_coord_overrides = coordinate_overrides or {}
     stop_names: dict[str, str] = {}
     stop_coords: dict[str, tuple[float | None, float | None]] = {}
     for row in stops_table.rows:
         sid = row.get("stop_id", "")
         stop_names[sid] = row.get("stop_name", sid)
-        lat = float(row["stop_lat"]) if row.get("stop_lat") else None
-        lon = float(row["stop_lon"]) if row.get("stop_lon") else None
-        stop_coords[sid] = (lat, lon)
+        if sid in active_coord_overrides:
+            stop_coords[sid] = active_coord_overrides[sid]
+        else:
+            lat = float(row["stop_lat"]) if row.get("stop_lat") else None
+            lon = float(row["stop_lon"]) if row.get("stop_lon") else None
+            stop_coords[sid] = (lat, lon)
 
     # 3. Map trip_id -> canonical CorridorSpec
     trip_to_corridor: dict[str, CorridorSpec] = {}
@@ -423,17 +428,25 @@ def adapt_gtfs_to_graph(
         )
 
         edge_id = f"TRACK__{line_id}__{from_sid}__{to_sid}"
-        if distance_m is not None:
-            c1 = stop_coords.get(from_sid)
-            c2 = stop_coords.get(to_sid)
-            if c1 and c2 and c1[0] is not None and c1[1] is not None and c2[0] is not None and c2[1] is not None:
-                hav_m = haversine_meters(c1[0], c1[1], c2[0], c2[1])
-                if hav_m >= 50.0:
-                    ratio = distance_m / hav_m
-                    if ratio < 0.7 or ratio > 3.5:
-                        anomalous_edges.append(
-                            f"{edge_id} (dist={distance_m}m vs hav={hav_m:.1f}m, ratio={ratio:.2f})"
-                        )
+        c1 = stop_coords.get(from_sid)
+        c2 = stop_coords.get(to_sid)
+        if c1 and c2 and c1[0] is not None and c1[1] is not None and c2[0] is not None and c2[1] is not None:
+            hav_m = haversine_meters(c1[0], c1[1], c2[0], c2[1])
+            endpoint_overridden = (
+                from_sid in active_coord_overrides or to_sid in active_coord_overrides
+            )
+            if endpoint_overridden and (
+                distance_m is None
+                or distance_m < 50.0
+                or (hav_m >= 50.0 and (distance_m / hav_m < 0.75 or distance_m / hav_m > 1.80))
+            ):
+                distance_m = round(hav_m * 1.12, 1)
+            if distance_m is not None and hav_m >= 50.0:
+                ratio = distance_m / hav_m
+                if ratio < 0.7 or ratio > 3.5:
+                    anomalous_edges.append(
+                        f"{edge_id} (dist={distance_m}m vs hav={hav_m:.1f}m, ratio={ratio:.2f})"
+                    )
 
         edges.append(
             GraphEdge(

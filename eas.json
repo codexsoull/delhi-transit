@@ -26,7 +26,8 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_APP_ENV": "production"
+        "EXPO_PUBLIC_APP_ENV": "production",
+        "EXPO_PUBLIC_SNAPSHOT_MANIFEST_URL": "https://github.com/codexsoull/delhi-transit/releases/download/snapshot-latest/latest.manifest.json"
       }
     },
     "release-apk": {
@@ -34,6 +35,10 @@
       "environment": "production",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_APP_ENV": "production",
+        "EXPO_PUBLIC_SNAPSHOT_MANIFEST_URL": "https://github.com/codexsoull/delhi-transit/releases/download/snapshot-latest/latest.manifest.json"
       }
     }
   },

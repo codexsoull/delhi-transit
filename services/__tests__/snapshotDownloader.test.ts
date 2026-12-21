@@ -25,6 +25,7 @@ import {
 import {
   appendCacheBustParam,
   compareSnapshotVersions,
+  DEFAULT_OFFICIAL_SNAPSHOT_MANIFEST_URL,
   evaluateSnapshotUpdate,
   formatCompiledAtUtc,
   formatSnapshotProvenanceLabel,
@@ -803,6 +804,69 @@ registerTest('SnapshotRepositoryCache deduplicates queries, caches reads & inval
   // Snapshot upgrade/key change invalidates cache cleanly
   await cache.getOrLoad(key2, 'stations', loader);
   assertEqual(loadCalls, 2, 'key change invalidates cache and reloads once');
+});
+
+registerTest('snapshot-latest default OTA pointer treats matching v1.2.1 as UP_TO_DATE and newer compiled_at_utc as UPDATE_AVAILABLE', () => {
+  assertEqual(
+    DEFAULT_OFFICIAL_SNAPSHOT_MANIFEST_URL,
+    'https://github.com/codexsoull/delhi-transit/releases/download/snapshot-latest/latest.manifest.json',
+    'stable unversioned snapshot-latest pointer URL',
+  );
+  assertEqual(
+    resolveOfficialManifestUrl(DEFAULT_OFFICIAL_SNAPSHOT_MANIFEST_URL),
+    DEFAULT_OFFICIAL_SNAPSHOT_MANIFEST_URL,
+    'default OTA pointer passes strict HTTPS validation',
+  );
+
+  const installedV121: SnapshotMetadata = {
+    schemaVersion: '1.5.0',
+    datasetVersionId: 'dmrc_ncr_v1.2.1',
+    verificationStatus: 'unverified',
+    graphChecksumSha256: 'a'.repeat(64),
+    rulesetChecksumSha256: 'b'.repeat(64),
+    operatorIds: ['DMRC', 'NMRC', 'RAPID_METRO'],
+    compiledAtUtc: '2026-12-21T06:00:38.772474+00:00',
+  };
+
+  const latestMatching = parseSnapshotManifest(
+    createValidSynthManifest({
+      schema_version: '1.5.0',
+      dataset_version_id: 'dmrc_ncr_v1.2.1',
+      verification_status: 'unverified',
+      graph_checksum_sha256: 'a'.repeat(64),
+      ruleset_checksum_sha256: 'b'.repeat(64),
+      operator_ids: ['DMRC', 'NMRC', 'RAPID_METRO'],
+      compiled_at_utc: '2026-12-21T06:00:38.772474+00:00',
+      snapshot_filename: 'delhi_transit_v1.2.1.sqlite',
+      snapshot_url:
+        'https://github.com/codexsoull/delhi-transit/releases/download/snapshot-latest/delhi_transit_v1.2.1.sqlite',
+    }),
+  );
+  assertEqual(
+    evaluateSnapshotUpdate(installedV121, latestMatching),
+    'UP_TO_DATE',
+    'matching v1.2.1 on snapshot-latest is UP_TO_DATE',
+  );
+
+  const latestNewer = parseSnapshotManifest(
+    createValidSynthManifest({
+      schema_version: '1.5.0',
+      dataset_version_id: 'dmrc_ncr_v1.2.2',
+      verification_status: 'unverified',
+      graph_checksum_sha256: 'c'.repeat(64),
+      ruleset_checksum_sha256: 'b'.repeat(64),
+      operator_ids: ['DMRC', 'NMRC', 'RAPID_METRO'],
+      compiled_at_utc: '2026-12-28T09:00:00+00:00',
+      snapshot_filename: 'delhi_transit_v1.2.2.sqlite',
+      snapshot_url:
+        'https://github.com/codexsoull/delhi-transit/releases/download/snapshot-latest/delhi_transit_v1.2.2.sqlite',
+    }),
+  );
+  assertEqual(
+    evaluateSnapshotUpdate(installedV121, latestNewer),
+    'UPDATE_AVAILABLE',
+    'newer compiled_at_utc on snapshot-latest triggers UPDATE_AVAILABLE',
+  );
 });
 
 async function runAll(): Promise<void> {

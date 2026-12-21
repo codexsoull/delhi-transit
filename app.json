@@ -3,7 +3,7 @@
     "name": "Delhi Transit",
     "slug": "delhi-transit",
     "scheme": "delhi-transit",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "assetBundlePatterns": [
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "com.delhitransit.app",
-      "versionCode": 5,
+      "versionCode": 6,
       "adaptiveIcon": {
         "backgroundColor": "#121213",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -62,8 +62,14 @@
         "expo-build-properties",
         {
           "android": {
+            "buildArchs": [
+              "arm64-v8a",
+              "armeabi-v7a"
+            ],
             "enableMinifyInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
+            "gifEnabled": false,
+            "webpEnabled": false,
             "extraProguardRules": "-keep public class com.horcrux.svg.** { *; }\n-keep class org.maplibre.** { *; }\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class * extends androidx.work.InputMerger { <init>(); }"
           }
         }

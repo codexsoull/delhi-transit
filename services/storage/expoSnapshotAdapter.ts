@@ -17,17 +17,20 @@ import {
 } from '@/services/storage/snapshotDownloader';
 import {
   appendCacheBustParam,
+  DEFAULT_OFFICIAL_SNAPSHOT_MANIFEST_URL,
   resolveOfficialManifestUrl,
 } from '@/services/storage/snapshotManifest';
 
 /**
  * Resolves the build-time official snapshot release feed URL from
- * `EXPO_PUBLIC_SNAPSHOT_MANIFEST_URL`. Returns `null` cleanly when unset.
- * Never hardcodes a fake production CDN URL.
+ * `EXPO_PUBLIC_SNAPSHOT_MANIFEST_URL`, falling back to the stable unversioned
+ * `snapshot-latest/latest.manifest.json` pointer.
  */
-export function getOfficialSnapshotManifestUrl(): string | null {
-  return resolveOfficialManifestUrl(
-    process.env.EXPO_PUBLIC_SNAPSHOT_MANIFEST_URL,
+export function getOfficialSnapshotManifestUrl(): string {
+  return (
+    resolveOfficialManifestUrl(
+      process.env.EXPO_PUBLIC_SNAPSHOT_MANIFEST_URL,
+    ) ?? DEFAULT_OFFICIAL_SNAPSHOT_MANIFEST_URL
   );
 }
 

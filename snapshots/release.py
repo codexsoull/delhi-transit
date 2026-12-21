@@ -127,6 +127,7 @@ def build_release_bundle(
     amenities_overlay_path: Path | str | None = None,
     phase4_patch_path: Path | str | None = None,
     renames_patch_path: Path | str | None = None,
+    coordinate_overrides_path: Path | str | None = None,
     curated_hubs_path: Path | str | None = None,
     osm_cache_path: Path | str | None = None,
     snapshot_url_base: str | None = None,
@@ -152,11 +153,16 @@ def build_release_bundle(
     summary_path = out_dir / "release_summary.json"
 
     graph = load_graph_snapshot(Path(graph_json_path))
-    if phase4_patch_path is not None or renames_patch_path is not None:
+    if (
+        phase4_patch_path is not None
+        or renames_patch_path is not None
+        or coordinate_overrides_path is not None
+    ):
         graph = apply_phase4_and_renames_to_graph(
             graph,
             phase4_path=phase4_patch_path,
             renames_path=renames_patch_path,
+            coordinate_overrides_path=coordinate_overrides_path,
         )
     if dataset_version_id is not None and dataset_version_id.strip():
         graph = dataclasses.replace(
@@ -382,6 +388,11 @@ def main() -> int:
         help="Optional official station renames & structured aliases JSON patch path",
     )
     parser.add_argument(
+        "--coordinate-overrides",
+        type=Path,
+        help="Optional verified station coordinate overrides JSON path (applied before edge distance calculation)",
+    )
+    parser.add_argument(
         "--curated-hubs",
         type=Path,
         help="Optional curated Delhi NCR station hubs seed JSON path (schema 1.5.0)",
@@ -414,6 +425,7 @@ def main() -> int:
             amenities_overlay_path=args.amenities_overlay,
             phase4_patch_path=args.phase4_patch,
             renames_patch_path=args.renames_patch,
+            coordinate_overrides_path=args.coordinate_overrides,
             curated_hubs_path=args.curated_hubs,
             osm_cache_path=args.osm_cache,
             snapshot_url_base=args.snapshot_url_base,

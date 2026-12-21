@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   LayoutAnimation,
   Linking,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -17,11 +17,12 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  AmbientBackdrop,
   AppText,
   Badge,
   Button,
   Divider,
-  LineAmbientGlow,
+  GlassSurface,
   PlaceholderBanner,
   StationLineBadges,
 } from '@/components/ui';
@@ -402,16 +403,27 @@ export function StationDetailsView() {
 
   const cardSurface = theme.colors.surface;
   const pageBackground = theme.colors.background;
-  const primaryGlowColor =
-    details?.boardingNodes[0]
-      ? getMetroLineColor(
-          resolveMetroLineTokenId(
-            details.boardingNodes[0].lineCode,
-            details.boardingNodes[0].lineId,
-          ),
-          theme.mode,
-        )
-      : theme.colors.brandAccent;
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const stationCorridorColors = useMemo(() => {
+    const nodes = details?.boardingNodes ?? [];
+    if (nodes.length === 0) {
+      return [theme.colors.brandAccent];
+    }
+    const colors: string[] = [];
+    const seen = new Set<string>();
+    for (const node of nodes) {
+      const hex = getMetroLineColor(
+        resolveMetroLineTokenId(node.lineCode, node.lineId),
+        theme.mode,
+      );
+      if (!seen.has(hex)) {
+        seen.add(hex);
+        colors.push(hex);
+      }
+      if (colors.length === 2) break;
+    }
+    return colors.length > 0 ? colors : [theme.colors.brandAccent];
+  }, [details?.boardingNodes, theme.colors.brandAccent, theme.mode]);
   const violetSoft = theme.colors.brandAccentSoft;
 
   // Pair facility items into rows of 2 so the inline drawer expands directly beneath the tapped row
@@ -434,7 +446,7 @@ export function StationDetailsView() {
       edges={['top', 'left', 'right']}
       style={[styles.safeArea, { backgroundColor: pageBackground }]}
     >
-      <LineAmbientGlow color={primaryGlowColor} />
+      <AmbientBackdrop colors={stationCorridorColors} scrollY={scrollY} />
       <View
         style={[
           styles.frame,
@@ -496,11 +508,16 @@ export function StationDetailsView() {
           ) : null}
         </View>
 
-        <ScrollView
+        <Animated.ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+            { useNativeDriver: true },
+          )}
         >
           {loading ? (
             <PlaceholderBanner
@@ -682,7 +699,12 @@ export function StationDetailsView() {
                       active data.
                     </AppText>
                   ) : (
-                    <View>
+                    <GlassSurface
+                      disableAndroidBlur
+                      borderRadius={theme.radii.lg}
+                      accentColors={stationCorridorColors}
+                      contentStyle={styles.timingsHeroCard}
+                    >
                       <Divider />
                       {filteredTimings.map((tm) => {
                         const platform = resolveBoardingPlatform(
@@ -752,7 +774,7 @@ export function StationDetailsView() {
                           ? 'Scheduled times · Sunday service starts later on most lines'
                           : 'Scheduled times'}
                       </AppText>
-                    </View>
+                    </GlassSurface>
                   )}
                 </View>
               ) : null}
@@ -1444,7 +1466,7 @@ export function StationDetailsView() {
               </Pressable>
             </>
           )}
-        </ScrollView>
+        </Animated.ScrollView>
       </View>
     </SafeAreaView>
   );
@@ -1523,6 +1545,11 @@ const styles = StyleSheet.create({
   },
   tabBody: {
     gap: 14,
+  },
+  timingsHeroCard: {
+    paddingHorizontal: 14,
+    paddingTop: 4,
+    paddingBottom: 12,
   },
   sectionBlock: {
     gap: 8,

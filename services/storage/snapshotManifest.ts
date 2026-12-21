@@ -284,6 +284,14 @@ export function appendCacheBustParam(
 }
 
 /**
+ * Stable unversioned official OTA manifest pointer.
+ * Future dataset releases uploaded to GitHub Release tag `snapshot-latest`
+ * automatically propagate to all installed v1.3.1+ builds without an APK update.
+ */
+export const DEFAULT_OFFICIAL_SNAPSHOT_MANIFEST_URL =
+  'https://github.com/codexsoull/delhi-transit/releases/download/snapshot-latest/latest.manifest.json';
+
+/**
  * Resolves a build-time official snapshot manifest URL from an environment
  * variable (`EXPO_PUBLIC_SNAPSHOT_MANIFEST_URL`).
  *

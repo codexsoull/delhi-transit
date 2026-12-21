@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   Linking,
   Pressable,
-  ScrollView,
   StyleSheet,
   Vibration,
   View,
@@ -13,10 +13,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  AmbientBackdrop,
   AppText,
   Button,
-  Card,
   Divider,
+  GlassSurface,
   PlaceholderBanner,
   StationLineBadges,
 } from '@/components/ui';
@@ -51,6 +52,7 @@ import {
 } from '@/services/routing/recommendation';
 import { formatDistance } from '@/services/location/nearbyStations';
 import { offlineTransitRepository } from '@/services/storage/transitRepository';
+import { resolveLiveAmbientCorridors } from '@/theme/ambientLighting';
 import type { RoutePreferenceId } from '@/types/transit';
 
 function parsePreferenceParam(raw?: string): RoutePreferenceId {
@@ -478,11 +480,24 @@ export function LiveJourneyView() {
         )
       : 0;
 
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const liveAmbientColors = useMemo(() => {
+    if (!plan) {
+      return [theme.colors.brandAccent];
+    }
+    const corridors = resolveLiveAmbientCorridors(plan.checkpoints, currentIndex);
+    const colors = corridors.map((c) =>
+      getMetroLineColor(resolveMetroLineTokenId(c.lineCode, c.lineId), theme.mode),
+    );
+    return colors.length > 0 ? colors : [theme.colors.brandAccent];
+  }, [currentIndex, plan, theme.colors.brandAccent, theme.mode]);
+
   return (
     <SafeAreaView
       edges={['top', 'left', 'right', 'bottom']}
       style={[styles.safeArea, { backgroundColor: theme.colors.background }]}
     >
+      <AmbientBackdrop colors={liveAmbientColors} breathing scrollY={scrollY} />
       <View style={[styles.frame, { maxWidth: theme.layout.routeResultsMaxWidth }]}>
         {/* Header with __DEV__ gear clearance */}
         <View
@@ -541,10 +556,15 @@ export function LiveJourneyView() {
           </Pressable>
         </View>
 
-        <ScrollView
+        <Animated.ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+            { useNativeDriver: true },
+          )}
         >
           {loading ? (
             <PlaceholderBanner
@@ -812,7 +832,12 @@ export function LiveJourneyView() {
               </View>
 
               {/* Hero Current Progress Card */}
-              <Card style={styles.heroCard}>
+              <GlassSurface
+                disableAndroidBlur
+                borderRadius={theme.radii.lg}
+                accentColors={liveAmbientColors}
+                contentStyle={styles.heroCard}
+              >
                 <View style={styles.progressHeader}>
                   <AppText variant="caption" tone="secondary" tabular>
                     {`Stop ${currentIndex + 1} of ${totalCheckpoints} · ${stopsRemaining} remaining`}
@@ -900,7 +925,7 @@ export function LiveJourneyView() {
                     style={styles.nextBtn}
                   />
                 </View>
-              </Card>
+              </GlassSurface>
 
               {/* Single-Surface Upcoming Interchange Notice */}
               {upcomingInterchange && upcomingInterchange.transfer ? (
@@ -1061,7 +1086,7 @@ export function LiveJourneyView() {
               </View>
             </>
           )}
-        </ScrollView>
+        </Animated.ScrollView>
       </View>
     </SafeAreaView>
   );
@@ -1169,6 +1194,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   heroCard: {
+    padding: 16,
     gap: 12,
   },
   progressHeader: {

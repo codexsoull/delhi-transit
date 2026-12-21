@@ -10,6 +10,15 @@
  * Strictly synthetic fixtures — zero React Native / Expo dependencies.
  */
 
+import {
+  AMBIENT_STOP_LOCATIONS,
+  buildAmbientGradientStops,
+  isYellowAmbientColor,
+  normalizeAmbientColors,
+  resolveAmbientPeakOpacity,
+  resolveCatchLightColors,
+  resolveLiveAmbientCorridors,
+} from '../../theme/ambientLighting';
 import { computeWcagContrastRatio } from '../../theme/contrast';
 import { DARK_TOKENS, LIGHT_TOKENS } from '../../theme/tokens';
 import {
@@ -315,6 +324,78 @@ registerTest('Map deep zoom: MAX_SCALE >= 7, inverse scaling shrinks monotonical
       'valid 4-way anchor assigned',
     );
   }
+});
+
+registerTest('Direction A ambient lighting: 5-stop eased curve, Yellow cap, dual corridors, catch-light & live preview', () => {
+  assertEqual(AMBIENT_STOP_LOCATIONS.length, 5, '5 stop locations');
+  assertEqual(AMBIENT_STOP_LOCATIONS[0], 0, 'first stop at 0');
+  assertEqual(AMBIENT_STOP_LOCATIONS[1], 0.24, 'second stop at 0.24');
+  assertEqual(AMBIENT_STOP_LOCATIONS[2], 0.48, 'third stop at 0.48');
+  assertEqual(AMBIENT_STOP_LOCATIONS[3], 0.74, 'fourth stop at 0.74');
+  assertEqual(AMBIENT_STOP_LOCATIONS[4], 1, 'final stop at 1');
+
+  assertEqual(isYellowAmbientColor('#FACC15'), true, 'dark yellow detected');
+  assertEqual(isYellowAmbientColor('#CA8A04'), true, 'light yellow detected');
+  assertEqual(isYellowAmbientColor('#7C5CFF'), false, 'violet is not yellow');
+
+  assertEqual(resolveAmbientPeakOpacity('#7C5CFF', 'dark'), 0.17, 'dark non-yellow peak');
+  assertEqual(resolveAmbientPeakOpacity('#FACC15', 'dark'), 0.13, 'dark yellow capped at 0.13');
+  assertEqual(resolveAmbientPeakOpacity('#7C5CFF', 'light'), 0.1, 'light non-yellow peak');
+  assertEqual(resolveAmbientPeakOpacity('#CA8A04', 'light'), 0.09, 'light yellow capped at 0.09');
+
+  const violetStops = buildAmbientGradientStops('#7C5CFF', 'dark');
+  assertEqual(violetStops.length, 5, '5 gradient stops generated');
+  const alphas = violetStops.map((s) => Number(s.split(',')[3]!.replace(')', '').trim()));
+  for (let i = 1; i < alphas.length; i += 1) {
+    assert(
+      alphas[i]! < alphas[i - 1]!,
+      `ambient stop alpha must strictly decrease (${alphas[i - 1]} -> ${alphas[i]})`,
+    );
+  }
+  assertEqual(alphas[4], 0, 'final stop fades cleanly to alpha 0');
+
+  const deduped = normalizeAmbientColors(['#7c5cff', '#7C5CFF', '#ec4899', '#10b981'], '#000000');
+  assertEqual(deduped.length, 2, 'dual corridor capped at 2 unique colors');
+  assertEqual(deduped[0], '#7C5CFF', 'first corridor preserved');
+  assertEqual(deduped[1], '#EC4899', 'second distinct corridor preserved');
+  assertEqual(normalizeAmbientColors(['bad', null], '#7C5CFF')[0], '#7C5CFF', 'invalid colors fall back');
+
+  const darkCatch = resolveCatchLightColors(['#7C5CFF', '#EC4899'], 'dark');
+  const lightCatch = resolveCatchLightColors(['#7C5CFF'], 'light');
+  assert(darkCatch[0]!.includes('0.22)'), 'dark catch-light alpha is 0.22');
+  assert(lightCatch[0]!.includes('0.18)'), 'light catch-light alpha is 0.18');
+
+  const checkpoints = [
+    { lineId: 'DMRC_VIOLET', lineCode: 'VIOLET', role: 'ORIGIN' },
+    { lineId: 'DMRC_VIOLET', lineCode: 'VIOLET', role: 'INTERMEDIATE' },
+    {
+      lineId: 'DMRC_VIOLET',
+      lineCode: 'VIOLET',
+      role: 'INTERCHANGE',
+      transfer: { toLineId: 'DMRC_MAGENTA', toLineCode: 'MAGENTA' },
+    },
+    { lineId: 'DMRC_MAGENTA', lineCode: 'MAGENTA', role: 'DESTINATION' },
+  ];
+  assertEqual(
+    resolveLiveAmbientCorridors(checkpoints, 0).length,
+    2,
+    'within 2 stops of interchange previews next corridor',
+  );
+  assertEqual(
+    resolveLiveAmbientCorridors(checkpoints, 0)[1]!.lineCode,
+    'MAGENTA',
+    'upcoming corridor is MAGENTA',
+  );
+  assertEqual(
+    resolveLiveAmbientCorridors(checkpoints, 3).length,
+    1,
+    'after interchange returns single active corridor',
+  );
+  assertEqual(
+    resolveLiveAmbientCorridors(checkpoints, 3)[0]!.lineCode,
+    'MAGENTA',
+    'final leg corridor is MAGENTA',
+  );
 });
 
 let passed = 0;

@@ -89,7 +89,14 @@ def sync_bundled_snapshot(release_dir: Path) -> dict[str, object]:
         )
 
     sqlite_src = sqlite_files[0]
-    manifest_src = manifest_files[0]
+    preferred_manifest = sqlite_src.with_suffix(".manifest.json")
+    non_latest_manifests = [p for p in manifest_files if p.name != "latest.manifest.json"]
+    if preferred_manifest in manifest_files:
+        manifest_src = preferred_manifest
+    elif non_latest_manifests:
+        manifest_src = non_latest_manifests[0]
+    else:
+        manifest_src = manifest_files[0]
 
     report = verify_sqlite_snapshot(sqlite_src, manifest_src)
     if not report.is_valid:

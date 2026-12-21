@@ -1,0 +1,109 @@
+{
+  "override_id": "dmrc_station_coordinate_overrides",
+  "version": "1.0.0",
+  "updated_at_utc": "2026-12-21T06:00:00+00:00",
+  "source_reference": "OpenStreetMap / Verified Delhi NCR Station Coordinates",
+  "notes": "Corrects misplaced, reversed, and copy-pasted WGS-84 station coordinates from upstream OTD Delhi GTFS without mutating raw GTFS archives. Applied during ETL ingestion and snapshot compilation before edge distance calculations. Legitimate track curves (Yamuna Bank branch, Maujpur-Babarpur branch, Ashok Park Main branch, Anand Vihar curve, and Rapid Metro Cyber City loop) are intentionally excluded.",
+  "overrides": [
+    {
+      "station_id": "36",
+      "station_name": "Samaypur Badli",
+      "line_ids": ["DMRC_YELLOW"],
+      "latitude": 28.74504,
+      "longitude": 77.13767,
+      "previous_gtfs_latitude": 28.742872,
+      "previous_gtfs_longitude": 77.146545,
+      "reason": "Upstream GTFS placed terminus ~910 m east of actual station (confirmed by Wikipedia/OSM and station gates median 28.74551, 77.13771)."
+    },
+    {
+      "station_id": "37",
+      "station_name": "Rohini Sector 18-19",
+      "line_ids": ["DMRC_YELLOW"],
+      "latitude": 28.73832,
+      "longitude": 77.13988,
+      "previous_gtfs_latitude": 28.740192,
+      "previous_gtfs_longitude": 77.135574,
+      "reason": "Upstream GTFS placed station ~505 m NW of actual location (confirmed by Wikipedia/OSM and station gates median 28.73852, 77.14039)."
+    },
+    {
+      "station_id": "38",
+      "station_name": "Haiderpur Badli Mor",
+      "line_ids": ["DMRC_YELLOW", "DMRC_MAGENTA"],
+      "latitude": 28.72992,
+      "longitude": 77.14913,
+      "previous_gtfs_latitude": 28.718657,
+      "previous_gtfs_longitude": 77.149956,
+      "reason": "Upstream GTFS placed station ~1.26 km too far south (south of Jahangirpuri 28.72818), causing a V-kink on Yellow Line and shifting the Magenta Phase 4 interchange (confirmed by Wikipedia/OSM and station gates median 28.72997, 77.14971)."
+    },
+    {
+      "station_id": "40",
+      "station_name": "Adarsh Nagar",
+      "line_ids": ["DMRC_YELLOW"],
+      "latitude": 28.71645,
+      "longitude": 77.17058,
+      "previous_gtfs_latitude": 28.696377,
+      "previous_gtfs_longitude": 77.208809,
+      "reason": "Upstream GTFS placed station ~4.37 km SE near Guru Tegh Bahadur Nagar, creating a 166/177 deg hairpin and bogus 6.05-7.25 km edge (verified OSM; matches gates median 28.71657, 77.17037)."
+    },
+    {
+      "station_id": "96",
+      "station_name": "Karol Bagh",
+      "line_ids": ["DMRC_BLUE"],
+      "latitude": 28.64401,
+      "longitude": 77.18852,
+      "previous_gtfs_latitude": 28.643925,
+      "previous_gtfs_longitude": 77.188416,
+      "reason": "Verified OSM coordinate refinement paired with Rajendra Place fix to resolve Blue Line reversal."
+    },
+    {
+      "station_id": "97",
+      "station_name": "Rajendra Place",
+      "line_ids": ["DMRC_BLUE"],
+      "latitude": 28.64250,
+      "longitude": 77.17828,
+      "previous_gtfs_latitude": 28.642410,
+      "previous_gtfs_longitude": 77.191833,
+      "reason": "Upstream GTFS placed station ~1.32 km east past Karol Bagh, creating a 160 deg hairpin and bogus 368 m / 2.44 km edges (verified OSM; matches gates median 28.64245, 77.17828)."
+    },
+    {
+      "station_id": "146",
+      "station_name": "Bata Chowk",
+      "line_ids": ["DMRC_VIOLET"],
+      "latitude": 28.38605,
+      "longitude": 77.31344,
+      "previous_gtfs_latitude": 28.386362,
+      "previous_gtfs_longitude": 77.298782,
+      "reason": "Upstream GTFS placed station ~1.44 km west off the Mathura Rd / NH-19 corridor (verified Wikipedia/OSM; matches corridor longitude ~77.313)."
+    },
+    {
+      "station_id": "196",
+      "station_name": "Mundka Industrial Area (M.I.A)",
+      "line_ids": ["DMRC_GREEN"],
+      "latitude": 28.68337,
+      "longitude": 77.01715,
+      "previous_gtfs_latitude": 28.683960,
+      "previous_gtfs_longitude": 76.989822,
+      "reason": "Upstream GTFS placed station ~2.68 km west past Ghevra, creating a 156 deg hairpin and bogus 3.76 km Mundka edge (verified OSM; matches gates median 28.68330, 77.01730)."
+    },
+    {
+      "station_id": "197",
+      "station_name": "Ghevra Metro station",
+      "line_ids": ["DMRC_GREEN"],
+      "latitude": 28.68524,
+      "longitude": 76.99616,
+      "previous_gtfs_latitude": 28.685289,
+      "previous_gtfs_longitude": 76.993584,
+      "reason": "Upstream GTFS reversed station relative to Mundka Industrial Area (M.I.A), creating a 152 deg hairpin (verified OSM; matches gates median 28.68524, 76.99567)."
+    },
+    {
+      "station_id": "205",
+      "station_name": "Sarojini Nagar",
+      "line_ids": ["DMRC_PINK"],
+      "latitude": 28.57580,
+      "longitude": 77.19860,
+      "previous_gtfs_latitude": 28.570208,
+      "previous_gtfs_longitude": 77.187866,
+      "reason": "Upstream GTFS copy-pasted Bhikaji Cama Place (204) coordinates verbatim (0.0 m separation, 180 deg hairpin, missing/0.9 m track edge). Corrected to verified Wikipedia/OSM coordinates."
+    }
+  ]
+}

@@ -16,6 +16,49 @@ from graph.models import EdgeType, GraphEdge, GraphNode, TransitGraph
 from snapshots.models import SnapshotAliasRecord, SnapshotTimingRecord
 
 _CURVED_TRACK_FACTOR = 1.12
+_MIN_DISTANCE_RATIO = 0.75
+_MAX_DISTANCE_RATIO = 1.80
+_NCR_LAT_RANGE = (27.5, 29.5)
+_NCR_LON_RANGE = (76.0, 78.5)
+
+
+def load_station_coordinate_overrides(
+    overrides_path: Path | str,
+) -> dict[str, tuple[float, float]]:
+    """Loads and validates verified WGS-84 station coordinate overrides from JSON."""
+    doc = json.loads(Path(overrides_path).read_text(encoding="utf-8"))
+    entries = doc.get("overrides", [])
+    if not isinstance(entries, list):
+        raise ValueError("Coordinate overrides JSON field 'overrides' must be a list.")
+
+    result: dict[str, tuple[float, float]] = {}
+    for entry in entries:
+        sid = str(entry.get("station_id", "")).strip()
+        if not sid:
+            raise ValueError("Coordinate override entry is missing 'station_id'.")
+        lat = float(entry["latitude"])
+        lon = float(entry["longitude"])
+        if not (math.isfinite(lat) and math.isfinite(lon)):
+            raise ValueError(f"Non-finite coordinate override for station '{sid}'.")
+        if not (_NCR_LAT_RANGE[0] <= lat <= _NCR_LAT_RANGE[1]) or not (
+            _NCR_LON_RANGE[0] <= lon <= _NCR_LON_RANGE[1]
+        ):
+            raise ValueError(
+                f"Coordinate override for station '{sid}' ({lat}, {lon}) is outside Delhi NCR bounds."
+            )
+        if sid in result:
+            raise ValueError(f"Duplicate coordinate override for station_id '{sid}'.")
+        result[sid] = (lat, lon)
+    return result
+
+
+def _needs_distance_recompute(distance_m: float | None, hav_m: float) -> bool:
+    if distance_m is None or distance_m < 50.0:
+        return True
+    if hav_m < 50.0:
+        return False
+    ratio = distance_m / hav_m
+    return ratio < _MIN_DISTANCE_RATIO or ratio > _MAX_DISTANCE_RATIO
 
 
 def _haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -33,12 +76,21 @@ def apply_phase4_and_renames_to_graph(
     *,
     phase4_path: Path | str | None = None,
     renames_path: Path | str | None = None,
+    coordinate_overrides_path: Path | str | None = None,
 ) -> TransitGraph:
-    """Applies operational Phase 4 stations/edges and in-place official renames.
+    """Applies coordinate overrides, operational Phase 4 stations/edges, and in-place renames.
 
     Preserves all existing `station_id` and `node_id` values so bookmarks, saved
-    journeys, and fare rules stay valid. Recomputes `graph_checksum_sha256` cleanly.
+    journeys, and fare rules stay valid. Recomputes inconsistent track distances on
+    edges touching overridden stations before adding Phase 4 edges, and recomputes
+    `graph_checksum_sha256` cleanly.
     """
+    coord_overrides: dict[str, tuple[float, float]] = (
+        load_station_coordinate_overrides(coordinate_overrides_path)
+        if coordinate_overrides_path is not None
+        else {}
+    )
+
     rename_map: dict[str, str] = {}
     if renames_path is not None:
         doc = json.loads(Path(renames_path).read_text(encoding="utf-8"))
@@ -48,11 +100,14 @@ def apply_phase4_and_renames_to_graph(
             if sid and new_name:
                 rename_map[sid] = new_name
 
-    # Collect existing nodes with in-place station_name renames
+    # Collect existing nodes with coordinate overrides and in-place station_name renames
     nodes_by_id: dict[str, GraphNode] = {}
     station_meta: dict[str, tuple[str, float | None, float | None, str]] = {}
     for node in graph.nodes.values():
         updated_name = rename_map.get(node.station_id, node.station_name)
+        override_coords = coord_overrides.get(node.station_id)
+        lat = override_coords[0] if override_coords is not None else node.latitude
+        lon = override_coords[1] if override_coords is not None else node.longitude
         updated_node = GraphNode(
             node_id=node.node_id,
             station_id=node.station_id,
@@ -61,22 +116,43 @@ def apply_phase4_and_renames_to_graph(
             line_code=node.line_code,
             operator_id=node.operator_id,
             sequence_order=node.sequence_order,
-            latitude=node.latitude,
-            longitude=node.longitude,
+            latitude=lat,
+            longitude=lon,
         )
         nodes_by_id[updated_node.node_id] = updated_node
         if node.station_id not in station_meta:
             station_meta[node.station_id] = (
                 updated_name,
-                node.latitude,
-                node.longitude,
+                lat,
+                lon,
                 node.operator_id,
             )
 
     edges_by_id: dict[str, GraphEdge] = {}
     for adj_edges in graph.adjacency.values():
         for edge in adj_edges:
-            edges_by_id[edge.edge_id] = edge
+            updated_edge = edge
+            if edge.edge_type == EdgeType.TRACK and coord_overrides:
+                na = nodes_by_id.get(edge.from_node_id)
+                nb = nodes_by_id.get(edge.to_node_id)
+                if (
+                    na is not None
+                    and nb is not None
+                    and (na.station_id in coord_overrides or nb.station_id in coord_overrides)
+                    and na.latitude is not None
+                    and na.longitude is not None
+                    and nb.latitude is not None
+                    and nb.longitude is not None
+                ):
+                    hav_m = _haversine_meters(
+                        na.latitude, na.longitude, nb.latitude, nb.longitude
+                    )
+                    if _needs_distance_recompute(edge.distance_m, hav_m):
+                        updated_edge = dataclasses.replace(
+                            edge,
+                            distance_m=round(hav_m * _CURVED_TRACK_FACTOR, 1),
+                        )
+            edges_by_id[updated_edge.edge_id] = updated_edge
 
     if phase4_path is not None:
         p4 = json.loads(Path(phase4_path).read_text(encoding="utf-8"))

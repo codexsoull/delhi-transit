@@ -1,3 +1,4 @@
+export { AmbientBackdrop, type AmbientBackdropProps } from '../AmbientBackdrop';
 export { AppText, type AppTextProps, type TextTone, type TextVariant } from './AppText';
 export { Badge, type BadgeProps, type BadgeTone } from './Badge';
 export {

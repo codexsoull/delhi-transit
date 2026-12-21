@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { AppText } from '@/components/ui';
+import { AppText, GlassSurface } from '@/components/ui';
 import {
   getMetroLineToken,
   type MetroLineTokenId,
@@ -23,6 +23,8 @@ export interface JourneySummaryProps {
   highlightTags?: readonly string[];
   onPressFare?: () => void;
   farePanelOpen?: boolean;
+  /** Optional corridor hex color(s) for the subtle 1px top specular catch-light. */
+  accentColors?: readonly string[];
 }
 
 /**
@@ -42,6 +44,7 @@ export function JourneySummary({
   recommendationReason,
   onPressFare,
   farePanelOpen = false,
+  accentColors,
 }: JourneySummaryProps) {
   const { theme } = useTheme();
   const displayFarePill = farePillLabel ?? fareLabel;
@@ -52,13 +55,16 @@ export function JourneySummary({
   }
 
   return (
-    <View
-      accessibilityLabel={`Primary route summary: ${durationLabel}, ${displayFarePill}, ${stopsLabel}, ${changesLabel}`}
-      style={[
-        styles.heroWrap,
-        { borderBottomColor: theme.colors.hairline },
-      ]}
+    <GlassSurface
+      disableAndroidBlur
+      borderRadius={theme.radii.lg}
+      accentColors={accentColors}
+      contentStyle={styles.heroCardContent}
     >
+      <View
+        accessibilityLabel={`Primary route summary: ${durationLabel}, ${displayFarePill}, ${stopsLabel}, ${changesLabel}`}
+        style={styles.heroWrap}
+      >
       <View style={styles.heroTopRow}>
         <Text
           style={[
@@ -170,14 +176,16 @@ export function JourneySummary({
           })}
         </View>
       ) : null}
-    </View>
+      </View>
+    </GlassSurface>
   );
 }
 
 const styles = StyleSheet.create({
+  heroCardContent: {
+    padding: 16,
+  },
   heroWrap: {
-    paddingBottom: 15,
-    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 10,
   },
   heroTopRow: {

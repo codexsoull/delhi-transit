@@ -8,7 +8,10 @@ from pathlib import Path
 
 from etl.overlays.applier import apply_interchange_overlay
 from etl.overlays.loader import load_interchange_overlay
-from etl.overlays.phase4_patcher import apply_phase4_and_renames_to_graph
+from etl.overlays.phase4_patcher import (
+    apply_phase4_and_renames_to_graph,
+    load_station_coordinate_overrides,
+)
 from graph.serializer import export_graph_snapshot
 from graph.validator import validate_transit_graph
 
@@ -51,6 +54,11 @@ def main() -> int:
         help="Optional official station renames JSON patch to apply in-place",
     )
     parser.add_argument(
+        "--coordinate-overrides",
+        type=Path,
+        help="Optional verified station coordinate overrides JSON applied before edge distance checks",
+    )
+    parser.add_argument(
         "--snapshot-out",
         type=Path,
         help="Optional local gitignored path to write dry-run TransitGraph JSON snapshot",
@@ -73,10 +81,16 @@ def main() -> int:
         verification_status="unverified",
     )
     gtfs_report = validate_gtfs_feed(feed, provenance)
+    coord_overrides = (
+        load_station_coordinate_overrides(args.coordinate_overrides)
+        if args.coordinate_overrides
+        else None
+    )
     graph, diag, graph_report = adapt_gtfs_to_graph(
         feed,
         provenance,
         include_operators=include_ops,
+        coordinate_overrides=coord_overrides,
     )
 
     overlay_report = None
